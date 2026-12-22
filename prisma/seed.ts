@@ -962,6 +962,60 @@ async function main() {
     ],
   });
 
+  // ─────────────────────────────────────────────
+  // SCREENS WITH AN ADDRESS OF THEIR OWN (MIC-12)
+  // Ana's own goal, and a purchase on her card that links to its fortnight, so both screens can be reached.
+  // Kept last: the ids of the rows above must not move.
+  // ─────────────────────────────────────────────
+  await prisma.wallet.create({
+    data: {
+      name: 'Vacaciones',
+      type: PaymentMethodType.GOAL,
+      amount: 3500,
+      goal_amount: 10000,
+      goal_due_date: parseCalendarDate(addCalendarDays(today, 210)),
+      include_in_liquidity: false,
+      user_id: ana.id,
+    },
+  });
+
+  // Both fortnights of the month, as the app creates them: with one alone the month reads as not planned.
+  const ensureAnaFortnight = async (period: FortnightPeriod) => {
+    const { year, month } = current;
+    const found = await prisma.fortnight.findFirst({
+      where: { year, month, period, user_id: ana.id },
+    });
+    if (found) return found;
+    const label = period === FortnightPeriod.FIRST ? 'Primera quincena' : 'Segunda quincena';
+    return createFortnight(year, month, period, `${label} ${month}/${year}`, { user_id: ana.id });
+  };
+  const anaFirst = await ensureAnaFortnight(FortnightPeriod.FIRST);
+  const anaSecond = await ensureAnaFortnight(FortnightPeriod.SECOND);
+  const anaCurrentFortnight = current.period === 'FIRST' ? anaFirst : anaSecond;
+  await prisma.expense.create({
+    data: {
+      fortnight_id: anaCurrentFortnight.id,
+      user_id: ana.id,
+      description: 'Regalo',
+      amount: 350,
+      is_paid: true,
+      payment_date: parseCalendarDate(today),
+      category_id: catAnaVivienda.id,
+      wallet_id: walletAnaCredito.id,
+    },
+  });
+
+  // A platform admin for the /admin screens. Ana stays a plain user.
+  await prisma.user.create({
+    data: {
+      name: 'Admin Demo',
+      email: 'admin@example.com',
+      password,
+      onboarding_completed: true,
+      is_admin: true,
+    },
+  });
+
   console.log('✅ Database seeded with demo data');
 }
 
