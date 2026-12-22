@@ -2,7 +2,6 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { todayCalendarDate } from '@/lib/calendar-dates';
 import { fakeBaseline, TEST_WALLETS } from '@/components/wallets/liquidity/purchase/test-fixtures';
 import { defaultBaselineUntil } from '@/lib/finance/purchase-simulation/simulate';
 
@@ -24,7 +23,10 @@ vi.mock('next/image', () => ({ default: () => null }));
 import { PurchaseSimulatorTab } from '@/components/wallets/liquidity/purchase/PurchaseSimulatorTab';
 import { PURCHASE_COPY } from '@/components/wallets/liquidity/purchase/copy';
 
-const today = todayCalendarDate();
+// MIC-08: the verdict and detail assertions name real quincenas (2ª de diciembre, 2ª de enero), so the clock is pinned
+// to the day they were written (noon in Mexico City); with the real clock they failed once those quincenas passed.
+const PINNED_NOW = new Date('2026-11-15T18:00:00Z');
+const today = '2026-11-15';
 const loads = () => clientFetchFromApi.mock.calls.map((c) => String(c[0]));
 
 beforeAll(() => {
@@ -37,7 +39,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: PINNED_NOW });
   financeContext.current = { type: 'user', id: 1 };
   isMobile.current = false;
   clientFetchFromApi.mockReset();
