@@ -88,14 +88,16 @@ describe.skipIf(!DB_URL)('audit read API (DB)', () => {
     as(ids.ana, 'Ana')
     const personal = await get<AuditPage<AuditRowDto>>(routes.list, '?limit=200')
     expect(personal.status).toBe(200)
-    const personalIds = personal.body.items.map((r) => r.entityId)
+    // MIC-10: compare wallet rows only; other entities' ids (users, houses, members) can equal a wallet id.
+    const personalIds = personal.body.items.filter((r) => r.entityType === 'Wallet').map((r) => r.entityId)
     expect(personalIds).toContain(String(ids.anaWallet))
     expect(personalIds).not.toContain(String(ids.betoWallet))
     expect(personalIds).not.toContain(String(ids.houseWallet))
 
     const houseRows = await get<AuditPage<AuditRowDto>>(routes.list, `?${house()}&limit=200`)
-    expect(houseRows.body.items.map((r) => r.entityId)).toContain(String(ids.houseWallet))
-    expect(houseRows.body.items.every((r) => r.entityId !== String(ids.anaWallet))).toBe(true)
+    const houseWalletIds = houseRows.body.items.filter((r) => r.entityType === 'Wallet').map((r) => r.entityId)
+    expect(houseWalletIds).toContain(String(ids.houseWallet))
+    expect(houseWalletIds).not.toContain(String(ids.anaWallet))
 
     as(ids.beto, 'Beto')
     expect((await get(routes.list, `?${house()}`)).status).toBe(403)

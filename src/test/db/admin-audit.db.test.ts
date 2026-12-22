@@ -89,12 +89,13 @@ describe.skipIf(!DB_URL)('admin audit API (DB)', () => {
     expect(walletIds).toEqual(expect.arrayContaining([String(ids.walletA), String(ids.walletB)]))
 
     const houseB = await get<AuditPage<AuditRowDto>>(routes.changes, `/api/admin/audit?ownerType=house&ownerId=${ids.houseB}&limit=200`)
-    expect(houseB.body.items.every((r) => r.entityId !== String(ids.walletA))).toBe(true)
+    // MIC-10: match the entity type too; house B's own House/HouseMember rows can share wallet A's id.
+    expect(houseB.body.items.some((r) => r.entityType === 'Wallet' && r.entityId === String(ids.walletA))).toBe(false)
 
     const outside = await get<AuditPage<AuditRowDto>>(routes.changes, '/api/admin/audit?missingActor=true&limit=200')
     expect(outside.body.items.length).toBeGreaterThan(0)
     expect(outside.body.items.every((r) => r.actor.missingActor)).toBe(true)
-    expect(outside.body.items.some((r) => r.entityId === String(ids.walletB) && r.action === 'UPDATE')).toBe(true)
+    expect(outside.body.items.some((r) => r.entityType === 'Wallet' && r.entityId === String(ids.walletB) && r.action === 'UPDATE')).toBe(true)
 
     const batches = await get<AuditPage<AuditBatchDto>>(routes.changes, '/api/admin/audit?groupBy=batch&missingActor=true')
     expect(batches.body.items.every((b) => b.actor.missingActor)).toBe(true)
@@ -126,7 +127,8 @@ describe.skipIf(!DB_URL)('admin audit API (DB)', () => {
     const own = await get<AuditPage<AuthEventDto>>(routes.userSessions, '/api/audit/sessions?limit=200')
     expect(own.body.items.every((e) => e.userId === ids.ana)).toBe(true)
     const house = await get<AuditPage<AuditRowDto>>(routes.userChanges, `/api/audit?ownerType=house&ownerId=${ids.houseA}&limit=200`)
-    expect(house.body.items.some((r) => r.entityId === String(ids.walletB))).toBe(false)
+    // MIC-10: match the entity type too; on a fresh database house A's House/HouseMember rows can share wallet B's id.
+    expect(house.body.items.some((r) => r.entityType === 'Wallet' && r.entityId === String(ids.walletB))).toBe(false)
     expect((await get(routes.userChanges, `/api/audit?ownerType=house&ownerId=${ids.houseB}`)).status).toBe(403)
   })
 })
