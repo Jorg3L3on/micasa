@@ -58,11 +58,13 @@ async function main() {
   await prisma.lender.deleteMany();
   await prisma.expenseTemplate.deleteMany();
   await prisma.incomeTemplate.deleteMany();
+  await prisma.walletTransfer.deleteMany();
   await prisma.wallet.deleteMany();
   await prisma.category.deleteMany();
   await prisma.fortnight.deleteMany();
   await prisma.houseMember.deleteMany();
   await prisma.house.deleteMany();
+  await prisma.apiKey.deleteMany();
   await prisma.user.deleteMany();
 
   // ─────────────────────────────────────────────
