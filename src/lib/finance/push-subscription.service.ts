@@ -11,7 +11,9 @@ type PushSubscriptionDelegate = {
   upsert(args: Record<string, unknown>): Promise<PushSubscriptionRow>;
   findMany(args: Record<string, unknown>): Promise<PushSubscriptionRow[]>;
   deleteMany(args: Record<string, unknown>): Promise<{ count: number }>;
+  findFirst(args: Record<string, unknown>): Promise<PushDeviceKeys | null>;
 };
+type PushDeviceKeys = { endpoint: string; p256dh: string; auth: string };
 // Typed locally so the check does not depend on a regenerated Prisma client.
 const db = prisma as unknown as { pushSubscription: PushSubscriptionDelegate };
 
@@ -56,4 +58,12 @@ export async function deletePushSubscription(userId: number, endpoint: string) {
     where: { user_id: userId, endpoint },
   });
   return result.count > 0;
+}
+
+/** The user's own device with its keys, for sending a test notice; null if it is not theirs. */
+export async function findOwnPushDevice(userId: number, endpoint: string) {
+  return db.pushSubscription.findFirst({
+    where: { user_id: userId, endpoint },
+    select: { endpoint: true, p256dh: true, auth: true },
+  });
 }
