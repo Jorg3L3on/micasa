@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import webpush from "web-push";
 import { auth } from "@/lib/auth";
+import { withSessionActor } from "@/lib/server/with-session-actor";
 import { findOwnPushDevice } from "@/lib/finance/push-subscription.service";
 import { deletePushSubscriptionSchema } from "@/schemas/push-subscription.schema";
 
@@ -9,6 +10,10 @@ export const dynamic = "force-dynamic";
 
 /** Sends a test notice to one of the signed-in user's own devices. */
 export async function POST(request: NextRequest) {
+  return withSessionActor(request, () => sendTest(request));
+}
+
+async function sendTest(request: NextRequest) {
   const session = await auth();
   const userId = Number(session?.user?.id);
   if (!session?.user?.id || !Number.isInteger(userId)) {
