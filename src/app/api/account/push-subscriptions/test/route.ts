@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { auth } from "@/lib/auth";
 import { withSessionActor } from "@/lib/server/with-session-actor";
 import { findOwnPushDevice } from "@/lib/finance/push-subscription.service";

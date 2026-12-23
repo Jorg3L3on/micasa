@@ -9,7 +9,8 @@ const { authMock, findFirst, sendNotification } = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ auth: authMock }));
 vi.mock('@/lib/prisma', () => ({ default: { pushSubscription: { findFirst } } }));
 vi.mock('web-push', () => ({
-  default: { setVapidDetails: vi.fn(), sendNotification },
+  setVapidDetails: vi.fn(),
+  sendNotification,
 }));
 
 import { POST } from './route';

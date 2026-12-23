@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { sendPaymentReminders } from "@/lib/finance/payment-reminder.service";
 
 export const dynamic = "force-dynamic";
