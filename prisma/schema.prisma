@@ -116,6 +116,7 @@ model User {
   wallets            Wallet[]
   categories         Category[]
   creditCardPayments            CreditCardPayment[]
+  pushSubscriptions             PushSubscription[]
   creditCardScheduledPayments   CreditCardScheduledPayment[]
   creditCardInstallmentPlans    CreditCardInstallmentPlan[]
   budgets                       Budget[]
@@ -168,6 +169,22 @@ model ApiKey {
   user User @relation(fields: [user_id], references: [id])
 
   allowedContexts AgentConnectionAllowedContext[]
+
+  @@index([user_id])
+}
+
+/// Web Push permission of one device (browser) for one user.
+model PushSubscription {
+  id           Int       @id @default(autoincrement())
+  user_id      Int
+  endpoint     String    @unique
+  p256dh       String
+  auth         String
+  user_agent   String?
+  last_sent_at DateTime?
+  created_at   DateTime  @default(dbgenerated("timezone('America/Mexico_City'::text, now())")) @db.Timestamp(3)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
 }
