@@ -6,5 +6,11 @@
       "main": true
     }
   },
-  "ignoreCommand": "bash -c 'if [ \"$VERCEL_GIT_COMMIT_REF\" = \"main\" ]; then exit 1; else exit 0; fi'"
+  "ignoreCommand": "bash -c 'if [ \"$VERCEL_GIT_COMMIT_REF\" = \"main\" ]; then exit 1; else exit 0; fi'",
+  "crons": [
+    {
+      "path": "/api/cron/payment-reminders",
+      "schedule": "0 14 * * *"
+    }
+  ]
 }
