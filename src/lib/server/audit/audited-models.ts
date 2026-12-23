@@ -86,6 +86,7 @@ export const AUDITED_MODELS: readonly AuditedModel[] = [
 /** Models deliberately not audited, with the reason. */
 export const EXCLUDED_MODELS: Readonly<Record<string, string>> = {
   ApiKey: 'Lifecycle recorded as AuthEvent (API_KEY_*); token values are never stored',
+  PushSubscription: 'Device push credentials (endpoint and keys), not household data; secrets must never reach the audit log',
   McpOAuthClient: 'OAuth client registration, not household data; grants are recorded as AuthEvent',
   McpOAuthAuthorizationCode: 'Short-lived OAuth code; the resulting grant is recorded as AuthEvent',
   McpOAuthAuthorizationCodeContext: 'Short-lived OAuth code scope; the resulting grant is recorded as AuthEvent',
