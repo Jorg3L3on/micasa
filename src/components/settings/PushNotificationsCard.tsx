@@ -20,7 +20,7 @@ const ENDPOINT = '/api/account/push-subscriptions';
 
 const LABEL: Record<Status, string> = {
   loading: 'Revisando…',
-  unsupported: 'No disponible en este dispositivo',
+  unsupported: 'No disponible',
   denied: 'Sin permiso',
   off: 'Desactivados',
   on: 'Activados',
@@ -168,20 +168,22 @@ export default function PushNotificationsCard({
 
   return (
     <Card className="border-border/60">
-      <CardHeader className="flex flex-row items-start gap-3 space-y-0">
-        <Icon className="mt-0.5 h-5 w-5 text-muted-foreground" aria-hidden />
-        <div className="min-w-0 flex-1 space-y-1">
-          <CardTitle className="text-base">Avisos de pago</CardTitle>
-          <CardDescription>
-            Una notificación en este dispositivo la víspera de cada pago.
-          </CardDescription>
+      <CardHeader className="space-y-3">
+        <div className="flex items-center gap-3">
+          <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+          <CardTitle className="min-w-0 flex-1 text-base">
+            Avisos de pago
+          </CardTitle>
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${chip}`}
+            data-testid="push-status"
+          >
+            {LABEL[status]}
+          </span>
         </div>
-        <span
-          className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${chip}`}
-          data-testid="push-status"
-        >
-          {LABEL[status]}
-        </span>
+        <CardDescription>
+          Una notificación en este dispositivo la víspera de cada pago.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {HINT[status] ? (
