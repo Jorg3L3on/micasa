@@ -10,51 +10,21 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # prisma.config.ts loads this via env(); not required to be reachable for generate or build.
+  DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+
 jobs:
-  check:
+  # The unit suite runs every file once, in three parts: src/lib/finance with its
+  # coverage gate here, everything else in the two `app` shards. The date round-trip
+  # test needs Postgres, so it runs in the database job.
+  finance:
+    name: Rules, isolation and finance coverage
     runs-on: ubuntu-latest
-    services:
-      # Throwaway database for the DATE-column round-trip. Generate, validators,
-      # isolation tests, and the Next build keep the placeholder URL below.
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 1s
-          --health-timeout 5s
-          --health-retries 30
-    env:
-      # prisma.config.ts loads this via env(); not required to be reachable for generate or build.
-      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.12.0'
-
-      # The installed tree, not the npm download cache. Exact key only: any change to
-      # the lockfile or to Node runs a clean npm ci.
-      - name: Restore node_modules
-        id: node-modules
-        uses: actions/cache@v4
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node22.12.0-${{ hashFiles('package-lock.json') }}
-
-      - name: Install dependencies
-        if: steps.node-modules.outputs.cache-hit != 'true'
-        run: npm ci --no-audit --no-fund
-
-      # Client is generated to src/generated/prisma (gitignored); required for tests and build.
-      - name: Generate Prisma client
-        run: npx prisma generate
+      - uses: ./.github/actions/setup
 
       - name: Metric strip rules
         run: npm run validate:metric-strips
@@ -68,21 +38,69 @@ jobs:
       - name: Audit log coverage
         run: npm run validate:audit-coverage
 
-      - name: Unit tests with finance coverage gate
+      - name: Cross-tenant isolation tests
+        run: npm run test:isolation
+
+      - name: Finance unit tests with coverage gate
+        run: npm run test:coverage -- src/lib/finance
+
+  app:
+    name: App unit tests (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Unit tests outside src/lib/finance
+        run: >-
+          npm test --
+          --exclude 'src/lib/finance/**'
+          --exclude src/lib/database-timestamps.integration.test.ts
+          --shard=${{ matrix.shard }}/2
+
+  database:
+    name: Database tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      # Throwaway database for the DATE-column round-trip and the audit triggers.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+
+      - name: Database tests (real Postgres)
         env:
           # Local service only. 127.0.0.1 avoids localhost resolving to IPv6.
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: |
           npx prisma migrate deploy
-          npm run test:coverage
+          npm test -- src/lib/database-timestamps.integration.test.ts
+          npm run test:db
 
-      - name: Audit trigger tests (real Postgres)
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: npm run test:db
-
-      - name: Cross-tenant isolation tests
-        run: npm run test:isolation
+  build:
+    name: Next.js build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
 
       # Turbopack and TypeScript check their own inputs, so an older cache only means
       # more to rebuild. Falls back to the newest cache with the same dependencies.
