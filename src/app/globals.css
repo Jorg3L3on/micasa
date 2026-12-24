@@ -1,4 +1,5 @@
-@import 'tailwindcss';
+/* Scan src only: docs, agent rules and scripts also contain class names. */
+@import 'tailwindcss' source('../');
 @import 'tw-animate-css';
 @import 'react-day-picker/style.css';
 

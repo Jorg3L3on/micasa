@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Agent worktrees live inside the main checkout, each with its own build output.
+    "**/.next/**",
+    ".claude/worktrees/**",
+    // Generated code: parsed for nothing, its files already disable every rule.
+    "src/generated/**",
+    "coverage/**",
   ]),
 ]);
 

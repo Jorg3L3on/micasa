@@ -29,13 +29,19 @@ Agents may merge slice PRs into `feat/<slug>`. Agents must **not** merge to `mai
 
 ## Before you open a PR
 
+Run each check once, on what you changed. GitHub runs the full pipeline on every PR, on its own machines.
+
 ```bash
 npm run lint
-npm test
-npm run build
+npx vitest related --run <changed files>   # only the tests that import them
+npm run build                              # when you touch pages, config or dependencies
 ```
 
-Or full CI: `npm run ci`
+- `npm run build` already type-checks. Without a build, use `npm run typecheck`; do not run both.
+- `npm run ci` already includes the tests and the build. Run it instead of the commands above, not after them, and keep it for releases or changes that cross many domains.
+- To read a failure again, save the output (`npm test > /tmp/test.log 2>&1`) instead of running the suite again.
+
+`tsc` is TypeScript 7 (the native compiler, installed as `native-typescript`). `typescript` stays on 5.x for the tools that import its API: ESLint, Prisma, Next.js and `validate:audit-coverage`. Keep the alias name sorted before `typescript`, because npm links the first of the two as `node_modules/.bin/tsc`.
 
 - Branch: `feat/<issue>-slug` for slices, or `feat/<feature-slug>` integration branch per [docs/agents/deployment.md](docs/agents/deployment.md)
 - PR body: `Closes #<issue>`, `Part of #<parent>` when applicable
