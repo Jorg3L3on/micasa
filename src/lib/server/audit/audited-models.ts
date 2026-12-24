@@ -46,6 +46,12 @@ export const AUDITED_MODELS: readonly AuditedModel[] = [
   { model: 'Budget', owner: self, labelColumn: 'name' },
   { model: 'BudgetPeriod', owner: { kind: 'parent', model: 'Budget', fk: 'budget_id' }, labelColumn: null },
   { model: 'BudgetAllocation', owner: { kind: 'parent', model: 'Budget', fk: 'budget_id' }, labelColumn: null },
+  { model: 'BudgetFortnightAdjustment', owner: self, labelColumn: 'note' },
+  {
+    model: 'BudgetFortnightAdjustmentAllocation',
+    owner: { kind: 'parent', model: 'BudgetFortnightAdjustment', fk: 'adjustment_id' },
+    labelColumn: null,
+  },
   { model: 'CreditCardPayment', owner: self, labelColumn: 'note' },
   { model: 'CreditCardPaymentPlan', owner: self, labelColumn: null },
   { model: 'CreditCardScheduledPayment', owner: self, labelColumn: 'label' },
@@ -80,6 +86,7 @@ export const AUDITED_MODELS: readonly AuditedModel[] = [
 /** Models deliberately not audited, with the reason. */
 export const EXCLUDED_MODELS: Readonly<Record<string, string>> = {
   ApiKey: 'Lifecycle recorded as AuthEvent (API_KEY_*); token values are never stored',
+  PushSubscription: 'Device push credentials (endpoint and keys), not household data; secrets must never reach the audit log',
   McpOAuthClient: 'OAuth client registration, not household data; grants are recorded as AuthEvent',
   McpOAuthAuthorizationCode: 'Short-lived OAuth code; the resulting grant is recorded as AuthEvent',
   McpOAuthAuthorizationCodeContext: 'Short-lived OAuth code scope; the resulting grant is recorded as AuthEvent',

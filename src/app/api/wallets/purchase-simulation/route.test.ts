@@ -15,6 +15,7 @@ const { getOwnerContext, getLiquidityProjection, getReportSummary, listPlanningT
       expenseTemplate: model(),
       incomeTemplate: model(),
       budget: model(),
+      budgetFortnightAdjustment: model(),
       income: model(),
     },
   };
@@ -62,7 +63,7 @@ beforeEach(() => {
     { name: 'Sueldo', suggested_amount: 16500, applies_first_fortnight: true, applies_second_fortnight: true },
   ]);
   prismaMock.budget.findMany.mockResolvedValue([
-    { name: 'Súper', total_amount: 2900, frequency: 'BIWEEKLY', start_date: null, end_date: null, recurrent: true },
+    { id: 40, name: 'Súper', total_amount: 2900, frequency: 'BIWEEKLY', start_date: null, end_date: null, recurrent: true, allocations: [{ wallet_id: null, category_id: 5, amount: 2900 }] },
   ]);
   getLiquidityProjection.mockResolvedValue({
     funding_wallets: [{ id: 3, name: 'Débito prueba', type: 'DEBIT_CARD', balance: 45000 }],
@@ -98,7 +99,9 @@ describe('GET /api/wallets/purchase-simulation', () => {
 
   it('estimates quincenas without a Fortnight row from templates and budgets', async () => {
     const body = await post({ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 });
-    expect(body.series.length).toBeGreaterThan(24);
+    // MIC-08: 12 monthly cuotas span at least 24 quincenas; how many more depends on where today falls in the
+    // card's cycle (exactly 24 when the purchase lands between the 31st and the cutoff day), so never assert > 24.
+    expect(body.series.length).toBeGreaterThanOrEqual(24);
     const later = body.series[4];
     expect(later.estimated).toBe(true);
     expect(later.entra).toBe(16500);
@@ -107,15 +110,37 @@ describe('GET /api/wallets/purchase-simulation', () => {
     expect(['green', 'amber', 'red']).toContain(body.verdict.level);
   });
 
+  it('a paused quincena has no budget line; a halved one shows half (MIC-I19)', async () => {
+    const base = await post({ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 });
+    const target = base.series[4];
+    const ref = { year: Number(target.key.slice(0, 4)), month: Number(target.key.slice(5, 7)), period: target.key.endsWith('1') ? 'FIRST' : 'SECOND' };
+    prismaMock.budgetFortnightAdjustment.findMany.mockResolvedValue([
+      { budget_id: 40, ...ref, kind: 'PAUSE', allocations: [] },
+    ]);
+    const paused = await post({ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 });
+    expect(paused.series[4].outflows.map((o: { name: string }) => o.name)).not.toContain('Súper');
+    expect(paused.series[5].outflows.map((o: { name: string }) => o.name)).toContain('Súper');
+
+    prismaMock.budgetFortnightAdjustment.findMany.mockResolvedValue([
+      { budget_id: 40, ...ref, kind: 'AMOUNTS', allocations: [{ wallet_id: null, category_id: 5, amount: 1450 }] },
+    ]);
+    const halved = await post({ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 });
+    const line = halved.series[4].outflows.find((o: { name: string }) => o.name === 'Súper');
+    expect(line?.amount).toBe(1450);
+  });
+
   it('handles short, 4-year and 30-year payoffs (24, 96 and about 720 quincenas)', async () => {
     for (const [body, min] of [
       [{ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 }, 24],
-      [{ total: 320000, date: today, mode: 'credito', lender: 'new', pay_wallet_id: 3, down_wallet_id: 3, down_payment: 40000, months: 48, annual_rate: 13.9 }, 96],
+      // MIC-08: 95, not 96: on the last day of a month today is already next month's 1ª, so the span is one shorter.
+      [{ total: 320000, date: today, mode: 'credito', lender: 'new', pay_wallet_id: 3, down_wallet_id: 3, down_payment: 40000, months: 48, annual_rate: 13.9 }, 95],
       [{ total: 1800000, date: today, mode: 'credito', lender: 'new', pay_wallet_id: 3, months: 360, annual_rate: 10 }, 717],
     ] as const) {
       const started = Date.now();
       const json = await post(body);
       expect(json.series.length).toBeGreaterThanOrEqual(min);
+      // The date-independent contract: the series reaches the quincena of the last payment.
+      expect(json.series[json.series.length - 1].endYmd >= json.plan.lastDueDate).toBe(true);
       expect(Date.now() - started).toBeLessThan(5000);
     }
   });

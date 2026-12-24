@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import AccountProfile from '@/components/AccountProfile';
+import PushNotificationsCard from '@/components/settings/PushNotificationsCard';
 
 export const metadata: Metadata = {
   title: 'Cuenta',
@@ -15,10 +16,13 @@ export default async function AccountPage() {
   const { name, email, image } = session.user;
 
   return (
-    <AccountProfile
-      initialName={name ?? ''}
-      email={email ?? ''}
-      image={image ?? ''}
-    />
+    <div className="w-full space-y-5">
+      <AccountProfile
+        initialName={name ?? ''}
+        email={email ?? ''}
+        image={image ?? ''}
+      />
+      <PushNotificationsCard publicKey={process.env.VAPID_PUBLIC_KEY ?? null} />
+    </div>
   );
 }
