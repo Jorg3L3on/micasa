@@ -18,7 +18,7 @@ Agents open slice PRs into `feat/<slug>`, **merge those slice PRs** once CI is g
 ## Before prod merge
 
 - Run `npm run ci` on the feature branch when possible
-- Apply Prisma migrations to production DB if schema changed (`npx prisma migrate deploy` per your hosting runbook)
+- Migrations apply themselves on the production build (see **Migrations on deploy**); do not run them by hand.
 
 ## Vercel
 
@@ -31,6 +31,19 @@ Unexpected API failures log a JSON line (`event: api.unexpected_error`) with `ro
 Production runs on Vercel with `@prisma/adapter-neon` (`src/lib/prisma.ts`), which opens a pool per serverless instance. `DATABASE_URL` should use Neon's **pooled** host (`<endpoint>-pooler.<region>.aws.neon.tech`) so many short-lived instances share PgBouncer connections instead of each opening its own.
 
 Migrations read the same `DATABASE_URL` (`prisma.config.ts`). PgBouncer in transaction mode does not keep the session advisory lock `prisma migrate deploy` takes, so run migrations with the **direct** host (same URL without `-pooler`), e.g. `DATABASE_URL=<direct url> npx prisma migrate deploy`.
+
+## Migrations on deploy
+
+`npm run build` runs `scripts/migrate-on-deploy.ts` before `next build`. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local, CI and preview builds skip it (the script prints "skipped" and exits 0).
+
+- **Variable:** set `DATABASE_URL_UNPOOLED` in Vercel (Production) to Neon's **direct** host, the same URL as `DATABASE_URL` without `-pooler`. There is no fallback to `DATABASE_URL`: Prisma's advisory lock needs a direct connection. If the variable is missing, is not a `postgresql://` URL, or points at a `-pooler` host, the build fails with a message naming the variable (never its value).
+- **Idempotent:** a second run with nothing pending changes nothing.
+- **Before a release with migrations:** take a Neon backup (branch or snapshot).
+- **Failure:** a failing migration exits non-zero, `next build` never starts and Vercel keeps serving the previous deployment.
+- **Recovering:** read the failure in the Vercel build log. Prisma marks the migration as failed and blocks every later deploy (P3009) until it is resolved. A migration that stops halfway can leave the statements before the error applied, so with the direct URL:
+  1. Compare the database with the migration file and undo what it left behind (for example a table created before the error). Back up first.
+  2. Mark it with `npx prisma migrate resolve --rolled-back <name>`. If you finished its remaining statements by hand instead, use `--applied <name>`.
+  3. Fix the migration file if it was wrong (only one that never finished in production; never edit an applied one) and redeploy.
 
 ## Server timings
 
