@@ -11,7 +11,7 @@
     "dev:webpack": "next dev --webpack",
     "build": "tsx --tsconfig tsconfig.json scripts/migrate-on-deploy.ts && next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:isolation": "vitest run --config vitest.isolation.config.ts",
