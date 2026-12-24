@@ -344,6 +344,7 @@ Opcionales: `MICASA_ADMIN_EMAILS` (correos con acceso a `/admin`, además de `Us
 | `npm run dev:webpack` | El mismo servidor con Webpack |
 | `npm run build` / `npm start` | Build y servidor de producción |
 | `npm test` | Vitest |
+| `npm run worktree:seed` | En un worktree nuevo: clona `node_modules` y la caché de build de otro worktree en vez de instalar y compilar desde cero |
 | `npm run ci` | Validadores, Prisma generate, cobertura, aislamiento y build |
 
 CI en GitHub (push a `main` y pull requests) corre el mismo pipeline que `npm run ci`, con Node **22.12.0**.
