@@ -2,6 +2,11 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ['@napi-rs/canvas', 'pdfjs-dist'],
+  typescript: {
+    // Only `npm run build` sets this, right after type-checking the same files with
+    // the native compiler. A bare `next build` still runs its own type check.
+    ignoreBuildErrors: process.env.MICASA_TYPES_CHECKED === '1',
+  },
   env: {
     // Versions the service worker URL so each deploy triggers the update prompt.
     NEXT_PUBLIC_APP_VERSION:

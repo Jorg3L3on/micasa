@@ -9,7 +9,7 @@
     "dev": "next dev",
     "predev:webpack": "prisma generate",
     "dev:webpack": "next dev --webpack",
-    "build": "tsx --tsconfig tsconfig.json scripts/migrate-on-deploy.ts && next build",
+    "build": "next typegen && npm run typecheck && tsx --tsconfig tsconfig.json scripts/migrate-on-deploy.ts && MICASA_TYPES_CHECKED=1 next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

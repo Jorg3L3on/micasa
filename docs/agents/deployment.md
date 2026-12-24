@@ -34,7 +34,7 @@ Migrations read the same `DATABASE_URL` (`prisma.config.ts`). PgBouncer in trans
 
 ## Migrations on deploy
 
-`npm run build` runs `scripts/migrate-on-deploy.ts` before `next build`. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local, CI and preview builds skip it (the script prints "skipped" and exits 0).
+`npm run build` type-checks first (`next typegen`, then `npm run typecheck`), then runs `scripts/migrate-on-deploy.ts` before `next build`, so a type error stops the deploy before any migration is applied. The script sets `MICASA_TYPES_CHECKED=1` so `next build` does not check the types a second time; never set that variable in Vercel. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local, CI and preview builds skip it (the script prints "skipped" and exits 0).
 
 - **Build command:** `vercel.json` sets `buildCommand` to `npm run build`, which overrides the Build Command in Vercel's project settings. Keep it. Any other command, such as `prisma generate && next build`, skips the migrations and the build still succeeds, so production runs new code on the old database (this broke the Panel on 2026-12-24).
 - **Variable:** set `DATABASE_URL_UNPOOLED` in Vercel (Production) to Neon's **direct** host, the same URL as `DATABASE_URL` without `-pooler`. There is no fallback to `DATABASE_URL`: Prisma's advisory lock needs a direct connection. If the variable is missing, is not a `postgresql://` URL, or points at a `-pooler` host, the build fails with a message naming the variable (never its value).
