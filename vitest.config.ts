@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { listSharedWorkerTests } from './vitest.shared-workers';
 
 /**
  * Finance coverage gate (execution plan 3.2).
@@ -28,11 +29,27 @@ const FINANCE_COVERAGE_EXCLUDE = [
   'src/lib/finance/wallet.service.ts',
 ];
 
+const INCLUDE = ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'];
+const EXCLUDE = ['src/**/*.isolation.test.ts', 'src/test/db/**'];
+const sharedWorkerTests = listSharedWorkerTests(__dirname);
+
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'],
-    exclude: ['src/**/*.isolation.test.ts', 'src/test/db/**'],
+    projects: [
+      {
+        extends: true,
+        test: { name: 'shared', include: sharedWorkerTests, isolate: false },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'isolated',
+          include: INCLUDE,
+          exclude: [...EXCLUDE, ...sharedWorkerTests],
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       include: ['src/lib/finance/**/*.ts'],
