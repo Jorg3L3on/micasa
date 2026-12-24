@@ -352,7 +352,7 @@ describe('statement import dedupe', () => {
     bankCharge: boolean;
   }) => {
     if (row.wallet_id !== where.wallet_id) return false;
-    if (row.amount !== where.amount) return false;
+    if (row.amount !== Number(where.amount)) return false;
     if (row.description !== where.description) return false;
     if (where.bank_charge_payment != null && 'is' in where.bank_charge_payment) {
       if (where.bank_charge_payment.is === null && row.bankCharge) return false;
@@ -366,6 +366,15 @@ describe('statement import dedupe', () => {
     if (excluded != null && row.statement_import_id === excluded) return false;
     return true;
   };
+
+  it('compares the amount as exact cents, never as a JS float', () => {
+    const amountFilter = (amount: number) =>
+      statementChargeDedupeWhere({ walletId: 7, amount, description: 'x', start, end }).amount;
+    expect(amountFilter(87.18)).toBe('87.18');
+    expect(amountFilter(87.18000000000001)).toBe('87.18');
+    expect(amountFilter(0.1 + 0.2)).toBe('0.30');
+    expect(amountFilter(1179.4)).toBe('1179.40');
+  });
 
   it('ignores a bank_charge expense and still matches a real statement line', () => {
     expect(where.bank_charge_payment).toEqual({ is: null });

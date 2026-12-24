@@ -17,7 +17,7 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
-import { statementChargeDedupeWhere } from '@/lib/finance/card-bank-charge';
+import { exactMoneyFilter, statementChargeDedupeWhere } from '@/lib/finance/card-bank-charge';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import {
   extractMercadoPagoStatementText,
@@ -444,7 +444,7 @@ async function runImport(
           const dup = await tx.creditCardPayment.findFirst({
             where: {
               credit_card_wallet_id: creditCardWalletId,
-              amount: mov.amount,
+              amount: exactMoneyFilter(mov.amount),
               paid_at: { gte: start, lte: end },
               note: mov.description,
             },
@@ -481,7 +481,7 @@ async function runImport(
           const dup = await tx.creditCardScheduledPayment.findFirst({
             where: {
               credit_card_wallet_id: creditCardWalletId,
-              amount: mov.amount,
+              amount: exactMoneyFilter(mov.amount),
               due_date: { gte: start, lte: end },
               label: mov.description,
             },

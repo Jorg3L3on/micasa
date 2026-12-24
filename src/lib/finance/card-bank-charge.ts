@@ -54,6 +54,12 @@ export const ensureBankChargeCategoryId = async (
 };
 
 /**
+ * Exact cents for an equality filter on a money column. Prisma can send a JS
+ * number as 87.18000000000001, which never equals the stored numeric 87.18.
+ */
+export const exactMoneyFilter = (amount: number): string => amount.toFixed(2);
+
+/**
  * Duplicate check for a statement charge line.
  * Expenses linked as `CreditCardPayment.bank_charge_expense_id` are the
  * declared excess of a payment, tagged by that relation (`bank_charge`).
@@ -69,7 +75,7 @@ export const statementChargeDedupeWhere = (input: {
   excludeStatementImportId?: number;
 }): Prisma.ExpenseWhereInput => ({
   wallet_id: input.walletId,
-  amount: input.amount,
+  amount: exactMoneyFilter(input.amount),
   description: input.description,
   payment_date: { gte: input.start, lte: input.end },
   bank_charge_payment: { is: null },
