@@ -9,8 +9,10 @@
  *   npx prisma migrate deploy
  *   npm test -- src/lib/database-timestamps.integration.test.ts
  *
- * When the database is not reachable the test is skipped. The shim itself is
- * still covered by `database-timestamps.test.ts`.
+ * The test writes rows, so it runs only against a local server. With a remote
+ * URL (such as a Neon one in `.env`) it is skipped: `npm test` must not wake or
+ * write to a shared database. The shim itself is still covered by
+ * `database-timestamps.test.ts`.
  */
 import 'dotenv/config'
 
@@ -19,15 +21,14 @@ import { formatStoredDateOnly, parseDateOnly } from '@/lib/calendar-dates'
 import { formatLoanDueYmd, loanDueDateForStorage } from '@/lib/finance/loan-schedule'
 import prisma from '@/lib/prisma'
 import { runWithAuditActor } from '@/lib/server/audit/audit-context'
+import { localDatabaseUrl } from '@/test/db/db-test-utils'
 
-/** Cold Neon compute can exceed Vitest's 5s default on the first full-suite run. */
+/** The first connection of a busy full-suite run can exceed Vitest's 5s default. */
 const INTEGRATION_TIMEOUT_MS = 30_000
 
 const CIVIL_DAY = '2026-09-12'
 
-const databaseUrl = process.env.DATABASE_URL ?? ''
-const databaseConfigured =
-  databaseUrl.length > 0 && !databaseUrl.includes('prisma:prisma@127.0.0.1')
+const databaseConfigured = localDatabaseUrl() !== null
 
 const canReachDatabase = async (): Promise<boolean> => {
   if (!databaseConfigured) return false
