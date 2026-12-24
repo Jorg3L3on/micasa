@@ -69,7 +69,27 @@ jobs:
       - name: Cross-tenant isolation tests
         run: npm run test:isolation
 
+      # Turbopack and TypeScript check their own inputs, so an older cache only means
+      # more to rebuild. Falls back to the newest cache with the same dependencies.
+      - name: Restore Next.js build cache
+        id: next-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-
+
       - name: Next.js build
         env:
           CI: true
         run: npm run build
+
+      # About 200 MB, so a pull request saves one only when it found none. main always
+      # saves, and every branch can read what main saved.
+      - name: Save Next.js build cache
+        if: github.event_name == 'push' || steps.next-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: .next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
