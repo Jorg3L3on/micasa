@@ -59,27 +59,36 @@ export const ensureBankChargeCategoryId = async (
  */
 export const exactMoneyFilter = (amount: number): string => amount.toFixed(2);
 
-/**
- * Duplicate check for a statement charge line.
- * Expenses linked as `CreditCardPayment.bank_charge_expense_id` are the
- * declared excess of a payment, tagged by that relation (`bank_charge`).
- * They are not statement lines and must not suppress the real import.
- */
-export const statementChargeDedupeWhere = (input: {
+type StatementChargeScope = {
   walletId: number;
-  amount: number;
-  description: string;
   start: Date;
   end: Date;
   /** Rows of the import being written must not dedupe each other. */
   excludeStatementImportId?: number;
-}): Prisma.ExpenseWhereInput => ({
+};
+
+/**
+ * Expenses that may count as an already imported statement charge.
+ * Expenses linked as `CreditCardPayment.bank_charge_expense_id` are the
+ * declared excess of a payment, tagged by that relation (`bank_charge`).
+ * They are not statement lines and must not suppress the real import.
+ */
+export const statementChargeCandidatesWhere = (
+  input: StatementChargeScope,
+): Prisma.ExpenseWhereInput => ({
   wallet_id: input.walletId,
-  amount: exactMoneyFilter(input.amount),
-  description: input.description,
   payment_date: { gte: input.start, lte: input.end },
   bank_charge_payment: { is: null },
   ...(input.excludeStatementImportId != null
     ? { NOT: { statement_import_id: input.excludeStatementImportId } }
     : {}),
+});
+
+/** Duplicate check for one statement charge line. */
+export const statementChargeDedupeWhere = (
+  input: StatementChargeScope & { amount: number; description: string },
+): Prisma.ExpenseWhereInput => ({
+  ...statementChargeCandidatesWhere(input),
+  amount: exactMoneyFilter(input.amount),
+  description: input.description,
 });
