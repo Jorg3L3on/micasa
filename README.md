@@ -352,7 +352,7 @@ CI en GitHub (push a `main` y pull requests) corre el mismo pipeline que `npm ru
 
 Lee [CONTRIBUTING.md](CONTRIBUTING.md) y el flujo de contribución en [`docs/agents/workflow.md`](docs/agents/workflow.md). El despliegue está en [`docs/agents/deployment.md`](docs/agents/deployment.md): el trabajo entra por ramas `jl/…` y producción es `main`.
 
-Antes de abrir un PR, corre `npm run ci`.
+Antes de abrir un PR, corre las pruebas de lo que cambiaste (ver [CONTRIBUTING.md](CONTRIBUTING.md#before-you-open-a-pr)); GitHub corre el pipeline completo.
 
 ## Licencia
 
