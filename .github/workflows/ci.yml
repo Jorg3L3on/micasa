@@ -26,9 +26,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
     env:
       # prisma.config.ts loads this via env(); not required to be reachable for generate or build.
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
@@ -38,9 +38,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12.0'
-          cache: npm
 
-      - run: npm ci
+      # The installed tree, not the npm download cache. Exact key only: any change to
+      # the lockfile or to Node runs a clean npm ci.
+      - name: Restore node_modules
+        id: node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node22.12.0-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
 
       # Client is generated to src/generated/prisma (gitignored); required for tests and build.
       - name: Generate Prisma client
@@ -74,7 +84,27 @@ jobs:
       - name: Cross-tenant isolation tests
         run: npm run test:isolation
 
+      # Turbopack and TypeScript check their own inputs, so an older cache only means
+      # more to rebuild. Falls back to the newest cache with the same dependencies.
+      - name: Restore Next.js build cache
+        id: next-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-
+
       - name: Next.js build
         env:
           CI: true
         run: npm run build
+
+      # About 200 MB, so a pull request saves one only when it found none. main always
+      # saves, and every branch can read what main saved.
+      - name: Save Next.js build cache
+        if: github.event_name == 'push' || steps.next-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: .next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
