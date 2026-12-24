@@ -21,9 +21,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
     env:
       # prisma.config.ts loads this via env(); not required to be reachable for generate or build.
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
