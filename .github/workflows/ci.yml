@@ -82,7 +82,10 @@ jobs:
           CI: true
         run: npm run build
 
+      # Only main saves: every pull request can read its cache, and the cache is
+      # about 190 MB of a 10 GB quota shared with the npm one.
       - name: Save Next.js build cache
+        if: github.event_name == 'push'
         uses: actions/cache/save@v4
         with:
           path: .next/cache
