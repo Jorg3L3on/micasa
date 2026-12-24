@@ -33,6 +33,8 @@ in production it is written as missing-actor and logs `audit.actor_missing`.
 
 Batches: rows of one request share `batch_id`; `setAuditLabel()` names the batch
 (statement import, rollback, onboarding, create-month, regenerate-from-templates).
+The wallet CSV import writes one `Wallet` row per file, with the balance before and
+after the whole file; every expense and income it creates still has its own row.
 
 ## Adding or changing a model
 
