@@ -6,7 +6,34 @@ on:
   pull_request:
 
 jobs:
+  # A release PR (sandbox to main) usually holds exactly the files a green run
+  # already tested. Only that PR asks; every other event skips this job.
+  already-green:
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'sandbox'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      green: ${{ steps.lookup.outputs.green }}
+    steps:
+      - uses: actions/checkout@v4
+      # Any error answers "false", so the full check runs. Markers from forks do not count.
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=green-$tree&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)] | length > 0') || green=false
+          echo "Tree $tree already green: $green" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "green=$green" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.green != 'true' }}
     runs-on: ubuntu-latest
     services:
       # Throwaway database for the DATE-column round-trip. Generate, validators,
@@ -73,3 +100,15 @@ jobs:
         env:
           CI: true
         run: npm run build
+
+      # Read by the already-green job. Last step, so it exists only if everything passed.
+      - name: Record this tree as green
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "GREEN_TREE=$tree" >> "$GITHUB_ENV"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/green"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: green-${{ env.GREEN_TREE }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
