@@ -31,9 +31,12 @@ Agents may merge slice PRs into `feat/<slug>`. Agents must **not** merge to `mai
 
 ```bash
 npm run lint
+npm run typecheck
 npm test
 npm run build
 ```
+
+`tsc` is TypeScript 7 (the native compiler, installed as `native-typescript`). `typescript` stays on 5.x for the tools that import its API: ESLint, Prisma, Next.js and `validate:audit-coverage`. Keep the alias name sorted before `typescript`, because npm links the first of the two as `node_modules/.bin/tsc`.
 
 Or full CI: `npm run ci`
 
