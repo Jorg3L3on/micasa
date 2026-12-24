@@ -33,9 +33,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12.0'
-          cache: npm
 
-      - run: npm ci
+      # The installed tree, not the npm download cache. Exact key only: any change to
+      # the lockfile or to Node runs a clean npm ci.
+      - name: Restore node_modules
+        id: node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node22.12.0-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
 
       # Client is generated to src/generated/prisma (gitignored); required for tests and build.
       - name: Generate Prisma client
