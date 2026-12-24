@@ -9,7 +9,7 @@
     "dev": "next dev",
     "predev:webpack": "prisma generate",
     "dev:webpack": "next dev --webpack",
-    "build": "next build",
+    "build": "tsx --tsconfig tsconfig.json scripts/migrate-on-deploy.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
