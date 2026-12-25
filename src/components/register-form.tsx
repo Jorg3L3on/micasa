@@ -7,6 +7,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 
+import { bumpDataVersion } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 import { ErrorBanner } from '@/components/error-banner';
 import { Input } from '@/components/ui/input';
@@ -101,6 +102,7 @@ export function RegisterForm({
         return;
       }
 
+      bumpDataVersion();
       router.push(`/onboarding${queryString ? `?${queryString}` : ''}`);
       router.refresh();
     } catch (e) {

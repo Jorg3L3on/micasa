@@ -20,7 +20,7 @@ const PAGE_REGISTRATIONS: {
   route: string;
   key: ActionKey;
 }[] = [
-  { file: 'src/app/(app)/wallets/page.tsx', route: '/wallets', key: 'wallet' },
+  { file: 'src/app/(app)/wallets/WalletsPageClient.tsx', route: '/wallets', key: 'wallet' },
   {
     file: 'src/app/(app)/wallets/[id]/page.tsx',
     route: '/wallets/12',

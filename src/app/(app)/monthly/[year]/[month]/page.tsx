@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
+import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
-import { ErrorBanner } from '@/components/error-banner';
+import { MonthlyPanelError } from '@/components/monthly/MonthlyPanelError';
 import { SectionHeader } from '@/components/section-header';
 import { Badge } from '@/components/ui/badge';
 import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
@@ -9,6 +10,7 @@ import { getMonthlyPanelShellData } from '@/features/monthly/server/monthly.serv
 import { MonthlyPanelContentSuspense } from '@/features/monthly/server/MonthlyPanelContentSection';
 import { fortnightCalendarKey } from '@/features/monthly/server/monthly.queries';
 import { getOwnerContextFromPageSearchParams } from '@/lib/server/get-owner-context';
+import { DATA_VERSION_COOKIE } from '@/lib/api/data-version';
 import { withPageActor } from '@/lib/server/with-owner-context';
 import MonthlyHeader from '@/components/MonthlyHeader';
 import CreateNextMonthButton from '@/components/CreateNextMonthButton';
@@ -43,6 +45,13 @@ import {
   MONTHLY_PANEL_SHELL_CLASS,
   MONTHLY_LIQUID_PANEL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
+
+/**
+ * Seconds the router may reuse this page when the user comes back, without
+ * asking the server. `useOutdatedPanel` rejects it after a write. If Next drops
+ * this unstable option, each visit asks the server again.
+ */
+export const unstable_dynamicStaleTime = 30;
 
 export async function generateMetadata({
   params,
@@ -129,12 +138,7 @@ export default async function MonthlyPage({
     console.error('Error loading monthly financial panel:', error);
     return (
       <div className="space-y-5">
-        <ErrorBanner>
-          <p className="font-medium">No se pudo cargar el panel financiero</p>
-          <p className="mt-1">
-            La información financiera no se muestra con valores de respaldo para evitar lecturas incorrectas. Recarga la página o intenta de nuevo más tarde.
-          </p>
-        </ErrorBanner>
+        <MonthlyPanelError />
       </div>
     );
   }
@@ -189,6 +193,9 @@ export default async function MonthlyPage({
   const ownerInUrl = Boolean(
     resolvedSearchParams.ownerType && resolvedSearchParams.ownerId,
   );
+  const request = {
+    dataVersion: (await cookies()).get(DATA_VERSION_COOKIE)?.value ?? '',
+  };
   const suggestedPeriod = getSuggestedFortnightPeriodForMonth(year, month);
 
   const prevControl = (
@@ -256,6 +263,7 @@ export default async function MonthlyPage({
       <MonthlyOwnerGate
         ownerKey={ownerKey}
         ownerInUrl={ownerInUrl}
+        request={request}
         fallback={
           <div className="space-y-5">
             {missingMonthChrome(true)}
@@ -334,6 +342,7 @@ export default async function MonthlyPage({
     <MonthlyPanelLayout
       ownerKey={ownerKey}
       ownerInUrl={ownerInUrl}
+      request={request}
       year={year}
       month={month}
       monthName={monthName}

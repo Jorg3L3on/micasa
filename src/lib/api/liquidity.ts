@@ -7,6 +7,7 @@ import {
   buildOwnerQuery,
   getClientApiBaseUrl,
   clientFetchFromApi,
+  clientReadFromApi,
 } from '@/lib/api/client-fetch';
 import {
   NETWORK_ERROR_MESSAGE,
@@ -69,7 +70,8 @@ export async function fetchLiquidityDebtBreakdown(
 /** Slim projection for the Análisis screen; the full one stays the API default. */
 export async function fetchLiquidityPanel(
   params: FetchLiquidityProjectionParams,
-  context?: FinanceContextType,
+  context: FinanceContextType | undefined,
+  options: { reuse: boolean },
 ): Promise<LiquidityPanelResponse> {
   const search = new URLSearchParams({ view: 'panel' });
   appendLiquiditySearchParams(search, params);
@@ -77,8 +79,10 @@ export async function fetchLiquidityPanel(
   ownerParams.forEach((v, k) => {
     search.set(k, v);
   });
-  return clientFetchFromApi<LiquidityPanelResponse>(
+  return clientReadFromApi<LiquidityPanelResponse>(
     `/api/wallets/liquidity-projection?${search.toString()}`,
+    undefined,
+    options,
   );
 }
 
