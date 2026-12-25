@@ -1,5 +1,6 @@
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { getCreditCardStatement } from '@/lib/api/credit-cards';
+import { getDataVersion, isReusable } from '@/lib/api/data-version';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import type { FinanceContextType } from '@/types/finance-context';
 import type {
@@ -15,6 +16,9 @@ type WarmEntry<T> = {
   promise: Promise<T>;
   value?: T;
   expiresAt: number;
+  /** Data version and time the request started with; a write makes it useless. */
+  version: string;
+  startedAt: number;
 };
 
 const WARM_TTL_MS = 20_000;
@@ -33,14 +37,21 @@ const ownerKey = (context?: FinanceContextType | null): string => {
   return `${context.type}:${context.id}`;
 };
 
+const isWarm = (entry: WarmEntry<unknown>): boolean =>
+  entry.expiresAt > Date.now() &&
+  entry.version === getDataVersion() &&
+  isReusable(entry.startedAt);
+
 const putWarm = <T,>(key: string, promise: Promise<T>): Promise<T> => {
   const existing = warmStore.get(key) as WarmEntry<T> | undefined;
-  if (existing && existing.expiresAt > Date.now()) {
+  if (existing && isWarm(existing)) {
     return existing.promise;
   }
   const entry: WarmEntry<T> = {
     promise,
     expiresAt: Date.now() + WARM_TTL_MS,
+    version: getDataVersion(),
+    startedAt: Date.now(),
   };
   warmStore.set(key, entry as WarmEntry<unknown>);
   void promise.then(
@@ -58,13 +69,14 @@ const putWarm = <T,>(key: string, promise: Promise<T>): Promise<T> => {
 /** Resolve a warmed GET if still fresh; consumes the entry (one-shot). */
 export const takeWarmed = async <T,>(key: string): Promise<T | null> => {
   const entry = warmStore.get(key) as WarmEntry<T> | undefined;
-  if (!entry || entry.expiresAt <= Date.now()) {
+  if (!entry || !isWarm(entry)) {
     warmStore.delete(key);
     return null;
   }
   warmStore.delete(key);
   try {
-    return entry.value ?? (await entry.promise);
+    const value = entry.value ?? (await entry.promise);
+    return isWarm(entry) ? value : null;
   } catch {
     return null;
   }

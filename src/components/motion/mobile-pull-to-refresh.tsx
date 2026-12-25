@@ -3,6 +3,7 @@
 import { useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { PullToRefresh } from '@/components/motion/pull-to-refresh';
+import { expireClientData } from '@/lib/api/data-version';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 
@@ -43,6 +44,7 @@ export const MobilePullToRefresh = ({
   const isMobile = useIsMobile();
 
   const handleRefresh = useCallback(async () => {
+    expireClientData();
     await runPullRefresh(onRefresh, (error) => {
       console.error(`Error refreshing ${ariaLabel}:`, error);
       toast.error(errorMessage);

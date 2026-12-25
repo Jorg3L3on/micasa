@@ -9,6 +9,7 @@ import {
   buildOwnerQuery,
   getClientApiBaseUrl,
   clientFetchFromApi,
+  clientReadFromApi,
 } from '@/lib/api/client-fetch';
 import {
   NETWORK_ERROR_MESSAGE,
@@ -70,7 +71,8 @@ export async function fetchLiquidityDebtBreakdown(
 
 export async function fetchLiquidityProjection(
   params: FetchLiquidityProjectionParams,
-  context?: FinanceContextType,
+  context: FinanceContextType | undefined,
+  options: { reuse: boolean },
 ): Promise<LiquidityProjectionResponse> {
   const search = new URLSearchParams();
   appendLiquiditySearchParams(search, params);
@@ -80,7 +82,7 @@ export async function fetchLiquidityProjection(
   });
   const qs = search.toString();
   const path = `/api/wallets/liquidity-projection${qs ? `?${qs}` : ''}`;
-  return clientFetchFromApi<LiquidityProjectionResponse>(path, undefined);
+  return clientReadFromApi<LiquidityProjectionResponse>(path, undefined, options);
 }
 
 export const downloadLiquidityProjectionCsv = async (

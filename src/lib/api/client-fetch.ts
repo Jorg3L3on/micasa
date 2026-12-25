@@ -1,6 +1,7 @@
 'use client';
 
 import type { FinanceContextType } from '@/types/finance-context';
+import { sharedRead, trackWrite } from '@/lib/api/data-version';
 import {
   NETWORK_ERROR_MESSAGE,
   isBrowserNetworkError,
@@ -113,6 +114,35 @@ export async function clientFetchFromApi<T>(
   options?: RequestInit,
   context?: FinanceContextType,
 ): Promise<T> {
+  const request = async (): Promise<T> =>
+    (await requestFromApi(endpoint, options, context)).json();
+  const isRead = !options?.method || options.method.toUpperCase() === 'GET';
+  return isRead ? request() : trackWrite(request);
+}
+
+/**
+ * GET for the screens people go back to. With `reuse` it may answer from
+ * memory for up to 30 s (see `data-version.ts`); without it always asks the
+ * server. Use `reuse` only when a screen opens, never for a refresh.
+ */
+export async function clientReadFromApi<T>(
+  endpoint: string,
+  context: FinanceContextType | undefined,
+  { reuse }: { reuse: boolean },
+): Promise<T> {
+  const body = await sharedRead(
+    `${endpoint}|${buildOwnerQuery(context)}`,
+    async () => (await requestFromApi(endpoint, undefined, context)).text(),
+    reuse,
+  );
+  return JSON.parse(body) as T;
+}
+
+async function requestFromApi(
+  endpoint: string,
+  options?: RequestInit,
+  context?: FinanceContextType,
+): Promise<Response> {
   let url = endpoint;
   const ownerParams = buildOwnerQuery(context);
   if (ownerParams.toString()) {
@@ -184,13 +214,21 @@ export async function clientFetchFromApi<T>(
     throw error;
   }
 
-  return res.json();
+  return res;
 }
 
 /**
  * POST multipart (e.g. file upload). Do not set Content-Type — the browser sets the boundary.
  */
-export async function clientFetchMultipartJson<T>(
+export function clientFetchMultipartJson<T>(
+  endpoint: string,
+  formData: FormData,
+  context?: FinanceContextType,
+): Promise<T> {
+  return trackWrite(() => sendMultipart<T>(endpoint, formData, context));
+}
+
+async function sendMultipart<T>(
   endpoint: string,
   formData: FormData,
   context?: FinanceContextType,

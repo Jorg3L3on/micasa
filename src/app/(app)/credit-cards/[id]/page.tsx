@@ -22,6 +22,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
+import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { toast } from 'sonner';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import WalletForm from '@/components/WalletForm';
@@ -345,6 +346,7 @@ export default function CreditCardDetailPage() {
     },
     [asOfDate, context, creditCardId],
   );
+  useRegisterMonthlyPanelRefresh(loadData);
 
   useEffect(() => {
     if (card && statement) {

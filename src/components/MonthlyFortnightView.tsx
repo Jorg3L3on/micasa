@@ -9,7 +9,10 @@ import {
 import { MonthlyBudgetSidebar } from '@/components/monthly/MonthlyBudgetSidebar';
 import { MonthlyPaymentsCalendar } from '@/components/monthly/MonthlyPaymentsCalendar';
 import { WalletCarouselPanel } from '@/components/monthly/WalletCarouselPanel';
-import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
+import {
+  PANEL_REFRESH_ERROR,
+  useRegisterMonthlyPanelRefresh,
+} from '@/components/monthly/monthly-panel-refresh';
 import {
   MONTHLY_PANEL_CONTENT_GRID_CLASS,
   MONTHLY_PANEL_MAIN_COLUMN_CLASS,
@@ -22,14 +25,17 @@ import { Badge } from '@/components/ui/badge';
 import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
 import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { AlertCircle, CalendarDays } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useMonthlyPanelPreferences } from '@/components/monthly/MonthlyPanelPreferences';
 import { useFinanceContext } from '@/context/finance-context';
 import { isGoalWalletType } from '@/domain/payment-method';
 import {
   clientFetchFromApi,
+  clientReadFromApi,
   isOwnerContextPending,
 } from '@/lib/api/client-fetch';
+import { expireClientData, isReusable, payloadSeenAt } from '@/lib/api/data-version';
 import { getPlannerDuePayments } from '@/lib/api/card-payment-plans';
 import { getPlannerLoanPayments } from '@/lib/api/loans';
 import { fetchFortnightPanelSlice } from '@/lib/api/monthly-panel';
@@ -122,15 +128,15 @@ const fetchFortnightBundleData = async (
 ): Promise<Pick<FortnightBundle, 'transactions' | 'summary'>> => {
   const ym = String(month).padStart(2, '0');
   const [transactions, summary] = await Promise.all([
-    clientFetchFromApi<TransactionRow[]>(
+    clientReadFromApi<TransactionRow[]>(
       `/api/transactions?year=${year}&month=${ym}&period=${period}&type=expense${planningQuerySuffix}`,
-      undefined,
       context,
+      { reuse: true },
     ),
-    clientFetchFromApi<FortnightSummary>(
+    clientReadFromApi<FortnightSummary>(
       `/api/reports?type=summary&year=${year}&month=${ym}&period=${period}${planningQuerySuffix}`,
-      undefined,
       context,
+      { reuse: true },
     ),
   ]);
   return { transactions, summary };
@@ -178,8 +184,11 @@ export default function MonthlyFortnightView({
 
   /** Fortnights whose data predates the last refresh; refetched when shown. */
   const staleSlicesRef = useRef(new Set<FortnightPeriod>());
+  /** The last refresh wins: an older one may answer with data from before a write. */
+  const refreshRunRef = useRef(0);
 
   const refreshPanelData = useCallback(async () => {
+    const run = ++refreshRunRef.current;
     const patchFortnight = (
       target: FortnightPeriod,
       patch: Partial<
@@ -220,6 +229,7 @@ export default function MonthlyFortnightView({
         getPlannerDuePayments(year, month, context),
         getPlannerLoanPayments(year, month, context),
       ]);
+    if (run !== refreshRunRef.current) return;
 
     if (visibleSlice.status === 'fulfilled') {
       patchFortnight(period, visibleSlice.value);
@@ -243,9 +253,10 @@ export default function MonthlyFortnightView({
     // inside the widget rather than forcing Panel-month items.
     setCalendarRefreshNonce((n) => n + 1);
 
-    if (visibleSlice.status === 'rejected') {
-      throw visibleSlice.reason;
-    }
+    const failed = [visibleSlice, budget, walletList, cardDues, loanDues].find(
+      (result) => result.status === 'rejected',
+    );
+    if (failed) throw failed.reason;
   }, [context, month, period, year]);
 
   // A new owner or month starts from server data: nothing is stale.
@@ -272,6 +283,19 @@ export default function MonthlyFortnightView({
   }, [context, month, period, year]);
 
   useRegisterMonthlyPanelRefresh(refreshPanelData);
+
+  // Back shows the panel as it was: when that is not recent, read it again in
+  // place. After a write MonthlyPanelLayout asks for a new page instead.
+  const ageCheckedRef = useRef<FortnightBundle | null>(null);
+  useEffect(() => {
+    if (loading || ownerPending || ageCheckedRef.current === first) return;
+    ageCheckedRef.current = first;
+    if (isReusable(payloadSeenAt(first))) return;
+    refreshPanelData().catch((error) => {
+      console.error('Error refreshing panel data:', error);
+      toast.error(PANEL_REFRESH_ERROR);
+    });
+  }, [first, loading, ownerPending, refreshPanelData]);
 
   const prefetchInactivePeriod = useCallback(
     async (inactivePeriod: FortnightPeriod) => {
@@ -428,6 +452,7 @@ export default function MonthlyFortnightView({
           label: 'Reintentar',
           variant: 'outline',
           onClick: () => {
+            expireClientData();
             setFailedPeriod(null);
             void prefetchInactivePeriod(period);
           },

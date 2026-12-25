@@ -127,13 +127,15 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
       await refresh();
     } catch (error) {
       console.error('Error refreshing panel data:', error);
+      toast.error('Se guardó, pero la pantalla no se pudo actualizar. Recarga para ver los montos.');
     }
   }, [router]);
 
   const refreshPanel = useCallback(async () => {
     const refresh = panelRefreshRef.current;
-    if (!refresh) return;
+    if (!refresh) return false;
     await refresh();
+    return true;
   }, []);
 
   const open = useCallback(() => {

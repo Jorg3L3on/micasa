@@ -9,18 +9,25 @@ import {
 } from 'react';
 
 type PanelRefresh = () => Promise<void>;
+/** Resolves `false` when the open screen registered no refresh. */
+type RunPanelRefresh = () => Promise<boolean>;
+
+export const PANEL_REFRESH_ERROR =
+  'No se pudo refrescar el panel. Recarga si los montos no cambiaron.';
 
 const MonthlyPanelRefreshRegisterContext = createContext<
   (refresh: PanelRefresh | null) => void
 >(() => {});
 
-const MonthlyPanelRefreshContext = createContext<PanelRefresh>(async () => {});
+const MonthlyPanelRefreshContext = createContext<RunPanelRefresh>(
+  async () => false,
+);
 
 export const MonthlyPanelRefreshProvider = ({
   refresh,
   children,
 }: {
-  refresh: PanelRefresh;
+  refresh: RunPanelRefresh;
   children: ReactNode;
 }) => (
   <MonthlyPanelRefreshContext.Provider value={refresh}>
@@ -28,7 +35,7 @@ export const MonthlyPanelRefreshProvider = ({
   </MonthlyPanelRefreshContext.Provider>
 );
 
-/** In-place panel refetch registered by the open Panel financiero. */
+/** In-place refetch registered by the open screen. */
 export const useMonthlyPanelRefresh = () =>
   useContext(MonthlyPanelRefreshContext);
 
@@ -46,7 +53,9 @@ export const MonthlyPanelRefreshRegisterProvider = ({
 
 /**
  * The open Panel financiero registers here so saves can refetch its data
- * instead of calling router.refresh(), which remounts the page.
+ * instead of calling router.refresh(), which remounts the page. Screens that
+ * read their data in the browser (Billeteras, Análisis, detail pages) register
+ * too: router.refresh() does not run those reads again.
  */
 export const useRegisterMonthlyPanelRefresh = (
   refresh: PanelRefresh | null,
