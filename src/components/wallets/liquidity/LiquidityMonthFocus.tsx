@@ -16,10 +16,10 @@ import { cn } from '@/lib/utils';
 import { AuraSurface } from '@/components/aura/aura-surface';
 import { AURA_TONE_HEX } from '@/lib/ui/aura-palette';
 import type {
-  LiquidityMonthlySeriesItem,
-  LiquidityProjectionEvent,
-} from '@/types/catalog';
-import { monthDebtPaymentsTotal } from '@/lib/finance/liquidity-month-debt-items';
+  LiquidityPanelEvent,
+  LiquidityPanelMonth,
+} from '@/lib/finance/liquidity-panel-view';
+import type { MonthDebtItem } from '@/lib/finance/liquidity-month-debt-items';
 
 const countLabel = (count: number, singular: string, plural: string): string =>
   `${count} ${count === 1 ? singular : plural}`;
@@ -32,8 +32,6 @@ const WHOLE_PESOS = new Intl.NumberFormat('es-MX', {
 });
 const formatWholePesos = (value: number): string => WHOLE_PESOS.format(Math.round(value));
 
-type DebtItem = NonNullable<LiquidityMonthlySeriesItem['debt_items']>[number];
-
 /** Cards and compras a meses share the info tone; loans use pending, as in the debt list pills. */
 const SPLIT_TONES = [
   { key: 'cards', label: 'Tarjetas', bar: 'bg-status-info', dot: 'bg-status-info' },
@@ -43,8 +41,8 @@ const SPLIT_TONES = [
 type SplitKey = (typeof SPLIT_TONES)[number]['key'];
 
 const splitBy = (
-  items: readonly DebtItem[],
-  value: (item: DebtItem) => number,
+  items: readonly MonthDebtItem[],
+  value: (item: MonthDebtItem) => number,
 ): Record<SplitKey, number> =>
   items.reduce<Record<SplitKey, number>>(
     (acc, item) => {
@@ -144,15 +142,20 @@ const MonthTile = ({
 );
 
 type LiquidityMonthMetricsProps = {
-  month: LiquidityMonthlySeriesItem;
+  month: LiquidityPanelMonth;
+  /** Debts of `month`. */
+  debtItems: readonly MonthDebtItem[];
   /** Month before, for the "vs" change on Adeudo al cierre. */
-  previousMonth?: LiquidityMonthlySeriesItem | null;
+  previousMonth?: LiquidityPanelMonth | null;
 };
 
 /** Pagos del mes + Adeudo al cierre: amount, cards vs loans split, and one line of context. */
-export const LiquidityMonthMetrics = ({ month, previousMonth }: LiquidityMonthMetricsProps) => {
-  const debtItems = month.debt_items ?? [];
-  const paymentsDue = monthDebtPaymentsTotal(debtItems);
+export const LiquidityMonthMetrics = ({
+  month,
+  debtItems,
+  previousMonth,
+}: LiquidityMonthMetricsProps) => {
+  const paymentsDue = month.payments_total;
   const outstandingTotal = month.outstanding_debt_total ?? 0;
   const paying = debtItems.filter((item) => (item.payment_amount ?? 0) > 0);
   const outstandingCount = debtItems.filter((item) => item.amount > 0).length;
@@ -232,12 +235,12 @@ export const LiquidityMonthMetrics = ({ month, previousMonth }: LiquidityMonthMe
 
 /** Payoff milestones for the selected month (“Terminas de pagar …”). */
 /** Loan payoffs carry loan_id, MSI purchases expense_id, installment plans installment_plan_id. */
-const projectionEventKey = (event: LiquidityProjectionEvent, index: number): string => {
+const projectionEventKey = (event: LiquidityPanelEvent, index: number): string => {
   const id = event.loan_id ?? event.expense_id ?? event.installment_plan_id ?? `i${index}`;
   return `${event.event_type}-${id}-${event.event_date}`;
 };
 
-export const LiquidityMonthEvents = ({ events }: { events: LiquidityProjectionEvent[] }) => {
+export const LiquidityMonthEvents = ({ events }: { events: LiquidityPanelEvent[] }) => {
   if (events.length === 0) return null;
 
   return (

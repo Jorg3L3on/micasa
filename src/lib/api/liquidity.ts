@@ -1,10 +1,8 @@
 'use client';
 
 import type { FinanceContextType } from '@/types/finance-context';
-import type {
-  LiquidityDebtBreakdown,
-  LiquidityProjectionResponse,
-} from '@/types/catalog';
+import type { LiquidityDebtBreakdown } from '@/types/catalog';
+import type { LiquidityPanelResponse } from '@/lib/finance/liquidity-panel-view';
 import {
   buildOwnerQuery,
   getClientApiBaseUrl,
@@ -69,20 +67,23 @@ export async function fetchLiquidityDebtBreakdown(
   );
 }
 
-export async function fetchLiquidityProjection(
+/** Slim projection for the Análisis screen; the full one stays the API default. */
+export async function fetchLiquidityPanel(
   params: FetchLiquidityProjectionParams,
   context: FinanceContextType | undefined,
   options: { reuse: boolean },
-): Promise<LiquidityProjectionResponse> {
-  const search = new URLSearchParams();
+): Promise<LiquidityPanelResponse> {
+  const search = new URLSearchParams({ view: 'panel' });
   appendLiquiditySearchParams(search, params);
   const ownerParams = buildOwnerQuery(context);
   ownerParams.forEach((v, k) => {
     search.set(k, v);
   });
-  const qs = search.toString();
-  const path = `/api/wallets/liquidity-projection${qs ? `?${qs}` : ''}`;
-  return clientReadFromApi<LiquidityProjectionResponse>(path, undefined, options);
+  return clientReadFromApi<LiquidityPanelResponse>(
+    `/api/wallets/liquidity-projection?${search.toString()}`,
+    undefined,
+    options,
+  );
 }
 
 export const downloadLiquidityProjectionCsv = async (

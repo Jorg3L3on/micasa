@@ -25,10 +25,17 @@ type WalletFlowFaceProps = {
   className?: string;
   /** Horizontal drift (px) of the face art inside the frame. */
   drift?: MotionValue<number>;
+  /** Fade the face art in on mount (see `WalletFaceArt`). */
+  artEntrance?: boolean;
 };
 
 /** Card art used by the Billeteras cover flow: provider surface, icon, name, amount. */
-export const WalletFlowFace = ({ wallet, className, drift }: WalletFlowFaceProps) => {
+export const WalletFlowFace = ({
+  wallet,
+  className,
+  drift,
+  artEntrance,
+}: WalletFlowFaceProps) => {
   const isCard = isCreditOrStoreCardWalletType(wallet.type);
   const amount = Number(wallet.amount) || 0;
   const limit = isCard ? effectiveCreditLimit(wallet) : null;
@@ -60,7 +67,7 @@ export const WalletFlowFace = ({ wallet, className, drift }: WalletFlowFaceProps
       )}
       style={style}
     >
-      <WalletFaceArt drift={drift} />
+      <WalletFaceArt drift={drift} entrance={artEntrance} />
       <div className="relative flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <WalletProviderIcon

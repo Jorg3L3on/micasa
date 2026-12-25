@@ -1,14 +1,12 @@
 "use client"
 
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
   useState,
   type ComponentPropsWithoutRef,
 } from "react"
-import { motion } from "framer-motion"
 
 import { cn } from "@/lib/utils"
 
@@ -20,16 +18,23 @@ export interface AnimatedGridPatternProps extends ComponentPropsWithoutRef<"svg"
   strokeDasharray?: number
   numSquares?: number
   maxOpacity?: number
+  /** Seconds each square takes to fade in. */
   duration?: number
-  repeatDelay?: number
+  /** Fade the squares in once, one after another. Off: they are drawn at rest. */
+  entrance?: boolean
 }
 
-type Square = {
-  id: number
-  pos: [number, number]
-  iteration: number
-}
+/** Fractional part, for the evenly spread sequences below. */
+const fract = (n: number) => n % 1
 
+/** Still opacity of a square: the set covers the range the fade goes through. */
+const restOpacity = (index: number, maxOpacity: number) =>
+  maxOpacity * (0.1 + 0.75 * fract(index * 0.618))
+
+/**
+ * Grid lines with a few filled squares. Nothing runs once the entrance ends, so
+ * the page is idle while the user reads: do not make the squares loop.
+ */
 export function AnimatedGridPattern({
   width = 40,
   height = 40,
@@ -39,80 +44,38 @@ export function AnimatedGridPattern({
   numSquares = 50,
   className,
   maxOpacity = 0.5,
-  duration = 4,
-  repeatDelay = 0.5,
+  duration = 1.5,
+  entrance = true,
   ...props
 }: AnimatedGridPatternProps) {
   const id = useId()
   const containerRef = useRef<SVGSVGElement | null>(null)
-  const dimensionsRef = useRef({ width: 0, height: 0 })
-  const numSquaresRef = useRef(numSquares)
-  const [squares, setSquares] = useState<Array<Square>>([])
-
-  const getPos = useCallback((): [number, number] => {
-    const { width: areaWidth, height: areaHeight } = dimensionsRef.current
-    return [
-      Math.floor((Math.random() * areaWidth) / width),
-      Math.floor((Math.random() * areaHeight) / height),
-    ]
-  }, [height, width])
-
-  const generateSquares = useCallback(
-    (count: number) => {
-      return Array.from({ length: count }, (_, i) => ({
-        id: i,
-        pos: getPos(),
-        iteration: 0,
-      }))
-    },
-    [getPos]
-  )
-
-  const updateSquarePosition = useCallback(
-    (squareId: number) => {
-      setSquares((currentSquares) => {
-        const current = currentSquares[squareId]
-        if (!current || current.id !== squareId) return currentSquares
-
-        const nextSquares = currentSquares.slice()
-        nextSquares[squareId] = {
-          ...current,
-          pos: getPos(),
-          iteration: current.iteration + 1,
-        }
-
-        return nextSquares
-      })
-    },
-    [getPos]
-  )
-
-  useEffect(() => {
-    numSquaresRef.current = numSquares
-  }, [numSquares])
+  // Null until measured in the browser, so the server never draws squares.
+  const [area, setArea] = useState<{
+    width: number
+    height: number
+    seed: number
+  } | null>(null)
 
   useEffect(() => {
     const element = containerRef.current
     if (!element) return
 
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const nextWidth = entry.contentRect.width
-        const nextHeight = entry.contentRect.height
-        const current = dimensionsRef.current
-        if (current.width === nextWidth && current.height === nextHeight) {
-          continue
-        }
-        dimensionsRef.current = { width: nextWidth, height: nextHeight }
-        if (nextWidth && nextHeight) {
-          setSquares(generateSquares(numSquaresRef.current))
-        }
-      }
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect
+      if (!next.width || !next.height) return
+      const seed = Math.random()
+      // The seed stays, so a resize moves the squares without a new entrance.
+      setArea((current) => ({
+        width: next.width,
+        height: next.height,
+        seed: current?.seed ?? seed,
+      }))
     })
 
     resizeObserver.observe(element)
     return () => resizeObserver.disconnect()
-  }, [generateSquares])
+  }, [])
 
   return (
     <svg
@@ -142,27 +105,31 @@ export function AnimatedGridPattern({
       </defs>
       <rect width="100%" height="100%" fill={`url(#${id})`} />
       <svg x={x} y={y} className="overflow-visible">
-        {squares.slice(0, numSquares).map(({ pos: [squareX, squareY], id, iteration }, index) => (
-          <motion.rect
-            initial={{ opacity: 0 }}
-            animate={{ opacity: maxOpacity }}
-            transition={{
-              duration,
-              repeat: 1,
-              delay: index * 0.1,
-              repeatType: "reverse",
-              repeatDelay,
-            }}
-            onAnimationComplete={() => updateSquarePosition(id)}
-            key={`${id}-${iteration}`}
-            width={width - 1}
-            height={height - 1}
-            x={squareX * width + 1}
-            y={squareY * height + 1}
-            fill="currentColor"
-            strokeWidth="0"
-          />
-        ))}
+        {area
+          ? Array.from({ length: numSquares }, (_, index) => {
+              const column = fract(area.seed + index * 0.7549)
+              const row = fract(area.seed * 7 + index * 0.5698)
+              return (
+                <rect
+                  key={index}
+                  className={entrance ? "animate-grid-square-in" : undefined}
+                  style={{
+                    opacity: restOpacity(index, maxOpacity),
+                    ...(entrance && {
+                      animationDuration: `${duration}s`,
+                      animationDelay: `${(index * 0.1).toFixed(1)}s`,
+                    }),
+                  }}
+                  width={width - 1}
+                  height={height - 1}
+                  x={Math.floor((column * area.width) / width) * width + 1}
+                  y={Math.floor((row * area.height) / height) * height + 1}
+                  fill="currentColor"
+                  strokeWidth="0"
+                />
+              )
+            })
+          : null}
       </svg>
     </svg>
   )

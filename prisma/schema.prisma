@@ -1273,6 +1273,12 @@ model CreditCardStatementImport {
   total_due            Decimal?  @db.Decimal(12, 2)
   minimum_payment      Decimal?  @db.Decimal(12, 2)
 
+  /// Change to the card's debt that the imported purchases and payments do not explain.
+  /// Null on imports made before it was recorded.
+  debt_adjustment Decimal? @db.Decimal(12, 2)
+  /// The import replaced the debt with the statement's total.
+  debt_synced     Boolean  @default(false)
+
   parse_warnings String[] @default([])
 
   created_at DateTime @default(dbgenerated("timezone('America/Mexico_City'::text, now())")) @db.Timestamp(3)

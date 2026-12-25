@@ -98,6 +98,7 @@ import {
 import { CreditCardExternalPaymentDialog } from '@/components/credit-cards/CreditCardExternalPaymentDialog';
 import { downloadCreditCardStatementCsv } from '@/lib/finance/credit-card-statement-csv';
 import { downloadCreditCardStatementPdf } from '@/lib/finance/credit-card-statement-pdf';
+import { statementUndoDescription } from '@/lib/finance/statement-import-undo';
 import { periodObligationPrefillAmount } from '@/lib/finance/card-period-obligation';
 import type { CreditCardCycleTab } from '@/lib/finance/credit-card-cycle-types';
 import {
@@ -974,7 +975,10 @@ export default function CreditCardDetailPage() {
         title="Revertir importación"
         confirmLabel="Revertir"
         loadingLabel="Revirtiendo…"
-        description="Se eliminarán los gastos generados por este PDF, se corregirá la deuda de la tarjeta y se borrará el registro de importación (incluido el archivo guardado, si aplica). Esta acción no se puede deshacer."
+        description={statementUndoDescription(
+          rollbackImportId ?? statementImports[0]?.id ?? 0,
+          statementImports,
+        )}
         itemName={
           rollbackImportSummary
             ? rollbackImportSummary.period_start &&

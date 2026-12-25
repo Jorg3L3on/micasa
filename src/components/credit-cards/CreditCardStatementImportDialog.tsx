@@ -103,7 +103,7 @@ const CreditCardStatementImportDialog = ({
   const [provider, setProvider] = useState<Provider>('MERCADO_PAGO');
   const [importCategoryId, setImportCategoryId] = useState('');
   const [storePdf, setStorePdf] = useState(false);
-  const [skipDuplicates, setSkipDuplicates] = useState(false);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [importCharges, setImportCharges] = useState(true);
   const [importPayments, setImportPayments] = useState(true);
   const [importMsiSchedule, setImportMsiSchedule] = useState(true);
@@ -121,7 +121,7 @@ const CreditCardStatementImportDialog = ({
     setImportFile(null);
     setImportCategoryId('');
     setStorePdf(false);
-    setSkipDuplicates(false);
+    setSkipDuplicates(true);
     setImportCharges(true);
     setImportPayments(true);
     setImportMsiSchedule(true);
@@ -265,7 +265,7 @@ const CreditCardStatementImportDialog = ({
     }
   };
 
-  const advancedOptionsActive = storePdf || skipDuplicates;
+  const advancedOptionsActive = storePdf || !skipDuplicates;
   const previewMovements = preview?.movements ?? [];
   const chargeCount = previewMovements.filter((m) => m.kind === 'charge').length;
   const paymentCount = previewMovements.filter((m) => m.kind === 'payment').length;

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as webpush from "web-push";
-import { sendPaymentReminders } from "@/lib/finance/payment-reminder.service";
+import {
+  SEND_TIMEOUT_MS,
+  sendPaymentReminders,
+} from "@/lib/finance/payment-reminder.service";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +35,8 @@ export async function GET(request: NextRequest) {
           keys: { p256dh: target.p256dh, auth: target.auth },
         },
         payload,
+        // Closes a silent socket, just after the service has given up on it.
+        { timeout: SEND_TIMEOUT_MS + 1_000 },
       );
     },
   });
