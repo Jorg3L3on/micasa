@@ -44,6 +44,10 @@ import {
   buildMonthKeyRange,
   compareMonthKeys,
 } from '@/lib/finance/liquidity-chart-range';
+import {
+  toLiquidityPanel,
+  type LiquidityPanelResponse,
+} from '@/lib/finance/liquidity-panel-view';
 import { loadHistoricalOutstandingByMonth } from '@/lib/finance/liquidity-outstanding-debt.service';
 import {
   addDaysUtc,
@@ -788,9 +792,13 @@ const buildMilestones = (
  * Proyección de liquidez: efectivo/débito vs pagos a estado y, opcionalmente,
  * gastos impagos y huecos de plantillas por quincena.
  */
-export const getLiquidityProjection = async (
+const computeLiquidityProjection = async (
   input: GetLiquidityProjectionInput,
-): Promise<LiquidityProjectionResult> => {
+): Promise<{
+  projection: LiquidityProjectionResult;
+  walletIconKeys: ReadonlyMap<number, string | null>;
+  recordedMonthKeys: ReadonlySet<string>;
+}> => {
   const asOf = input.asOf ?? new Date();
   const asOfStr = toUtcDateOnlyString(asOf);
   const untilStr = toUtcDateOnlyString(input.until);
@@ -1293,12 +1301,15 @@ export const getLiquidityProjection = async (
     }
   }
 
+  const walletIconKeys = new Map(
+    creditCardsForUtilization.map((card) => [card.id, card.provider_icon_key]),
+  );
   const debtItemsByMonth = buildMonthDebtItems(
     monthKeys,
     milestones,
     projectionTracks,
     timeline.payrollLineItems,
-    new Map(creditCardsForUtilization.map((card) => [card.id, card.provider_icon_key])),
+    walletIconKeys,
   );
 
   const monthly_series: LiquidityMonthlySeriesItem[] = monthKeys.map((month_key) => {
@@ -1426,7 +1437,7 @@ export const getLiquidityProjection = async (
     );
   }
 
-  return {
+  const projection: LiquidityProjectionResult = {
     as_of: asOfStr,
     until: untilStr,
     funding_wallets: fundingWallets.map((w) => ({
@@ -1448,6 +1459,20 @@ export const getLiquidityProjection = async (
     projection_tracks: projectionTracks,
     card_utilization_summary,
   };
+  return { projection, walletIconKeys, recordedMonthKeys: new Set(historicalByMonth.keys()) };
+};
+
+export const getLiquidityProjection = async (
+  input: GetLiquidityProjectionInput,
+): Promise<LiquidityProjectionResult> => (await computeLiquidityProjection(input)).projection;
+
+/** The same projection, reduced to what the Análisis screen reads. */
+export const getLiquidityPanel = async (
+  input: GetLiquidityProjectionInput,
+): Promise<{ projection: LiquidityProjectionResult; panel: LiquidityPanelResponse }> => {
+  const { projection, walletIconKeys, recordedMonthKeys } =
+    await computeLiquidityProjection(input);
+  return { projection, panel: toLiquidityPanel(projection, walletIconKeys, recordedMonthKeys) };
 };
 
 export const defaultLiquidityUntilFromAsOf = (asOf = new Date()): Date =>

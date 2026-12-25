@@ -133,7 +133,7 @@ export const contractsForMonth = (
     .filter((contract) => contract.remaining > 0)
     .sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name, 'es'));
 
-const scheduleForTrack = (track: DebtTrackLike): TrackScheduleEntry[] => {
+export const scheduleForTrack = (track: DebtTrackLike): TrackScheduleEntry[] => {
   if (track.schedule && track.schedule.length > 0) {
     return track.schedule;
   }

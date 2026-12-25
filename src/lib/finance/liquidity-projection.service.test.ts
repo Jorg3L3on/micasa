@@ -57,7 +57,11 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 
-import { getLiquidityProjection } from '@/lib/finance/liquidity-projection.service';
+import {
+  getLiquidityPanel,
+  getLiquidityProjection,
+} from '@/lib/finance/liquidity-projection.service';
+import { liquidityPanelDebtItems } from '@/lib/finance/liquidity-panel-view';
 
 const userOwner = { user_id: 1, house_id: null } as const;
 
@@ -748,6 +752,56 @@ describe('getLiquidityProjection', () => {
     expect(september?.remaining_payments_from_month).toBeCloseTo(1250);
     expect(october?.remaining_payments_from_month).toBeCloseTo(1250);
     expect(afterPayoff).toBeUndefined();
+  });
+
+  it('gives the panel view the same debts per month as the full projection', async () => {
+    setupWalletMock([fundingRow], [{ ...visaRow, amount: '300' }]);
+    queryRaw
+      .mockResolvedValueOnce([
+        { wallet_id: 7, amount: '300', eff: new Date(Date.UTC(2026, 1, 5)) },
+        { wallet_id: 7, amount: '120', eff: new Date(Date.UTC(2026, 2, 18)) },
+      ])
+      .mockResolvedValueOnce([]);
+    findManyExpense.mockResolvedValue([
+      {
+        id: 55,
+        description: 'Lavadora',
+        amount: '450.25',
+        credit_installment_current: 2,
+        credit_installment_total: 6,
+      },
+    ]);
+    findManyLoan.mockResolvedValue([
+      {
+        id: 31,
+        name: 'Préstamo nómina',
+        lender: 'FONACOT',
+        payment_amount: 1250,
+        payment_source: 'PAYROLL_DEDUCTION',
+        payments: [
+          { due_date: parseCalendarDate('2026-04-16'), amount: '1250' },
+          { due_date: parseCalendarDate('2026-06-16'), amount: '1250' },
+        ],
+      },
+    ]);
+
+    const { projection, panel } = await getLiquidityPanel({
+      ownerFilter: userOwner,
+      until: parseCalendarDate('2026-10-31'),
+      fromMonthKey: '2026-01',
+      includeUnpaidExpenses: false,
+    });
+
+    const kinds = new Set(
+      projection.monthly_series
+        .filter((month) => month.month_key > '2026-03')
+        .flatMap((month) => month.debt_items.map((item) => item.kind)),
+    );
+    expect([...kinds].sort()).toEqual(['card', 'loan', 'msi']);
+    expect(Object.keys(panel.debt_source.listed_months)).toEqual(['2026-01', '2026-02', '2026-03']);
+    for (const month of projection.monthly_series) {
+      expect(liquidityPanelDebtItems(panel, month.month_key)).toEqual(month.debt_items);
+    }
   });
 
   it('does not bill total card debt as the current or future corte', async () => {

@@ -1,7 +1,10 @@
 import { parseCalendarDate, formatCalendarDate } from '@/lib/calendar-dates';
 import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
-import { getLiquidityProjection } from '@/lib/finance/liquidity-projection.service';
+import {
+  getLiquidityPanel,
+  getLiquidityProjection,
+} from '@/lib/finance/liquidity-projection.service';
 import { liquidityProjectionToCsv } from '@/lib/finance/liquidity-projection-csv';
 import { logFinanceEvent } from '@/lib/observability/finance-log';
 import {
@@ -25,7 +28,8 @@ const parseStressPercent = (value: string | null): number | undefined => {
 
 /**
  * GET …/api/wallets/liquidity-projection
- * Query: until, omitZero, format=json|csv, stressCyclePercent, includeUnpaid, includeTemplates
+ * Query: until, omitZero, format=json|csv, stressCyclePercent, includeUnpaid, includeTemplates,
+ * view=panel (JSON only: the slim answer of the Análisis screen, see liquidity-panel-view.ts)
  */
 export async function GET(request: NextRequest) {
   const started = Date.now();
@@ -56,7 +60,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const projection = await getLiquidityProjection({
+      const input = {
         ownerFilter: context.ownerFilter,
         asOf,
         until,
@@ -65,7 +69,11 @@ export async function GET(request: NextRequest) {
         stressCyclePercent,
         includeUnpaidExpenses: includeUnpaid ?? true,
         includeExpenseTemplates: includeTemplates ?? true,
-      });
+      };
+      const wantsPanel = format !== 'csv' && searchParams.get('view') === 'panel';
+      const { projection, panel } = wantsPanel
+        ? await getLiquidityPanel(input)
+        : { projection: await getLiquidityProjection(input), panel: null };
 
       const ownerType = context.ownerType;
       const ownerId = context.ownerId;
@@ -98,7 +106,7 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      return NextResponse.json(projection, { status: 200 });
+      return NextResponse.json(panel ?? projection, { status: 200 });
     });
   } catch (error) {
     const code = (error as { code?: string }).code;
