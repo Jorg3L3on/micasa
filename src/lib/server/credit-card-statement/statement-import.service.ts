@@ -17,6 +17,7 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
+import { roundMoney } from '@/lib/finance/credit-card-msi-period-due';
 import { statementChargeCandidatesWhere } from '@/lib/finance/card-bank-charge';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import {
@@ -39,6 +40,7 @@ import {
   extractLiverpoolStatementText,
   parseLiverpoolStatementText,
 } from '@/lib/server/credit-card-statement/parse-liverpool-statement';
+import { lockCardDebt } from './card-debt-lock';
 
 const creditCardWalletTypes: PaymentMethodType[] = [
   PaymentMethodType.CREDIT_CARD,
@@ -443,7 +445,7 @@ async function runImport(
   const importRow = await prisma.$transaction(async (tx) => {
     // Imports of one card run one after the other, so the second sees the
     // duplicates the first one wrote.
-    await tx.$queryRaw`SELECT id FROM "Wallet" WHERE id = ${creditCardWalletId} FOR NO KEY UPDATE`;
+    const debtBefore = await lockCardDebt(tx, creditCardWalletId);
 
     const createdImport = await tx.creditCardStatementImport.create({
       data: {
@@ -499,6 +501,8 @@ async function runImport(
 
     let runningWalletAmount = Number(walletSnapshot.amount);
     let walletDeltaAccumulated = 0;
+    // What deleting the imported rows later would take off the debt.
+    let rowsDelta = 0;
     const paymentDayStartByYmd = new Map<string, Date>();
     const paymentDayStart = (ymd: string) => {
       let cached = paymentDayStartByYmd.get(ymd);
@@ -544,6 +548,7 @@ async function runImport(
 
         if (commitOptions.adjust_wallet_debt) {
           walletDeltaAccumulated -= mov.amount;
+          rowsDelta -= mov.amount;
         }
 
         paymentsCreated += 1;
@@ -627,8 +632,9 @@ async function runImport(
         house_id: fortnight.house_id,
       });
 
+      const delta = getPaidExpenseWalletDelta(walletSnapshot.type, mov.amount);
+      rowsDelta += delta;
       if (commitOptions.adjust_wallet_debt) {
-        const delta = getPaidExpenseWalletDelta(walletSnapshot.type, mov.amount);
         walletDeltaAccumulated += delta;
         runningWalletAmount += delta;
       }
@@ -651,7 +657,10 @@ async function runImport(
     }
 
     // Sync wallet balance to the authoritative total from the statement (PDF).
+    let debtChange = walletDeltaAccumulated;
+    const debtSynced = commitOptions.adjust_wallet_debt && parsed.currentBalance != null;
     if (commitOptions.adjust_wallet_debt && parsed.currentBalance != null) {
+      debtChange = parsed.currentBalance - debtBefore;
       await tx.wallet.update({
         where: { id: creditCardWalletId },
         data: { amount: parsed.currentBalance },
@@ -669,7 +678,11 @@ async function runImport(
 
     await tx.creditCardStatementImport.update({
       where: { id: createdImport.id },
-      data: { parse_warnings: finalWarnings },
+      data: {
+        parse_warnings: finalWarnings,
+        debt_adjustment: roundMoney(debtChange - rowsDelta),
+        debt_synced: debtSynced,
+      },
     });
 
     return createdImport;

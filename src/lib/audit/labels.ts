@@ -211,6 +211,8 @@ export const FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, Field
     statement_issue_date: { label: 'Fecha de corte', kind: 'date' },
     payment_due_date: { label: 'Fecha límite de pago', kind: 'date' },
     total_due: { label: 'Total a pagar', kind: 'money' },
+    debt_adjustment: { label: 'Ajuste de deuda por la importación', kind: 'money' },
+    debt_synced: { label: 'Deuda tomada del estado de cuenta', kind: 'boolean' },
     parse_warnings: { label: 'Avisos', kind: 'list' },
   },
   Loan: {

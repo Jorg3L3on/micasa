@@ -70,6 +70,8 @@ export async function GET(
           minimum_payment: true,
           file_name: true,
           parse_warnings: true,
+          debt_adjustment: true,
+          debt_synced: true,
           _count: { select: { expenses: true } },
         },
       });
@@ -88,6 +90,8 @@ export async function GET(
         file_name: r.file_name,
         has_file: r.file_name != null,
         expense_count: r._count.expenses,
+        debt_recorded: r.debt_adjustment != null,
+        debt_synced: r.debt_synced,
         parse_warnings: r.parse_warnings,
       }));
 
