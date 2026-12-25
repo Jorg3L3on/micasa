@@ -269,7 +269,7 @@ Location: `src/lib/finance/`.
 | **/api/wallets** | PUT | updateWalletMetadata | Wallet | **None** (amount stripped in service) |
 | **/api/wallets** | DELETE | deleteWalletIfUnused | Wallet | None |
 | **/api/wallets/due-payments** | GET | getDuePaymentsForCurrentFortnight | Wallet, Expense, CreditCardPayment (read) | None |
-| **/api/wallets/liquidity-projection** | GET | getLiquidityProjection (`until`, `omitZero`, `format=json\|csv`, `stressCyclePercent`, `includeUnpaid`, `includeTemplates`); ledger precargado para TC; log `finance.liquidity_projection.computed` | Wallet, Expense, ExpenseTemplate, Fortnight, CreditCardPayment (read) | None |
+| **/api/wallets/liquidity-projection** | GET | getLiquidityProjection (`until`, `omitZero`, `format=json\|csv`, `stressCyclePercent`, `includeUnpaid`, `includeTemplates`, `view=panel` = respuesta corta de Análisis, `liquidity-panel-view.ts`); ledger precargado para TC; log `finance.liquidity_projection.computed` | Wallet, Expense, ExpenseTemplate, Fortnight, CreditCardPayment (read) | None |
 | **/api/expense-templates** | GET/POST/PUT/DELETE | prisma CRUD on ExpenseTemplate | ExpenseTemplate, Category, Wallet (read/relation) | None |
 | **/api/income-templates** | GET/POST/PUT/DELETE | prisma CRUD on IncomeTemplate | IncomeTemplate | None |
 | **/api/categories** | (read/CRUD) | prisma Category | Category | None |

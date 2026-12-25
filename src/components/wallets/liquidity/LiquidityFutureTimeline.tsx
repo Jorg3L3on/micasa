@@ -28,22 +28,21 @@ import { CHART_AXIS_TICK, CHART_COLOR } from '@/components/charts/chart-theme';
 import { formatAxisMoney } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import type {
-  LiquidityMonthlySeriesItem,
-  LiquidityProjectionEvent,
-} from '@/types/catalog';
+  LiquidityPanelEvent,
+  LiquidityPanelMonth,
+} from '@/lib/finance/liquidity-panel-view';
 import {
   formatMonthYearLabel,
   formatShortMonthLabel,
   type LiquidityChartRangeId,
   type LiquidityCustomChartRange,
 } from '@/components/wallets/liquidity/liquidity-personalization';
-import { monthDebtPaymentsTotal } from '@/lib/finance/liquidity-month-debt-items';
 import type { LiquidityChartPresetId } from '@/lib/finance/liquidity-chart-range';
 
 type LiquidityFutureTimelineProps = {
   /** Every projected month; the range slider can reach all of them. */
-  months: LiquidityMonthlySeriesItem[];
-  events: LiquidityProjectionEvent[];
+  months: LiquidityPanelMonth[];
+  events: LiquidityPanelEvent[];
   /** Months currently drawn in the chart. */
   visibleRange: LiquidityCustomChartRange | null;
   onVisibleRangeChange: (range: LiquidityCustomChartRange) => void;
@@ -61,8 +60,6 @@ type ChartPoint = {
   monthKey: string;
   monthDebt: number;
   outstandingDebt: number;
-  income: number;
-  monthlyRemaining: number;
   eventCount: number;
   eventTitle: string;
   /** Payoff names without the "Terminas de pagar" prefix, for the tooltip list. */
@@ -347,7 +344,7 @@ export const LiquidityFutureTimeline = ({
   // control, so the chart gets the visible slice directly instead of brushing it.
   const isMobile = useIsMobile();
   const eventsByMonth = useMemo(() => {
-    const map = new Map<string, LiquidityProjectionEvent[]>();
+    const map = new Map<string, LiquidityPanelEvent[]>();
     for (const event of events) {
       const list = map.get(event.month_key) ?? [];
       list.push(event);
@@ -370,14 +367,11 @@ export const LiquidityFutureTimeline = ({
                     event.title.replace(/^Terminas de pagar\s+/i, ''),
                   )
                   .join(', ');
-        const monthDebt = monthDebtPaymentsTotal(month.debt_items ?? []);
         return {
           label: formatShortMonthLabel(month.month_key),
           monthKey: month.month_key,
-          monthDebt,
+          monthDebt: month.payments_total,
           outstandingDebt: month.outstanding_debt_total ?? 0,
-          income: month.expected_income_total,
-          monthlyRemaining: month.monthly_remaining,
           eventCount: monthEvents.length,
           eventTitle,
           eventNames: monthEvents.map((event) => stripPayoffPrefix(event.title)),
