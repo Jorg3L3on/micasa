@@ -17,7 +17,7 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
-import { statementChargeDedupeWhere } from '@/lib/finance/card-bank-charge';
+import { statementChargeCandidatesWhere } from '@/lib/finance/card-bank-charge';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import {
   extractMercadoPagoStatementText,
@@ -284,6 +284,78 @@ async function resolveCategory(
   return created.id;
 }
 
+/** Same day, same cents, same text: the identity of a statement line. */
+const lineKey = (day: Date, amount: { toFixed(digits: number): string }, text: string | null) =>
+  `${toDateString(day)}|${amount.toFixed(2)}|${text}`;
+
+/**
+ * Keys of the rows already on the card that make a line a duplicate: one query
+ * per kind present, whatever the number of lines.
+ */
+async function loadExistingLineKeys(
+  tx: Prisma.TransactionClient,
+  walletId: number,
+  importId: number,
+  movements: ParsedMovement[],
+): Promise<Record<MovementKind, Set<string>>> {
+  const scope = (kind: MovementKind) => {
+    const lines = movements.filter((m) => m.kind === kind);
+    if (lines.length === 0) return null;
+    const times = lines.map((m) => m.paymentDate.getTime());
+    return {
+      start: startEndUtcDay(new Date(Math.min(...times))).start,
+      end: startEndUtcDay(new Date(Math.max(...times))).end,
+      texts: { in: [...new Set(lines.map((m) => m.description))] },
+    };
+  };
+  const charge = scope('charge');
+  const payment = scope('payment');
+  const msi = scope('msi_installment');
+
+  const charges = charge
+    ? await tx.expense.findMany({
+        where: {
+          ...statementChargeCandidatesWhere({
+            walletId,
+            start: charge.start,
+            end: charge.end,
+            // Also leaves out purchases with no import (typed by hand): in SQL,
+            // NOT (NULL = id) is not true.
+            excludeStatementImportId: importId,
+          }),
+          description: charge.texts,
+        },
+        select: { payment_date: true, amount: true, description: true },
+      })
+    : [];
+  const payments = payment
+    ? await tx.creditCardPayment.findMany({
+        where: {
+          credit_card_wallet_id: walletId,
+          paid_at: { gte: payment.start, lte: payment.end },
+          note: payment.texts,
+        },
+        select: { paid_at: true, amount: true, note: true },
+      })
+    : [];
+  const scheduled = msi
+    ? await tx.creditCardScheduledPayment.findMany({
+        where: {
+          credit_card_wallet_id: walletId,
+          due_date: { gte: msi.start, lte: msi.end },
+          label: msi.texts,
+        },
+        select: { due_date: true, amount: true, label: true },
+      })
+    : [];
+
+  return {
+    charge: new Set(charges.map((e) => lineKey(e.payment_date!, e.amount, e.description))),
+    payment: new Set(payments.map((p) => lineKey(p.paid_at, p.amount, p.note))),
+    msi_installment: new Set(scheduled.map((p) => lineKey(p.due_date, p.amount, p.label))),
+  };
+}
+
 async function runImport(
   parsed: ParsedStatement,
   provider: StatementImportProvider,
@@ -359,8 +431,20 @@ async function runImport(
   const linesSkipped = 0;
   let diDiLimitMessages: string[] = [];
   let overLimitImportWarningAdded = false;
+  let finalWarnings: string[] = [];
+
+  const lines = parsed.movements.filter(
+    ({ kind }) =>
+      (kind === 'charge' && commitOptions.import_charges) ||
+      (kind === 'payment' && commitOptions.import_payments) ||
+      (kind === 'msi_installment' && commitOptions.import_msi_schedule),
+  );
 
   const importRow = await prisma.$transaction(async (tx) => {
+    // Imports of one card run one after the other, so the second sees the
+    // duplicates the first one wrote.
+    await tx.$queryRaw`SELECT id FROM "Wallet" WHERE id = ${creditCardWalletId} FOR NO KEY UPDATE`;
+
     const createdImport = await tx.creditCardStatementImport.create({
       data: {
         provider,
@@ -425,51 +509,41 @@ async function runImport(
       return cached;
     };
 
-    for (const mov of parsed.movements) {
+    const existing = skipDuplicates
+      ? await loadExistingLineKeys(tx, creditCardWalletId, createdImport.id, lines)
+      : null;
+    const fortnightByRef = new Map<string, Awaited<ReturnType<typeof resolveOrCreateFortnight>>>();
+    const newCharges: Prisma.ExpenseCreateManyInput[] = [];
+    const newPayments: Prisma.CreditCardPaymentCreateManyInput[] = [];
+    const newScheduled: Prisma.CreditCardScheduledPaymentCreateManyInput[] = [];
+
+    for (const mov of lines) {
       const kind = mov.kind;
-      const shouldImport =
-        (kind === 'charge' && commitOptions.import_charges) ||
-        (kind === 'payment' && commitOptions.import_payments) ||
-        (kind === 'msi_installment' && commitOptions.import_msi_schedule);
-
-      if (!shouldImport) {
-        continue;
-      }
-
       const paymentDateStr = toDateString(mov.paymentDate);
-      const { start, end } = startEndUtcDay(mov.paymentDate);
+      const key = lineKey(mov.paymentDate, mov.amount, mov.description);
+      const isDuplicate = existing?.[kind].has(key) ?? false;
 
       if (kind === 'payment') {
-        if (skipDuplicates) {
-          const dup = await tx.creditCardPayment.findFirst({
-            where: {
-              credit_card_wallet_id: creditCardWalletId,
-              amount: mov.amount,
-              paid_at: { gte: start, lte: end },
-              note: mov.description,
-            },
-          });
-          if (dup) {
-            duplicatesSkipped += 1;
-            continue;
-          }
+        if (isDuplicate) {
+          duplicatesSkipped += 1;
+          continue;
         }
+        // A repeated payment line in the same file is a duplicate too.
+        existing?.payment.add(key);
 
-        await tx.creditCardPayment.create({
-          data: {
-            amount: mov.amount,
-            paid_at: paymentDayStart(paymentDateStr),
-            note: mov.description,
-            credit_card_wallet_id: creditCardWalletId,
-            source_wallet_id: null,
-            adjusts_debt: commitOptions.adjust_wallet_debt,
-            user_id: ownerFilter.user_id,
-            house_id: ownerFilter.house_id,
-          },
+        newPayments.push({
+          amount: mov.amount,
+          paid_at: paymentDayStart(paymentDateStr),
+          note: mov.description,
+          credit_card_wallet_id: creditCardWalletId,
+          source_wallet_id: null,
+          adjusts_debt: commitOptions.adjust_wallet_debt,
+          user_id: ownerFilter.user_id,
+          house_id: ownerFilter.house_id,
         });
 
         if (commitOptions.adjust_wallet_debt) {
-          await applyWalletAmountDelta(tx, creditCardWalletId, -mov.amount);
+          walletDeltaAccumulated -= mov.amount;
         }
 
         paymentsCreated += 1;
@@ -477,60 +551,37 @@ async function runImport(
       }
 
       if (kind === 'msi_installment') {
-        if (skipDuplicates) {
-          const dup = await tx.creditCardScheduledPayment.findFirst({
-            where: {
-              credit_card_wallet_id: creditCardWalletId,
-              amount: mov.amount,
-              due_date: { gte: start, lte: end },
-              label: mov.description,
-            },
-          });
-          if (dup) {
-            duplicatesSkipped += 1;
-            continue;
-          }
+        if (isDuplicate) {
+          duplicatesSkipped += 1;
+          continue;
         }
+        // Same rule as payments: a repeated line in the file is a duplicate.
+        existing?.msi_installment.add(key);
 
-        await tx.creditCardScheduledPayment.create({
-          data: {
-            credit_card_wallet_id: creditCardWalletId,
-            due_date: paymentDayStart(paymentDateStr),
-            amount: mov.amount,
-            label: mov.description,
-            user_id: ownerFilter.user_id,
-            house_id: ownerFilter.house_id,
-          },
+        newScheduled.push({
+          credit_card_wallet_id: creditCardWalletId,
+          due_date: paymentDayStart(paymentDateStr),
+          amount: mov.amount,
+          label: mov.description,
+          user_id: ownerFilter.user_id,
+          house_id: ownerFilter.house_id,
         });
         scheduledCreated += 1;
         continue;
       }
 
-      const { year, month, period } = getCalendarFortnightRefForYmd(paymentDateStr);
-      const fortnight = await resolveOrCreateFortnight({
-        ownerType,
-        ownerId,
-        year,
-        month,
-        period,
-        tx,
-      });
+      const ref = getCalendarFortnightRefForYmd(paymentDateStr);
+      const refKey = `${ref.year}-${ref.month}-${ref.period}`;
+      const fortnight =
+        fortnightByRef.get(refKey) ??
+        (await resolveOrCreateFortnight({ ownerType, ownerId, ...ref, tx }));
+      fortnightByRef.set(refKey, fortnight);
 
-      if (skipDuplicates) {
-        const dup = await tx.expense.findFirst({
-          where: statementChargeDedupeWhere({
-            walletId: creditCardWalletId,
-            amount: mov.amount,
-            description: mov.description,
-            start,
-            end,
-            excludeStatementImportId: createdImport.id,
-          }),
-        });
-        if (dup) {
-          duplicatesSkipped += 1;
-          continue;
-        }
+      // Two identical purchases in one file are two real purchases: the key is
+      // not added to `existing`, only earlier imports count.
+      if (isDuplicate) {
+        duplicatesSkipped += 1;
+        continue;
       }
 
       try {
@@ -561,21 +612,19 @@ async function runImport(
         }
       }
 
-      await tx.expense.create({
-        data: {
-          fortnight_id: fortnight.id,
-          wallet_id: creditCardWalletId,
-          category_id: categoryId,
-          description: mov.description,
-          amount: mov.amount,
-          is_paid: true,
-          payment_date: paymentDayStart(paymentDateStr),
-          statement_import_id: createdImport.id,
-          credit_installment_current: mov.installmentCurrent ?? null,
-          credit_installment_total: mov.installmentTotal ?? null,
-          user_id: fortnight.user_id,
-          house_id: fortnight.house_id,
-        },
+      newCharges.push({
+        fortnight_id: fortnight.id,
+        wallet_id: creditCardWalletId,
+        category_id: categoryId,
+        description: mov.description,
+        amount: mov.amount,
+        is_paid: true,
+        payment_date: paymentDayStart(paymentDateStr),
+        statement_import_id: createdImport.id,
+        credit_installment_current: mov.installmentCurrent ?? null,
+        credit_installment_total: mov.installmentTotal ?? null,
+        user_id: fortnight.user_id,
+        house_id: fortnight.house_id,
       });
 
       if (commitOptions.adjust_wallet_debt) {
@@ -587,34 +636,44 @@ async function runImport(
       expensesCreated += 1;
     }
 
+    if (newPayments.length > 0) {
+      await tx.creditCardPayment.createMany({ data: newPayments });
+    }
+    if (newScheduled.length > 0) {
+      await tx.creditCardScheduledPayment.createMany({ data: newScheduled });
+    }
+    if (newCharges.length > 0) {
+      await tx.expense.createMany({ data: newCharges });
+    }
+
     if (commitOptions.adjust_wallet_debt && walletDeltaAccumulated !== 0) {
       await applyWalletAmountDelta(tx, creditCardWalletId, walletDeltaAccumulated);
     }
 
+    // Sync wallet balance to the authoritative total from the statement (PDF).
+    if (commitOptions.adjust_wallet_debt && parsed.currentBalance != null) {
+      await tx.wallet.update({
+        where: { id: creditCardWalletId },
+        data: { amount: parsed.currentBalance },
+      });
+      warnings.push(
+        `Deuda actual de la tarjeta sincronizada con el total del estado de cuenta (${PROVIDER_LABELS[provider]}): MXN ${parsed.currentBalance.toFixed(2)}.`,
+      );
+    }
+
+    finalWarnings = [
+      ...warnings,
+      ...diDiLimitMessages,
+      `Resumen: ${expensesCreated} gasto(s), ${paymentsCreated} pago(s), ${scheduledCreated} cuota(s) programada(s); ${duplicatesSkipped} duplicado(s) omitido(s), ${linesSkipped} línea(s) omitida(s).`,
+    ];
+
+    await tx.creditCardStatementImport.update({
+      where: { id: createdImport.id },
+      data: { parse_warnings: finalWarnings },
+    });
+
     return createdImport;
   }, { timeout: 20_000, maxWait: 10_000 });
-
-  // Sync wallet balance to the authoritative total from the statement (PDF).
-  if (commitOptions.adjust_wallet_debt && parsed.currentBalance != null) {
-    await prisma.wallet.update({
-      where: { id: creditCardWalletId },
-      data: { amount: parsed.currentBalance },
-    });
-    warnings.push(
-      `Deuda actual de la tarjeta sincronizada con el total del estado de cuenta (${PROVIDER_LABELS[provider]}): MXN ${parsed.currentBalance.toFixed(2)}.`,
-    );
-  }
-
-  const finalWarnings = [
-    ...warnings,
-    ...diDiLimitMessages,
-    `Resumen: ${expensesCreated} gasto(s), ${paymentsCreated} pago(s), ${scheduledCreated} cuota(s) programada(s); ${duplicatesSkipped} duplicado(s) omitido(s), ${linesSkipped} línea(s) omitida(s).`,
-  ];
-
-  await prisma.creditCardStatementImport.update({
-    where: { id: importRow.id },
-    data: { parse_warnings: finalWarnings },
-  });
 
   return {
     importId: importRow.id,
