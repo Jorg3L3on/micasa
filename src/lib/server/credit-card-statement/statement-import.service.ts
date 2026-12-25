@@ -431,6 +431,7 @@ async function runImport(
   const linesSkipped = 0;
   let diDiLimitMessages: string[] = [];
   let overLimitImportWarningAdded = false;
+  let finalWarnings: string[] = [];
 
   const lines = parsed.movements.filter(
     ({ kind }) =>
@@ -649,30 +650,30 @@ async function runImport(
       await applyWalletAmountDelta(tx, creditCardWalletId, walletDeltaAccumulated);
     }
 
+    // Sync wallet balance to the authoritative total from the statement (PDF).
+    if (commitOptions.adjust_wallet_debt && parsed.currentBalance != null) {
+      await tx.wallet.update({
+        where: { id: creditCardWalletId },
+        data: { amount: parsed.currentBalance },
+      });
+      warnings.push(
+        `Deuda actual de la tarjeta sincronizada con el total del estado de cuenta (${PROVIDER_LABELS[provider]}): MXN ${parsed.currentBalance.toFixed(2)}.`,
+      );
+    }
+
+    finalWarnings = [
+      ...warnings,
+      ...diDiLimitMessages,
+      `Resumen: ${expensesCreated} gasto(s), ${paymentsCreated} pago(s), ${scheduledCreated} cuota(s) programada(s); ${duplicatesSkipped} duplicado(s) omitido(s), ${linesSkipped} línea(s) omitida(s).`,
+    ];
+
+    await tx.creditCardStatementImport.update({
+      where: { id: createdImport.id },
+      data: { parse_warnings: finalWarnings },
+    });
+
     return createdImport;
   }, { timeout: 20_000, maxWait: 10_000 });
-
-  // Sync wallet balance to the authoritative total from the statement (PDF).
-  if (commitOptions.adjust_wallet_debt && parsed.currentBalance != null) {
-    await prisma.wallet.update({
-      where: { id: creditCardWalletId },
-      data: { amount: parsed.currentBalance },
-    });
-    warnings.push(
-      `Deuda actual de la tarjeta sincronizada con el total del estado de cuenta (${PROVIDER_LABELS[provider]}): MXN ${parsed.currentBalance.toFixed(2)}.`,
-    );
-  }
-
-  const finalWarnings = [
-    ...warnings,
-    ...diDiLimitMessages,
-    `Resumen: ${expensesCreated} gasto(s), ${paymentsCreated} pago(s), ${scheduledCreated} cuota(s) programada(s); ${duplicatesSkipped} duplicado(s) omitido(s), ${linesSkipped} línea(s) omitida(s).`,
-  ];
-
-  await prisma.creditCardStatementImport.update({
-    where: { id: importRow.id },
-    data: { parse_warnings: finalWarnings },
-  });
 
   return {
     importId: importRow.id,

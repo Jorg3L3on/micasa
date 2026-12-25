@@ -379,4 +379,24 @@ describe.skipIf(!DB_URL)('statement import commit (DB)', () => {
       client.release()
     }
   })
+
+  it('commits the rows, the synced balance and the summary in one transaction', async () => {
+    const card = await newCard()
+    const client = await testPool().connect()
+    try {
+      const { rows } = await client.query<{ id: string }>(`SELECT coalesce(max(id), 0)::text AS id FROM "AuditLog"`)
+      const text = manyLines(10).replace('TARJETA TITULAR', 'Saldo Total: $ 1,234.56\nTARJETA TITULAR')
+      const result = await importText(card, 'CA_DEPARTAMENTAL', text)
+      expect((await amounts(card)).debt).toBe('1234.56')
+      const saved = await prisma.creditCardStatementImport.findUniqueOrThrow({ where: { id: result.importId } })
+      expect(saved.parse_warnings).toEqual(result.warnings)
+      expect(result.warnings.at(-2)).toContain('MXN 1234.56')
+      expect(result.warnings.at(-1)).toContain('Resumen: 8 gasto(s), 2 pago(s)')
+      const audited = await auditRowsSince(client, rows[0]!.id)
+      const written = audited.filter((r) => r.entity_type !== 'Category')
+      expect(new Set(written.map((r) => r.txid)).size).toBe(1)
+    } finally {
+      client.release()
+    }
+  })
 })
