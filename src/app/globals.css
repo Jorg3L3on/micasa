@@ -249,7 +249,13 @@
   --text-eyebrow--line-height: 1.35;
   --text-eyebrow--font-weight: 600;
   --text-eyebrow--letter-spacing: 0.05em;
-  --animate-shine: shine var(--duration) infinite linear;
+  --animate-grid-square-in: grid-square-in 1.5s ease-in-out backwards;
+  @keyframes grid-square-in {
+    from {
+      opacity: 0;
+    }
+  }
+  --animate-shine: shine var(--duration) linear;
   @keyframes shine {
     0% {
       background-position: 0% 0%;
