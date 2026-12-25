@@ -1,5 +1,7 @@
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { defineConfig } from 'vitest/config';
+import { listSharedWorkerTests } from './vitest.shared-workers';
 
 /**
  * Finance coverage gate (execution plan 3.2).
@@ -28,11 +30,38 @@ const FINANCE_COVERAGE_EXCLUDE = [
   'src/lib/finance/wallet.service.ts',
 ];
 
+const INCLUDE = ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'];
+// Vitest applies `--exclude` to the root config only, not to `projects`, and CI
+// splits the suite with that flag. Pass it on to both projects.
+const { values: cli } = parseArgs({
+  args: process.argv.slice(2),
+  options: { exclude: { type: 'string', multiple: true } },
+  strict: false,
+});
+const EXCLUDE = [
+  'src/**/*.isolation.test.ts',
+  'src/test/db/**',
+  ...(cli.exclude ?? []).filter((glob) => typeof glob === 'string'),
+];
+const sharedWorkerTests = listSharedWorkerTests(__dirname);
+
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'],
-    exclude: ['src/**/*.isolation.test.ts', 'src/test/db/**'],
+    projects: [
+      {
+        extends: true,
+        test: { name: 'shared', include: sharedWorkerTests, exclude: EXCLUDE, isolate: false },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'isolated',
+          include: INCLUDE,
+          exclude: [...EXCLUDE, ...sharedWorkerTests],
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       include: ['src/lib/finance/**/*.ts'],
