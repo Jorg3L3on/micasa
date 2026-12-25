@@ -86,6 +86,7 @@ Isolation is application-layer only (`getOwnerContext` + `ownerFilter` / equival
 | `/api/onboarding/complete` | POST | no | session user | n/a | |
 | `/api/reports` | GET | yes | ownerFilter | ok | |
 | `/api/transactions` | GET, POST, PUT, DELETE | yes | findFirst + ownerFilter; service `ownerFilter` | ok | |
+| `/api/transactions/page` | GET | yes | service `ownerFilter` (raw SQL) | ok | |
 | `/api/transfers` | GET, POST | yes | ownerFilter | ok | |
 | `/api/wallets` | GET, POST, PUT, DELETE, PATCH | yes | `*ForOwner` | ok | |
 | `/api/wallets/[id]` | GET | yes | findFirst + ownerFilter | ok | |

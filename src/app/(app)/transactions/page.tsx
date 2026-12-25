@@ -1,47 +1,54 @@
 import { Suspense } from 'react';
-import { fetchFromApi } from '@/lib/api-server';
 import { CollectionTableSkeleton } from '@/components/loading/page-skeletons';
 import TransactionsDataTable from '@/components/TransactionsDataTable';
 import {
   ContentEnter,
   SkeletonExit,
 } from '@/components/view-transition/SuspenseReveal';
-import type { TransactionRow } from '@/types/catalog';
+import { loadTransactionsFirstPage } from '@/lib/finance/transactions-page.service';
+import { getOwnerContextFromPageSearchParams } from '@/lib/server/get-owner-context';
+import { transactionsPageQuerySchema } from '@/schemas/transactions-page.schema';
+import type { TransactionsLoad } from '@/types/transactions-page';
 
-type TransactionSearchParams = {
-  month?: string;
-  year?: string;
-  period?: string;
-  type?: string;
-  ownerType?: string;
-  ownerId?: string;
+type TransactionSearchParams = Record<string, string | string[] | undefined>;
+
+const FILTER_KEYS = ['month', 'year', 'period', 'type'] as const;
+
+const toQuery = (values: Record<string, unknown>): string => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, String(value));
+  }
+  return params.toString();
 };
 
-async function getTransactions(
+async function loadTransactions(
   searchParams: TransactionSearchParams,
-): Promise<TransactionRow[]> {
+): Promise<TransactionsLoad> {
+  const { ownerType, ownerId } = searchParams;
+  // Without a complete owner in the URL the session user is the owner.
+  const owner = ownerType && ownerId ? { ownerType, ownerId } : {};
+  const load = {
+    ownerQuery: toQuery(owner),
+    filterQuery: toQuery(
+      Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams[key]])),
+    ),
+  };
   try {
-    const params = new URLSearchParams();
-    if (searchParams.month) params.append('month', searchParams.month);
-    if (searchParams.year) params.append('year', searchParams.year);
-    if (searchParams.period) params.append('period', searchParams.period);
-    if (searchParams.type) params.append('type', searchParams.type);
-    params.append('is_paid', 'true');
-
-    const endpoint = `/api/transactions${
-      params.toString() ? `?${params.toString()}` : ''
-    }`;
-    const ownerContext =
-      searchParams.ownerType && searchParams.ownerId
-        ? {
-            ownerType: searchParams.ownerType as 'user' | 'house',
-            ownerId: Number(searchParams.ownerId),
-          }
-        : undefined;
-    return await fetchFromApi<TransactionRow[]>(endpoint, ownerContext);
+    const context = await getOwnerContextFromPageSearchParams(owner);
+    if ('error' in context) {
+      throw new Error(`Owner context rejected (HTTP ${context.error.status})`);
+    }
+    const query = transactionsPageQuerySchema.parse(
+      Object.fromEntries(new URLSearchParams(load.filterQuery)),
+    );
+    return {
+      ...load,
+      first: await loadTransactionsFirstPage(context.ownerFilter, query),
+    };
   } catch (error) {
-    console.error('Error fetching transactions:', error);
-    return [];
+    console.error('Error loading transactions:', error);
+    return { ...load, first: null };
   }
 }
 
@@ -58,11 +65,10 @@ async function TransactionsContent({
 }: {
   searchParams: Promise<TransactionSearchParams>;
 }) {
-  const resolvedSearchParams = await searchParams;
-  const transactions = await getTransactions(resolvedSearchParams);
+  const load = await loadTransactions(await searchParams);
   return (
     <ContentEnter>
-      <TransactionsDataTable transactions={transactions} />
+      <TransactionsDataTable load={load} />
     </ContentEnter>
   );
 }
