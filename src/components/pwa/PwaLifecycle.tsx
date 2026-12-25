@@ -6,6 +6,9 @@ import { useMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refre
 import {
   expireClientData,
   getDataVersion,
+  isScreenCurrent,
+  markScreenCurrent,
+  markScreenOutdated,
 } from '@/lib/api/data-version';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { getCurrentMonthlyPanelHref } from '@/lib/fortnight-calendar';
@@ -15,17 +18,15 @@ import {
   PWA_CONNECTION_RESTORED_EVENT,
 } from '@/lib/pwa/pwa-launch';
 
-/** `focus` and `visibilitychange` arrive together; one refresh is enough. */
-const RETURN_REFRESH_MIN_MS = 5_000;
-
 /** Pages whose amounts come inside the server page, not from browser reads. */
 const SERVER_DATA_PATHS =
   /^\/(transactions|settings\/(expense|income)-templates)\/?$/;
 
 /**
- * Keeps the open screen current: coming back to the tab, reconnecting, or
- * browser Back after a write. In the installed app it also follows a month
- * rollover. Cold-launch redirects run earlier, in `buildLaunchRedirectScript`.
+ * Keeps the open screen current: a write in another tab, a new day, a
+ * reconnection, or browser Back after a write. In the installed app it also
+ * follows a month rollover. Cold-launch redirects run earlier, in
+ * `buildLaunchRedirectScript`.
  */
 export function PwaLifecycle() {
   const router = useRouter();
@@ -34,10 +35,11 @@ export function PwaLifecycle() {
   const pathnameRef = useRef(pathname);
   const hiddenRef = useRef<{ at: number; currentHref: string } | null>(null);
 
-  /** When and on which day the open screen last read its data. */
-  const loadedRef = useRef({ at: 0, day: '' });
+  /** The day the open screen last read its data. */
+  const loadedDayRef = useRef('');
   const markLoaded = useCallback(() => {
-    loadedRef.current = { at: Date.now(), day: todayCalendarDate() };
+    loadedDayRef.current = todayCalendarDate();
+    markScreenCurrent();
   }, []);
 
   useEffect(() => {
@@ -52,6 +54,7 @@ export function PwaLifecycle() {
       return await refreshPanel();
     } catch (error) {
       console.error('Error refreshing the open screen:', error);
+      markScreenOutdated();
       return true;
     }
   }, [markLoaded, refreshPanel]);
@@ -85,6 +88,7 @@ export function PwaLifecycle() {
       });
       if (action.type === 'redirect') {
         router.replace(action.href);
+        markLoaded();
         return;
       }
       if (action.type === 'refresh') void refreshCurrentView();
@@ -93,19 +97,25 @@ export function PwaLifecycle() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () =>
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [refreshCurrentView, router]);
+  }, [markLoaded, refreshCurrentView, router]);
 
-  // After the installed-app handler above, which may have refreshed already.
+  // Only for a write in another tab or a new day: switching tabs is a habit and
+  // must cost nothing. Runs after the installed-app handler above, which may
+  // have refreshed already.
   useEffect(() => {
     const handleReturn = () => {
       if (document.visibilityState !== 'visible') return;
       expireClientData();
-      const { at, day } = loadedRef.current;
-      if (Date.now() - at < RETURN_REFRESH_MIN_MS) return;
+      const isNewDay = loadedDayRef.current !== todayCalendarDate();
+      if (!isNewDay && isScreenCurrent()) return;
       // Never under an open form: new data could reset what is being typed.
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-      if (day !== todayCalendarDate()) router.refresh();
-      void refreshInPlace();
+      if (isNewDay) {
+        router.refresh();
+        void refreshInPlace();
+      } else {
+        void refreshCurrentView();
+      }
     };
 
     document.addEventListener('visibilitychange', handleReturn);
@@ -116,7 +126,7 @@ export function PwaLifecycle() {
       window.removeEventListener('focus', handleReturn);
       window.removeEventListener('pageshow', handleReturn);
     };
-  }, [refreshInPlace, router]);
+  }, [refreshCurrentView, refreshInPlace, router]);
 
   // Browser Back shows a server page as it was. The Panel checks itself
   // (`useOutdatedPanel`) and browser reads run again; these pages do neither.

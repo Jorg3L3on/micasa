@@ -25,12 +25,31 @@ export const getDataVersion = (): string =>
     ? ''
     : (VERSION_PATTERN.exec(document.cookie)?.[1] ?? '');
 
+/** Data version the open screen shows; null when it is known to be old. */
+let screenVersion: string | null = null;
+
+export const markScreenCurrent = (): void => {
+  screenVersion = getDataVersion();
+};
+
+/** The open screen may not show the last write of this tab. */
+export const markScreenOutdated = (): void => {
+  screenVersion = null;
+};
+
+/** False after a write in another tab. */
+export const isScreenCurrent = (): boolean => screenVersion === getDataVersion();
+
 /** After this nothing read earlier, in any tab, is reused. */
 export const bumpDataVersion = (): void => {
   if (typeof document === 'undefined') return;
+  // Screens refresh themselves after their own saves, so this tab's writes do
+  // not make its screen old. One from another tab before this still does.
+  const wasCurrent = isScreenCurrent();
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
   document.cookie = `${DATA_VERSION_COOKIE}=${id}; Path=/; SameSite=Lax${secure}`;
+  if (wasCurrent) markScreenCurrent();
 };
 
 let reusableSince = 0;
@@ -57,7 +76,10 @@ export const trackWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
   try {
     return await write();
   } catch (error) {
-    if (!wasAnswered(error)) expireClientData(Date.now() + UNANSWERED_WRITE_MS);
+    if (!wasAnswered(error)) {
+      expireClientData(Date.now() + UNANSWERED_WRITE_MS);
+      markScreenOutdated();
+    }
     throw error;
   } finally {
     bumpDataVersion();

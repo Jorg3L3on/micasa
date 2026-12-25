@@ -25,7 +25,7 @@ vi.mock('next/dynamic', () => ({
   },
 }));
 
-import { bumpDataVersion, getDataVersion } from '@/lib/api/data-version';
+import { bumpDataVersion, getDataVersion, trackWrite } from '@/lib/api/data-version';
 import { MonthlyOwnerGate } from '@/components/monthly/MonthlyPanelLayout';
 import { MonthlyPanelError } from '@/components/monthly/MonthlyPanelError';
 import { AppErrorScreen } from '@/components/app-error-screen';
@@ -162,21 +162,94 @@ describe('screens that read in the browser (Billeteras, Análisis, details)', ()
     expect(nav.refresh).not.toHaveBeenCalled();
   });
 
-  it('read again once when the user comes back to the tab, but not under an open form', async () => {
-    const read = vi.fn(async () => {});
-    render(<QuickCaptureHost><PwaLifecycle /><Screen read={read} /></QuickCaptureHost>);
-    await comeBack();
-    expect(read).toHaveBeenCalledTimes(0); // just loaded
-    vi.setSystemTime(Date.now() + 10_000);
-    await comeBack();
-    expect(read).toHaveBeenCalledTimes(1);
+  describe('when the user comes back to the tab', () => {
+    const later = () => vi.setSystemTime(Date.now() + 10 * 60_000);
+    const writeInAnotherTab = () => {
+      document.cookie = `micasa_data_version=other${Math.random()}; Path=/`;
+    };
+    const open = (read = vi.fn(async () => {})) => {
+      render(<QuickCaptureHost><PwaLifecycle /><Screen read={read} /></QuickCaptureHost>);
+      return read;
+    };
 
-    const form = document.body.appendChild(document.createElement('div'));
-    form.setAttribute('role', 'dialog');
-    vi.setSystemTime(Date.now() + 10_000);
-    await comeBack();
-    expect(read).toHaveBeenCalledTimes(1);
-    form.remove();
+    it('ask nothing when nothing was written, however long it took', async () => {
+      const read = open();
+      for (let i = 0; i < 3; i += 1) {
+        later();
+        await comeBack();
+      }
+      expect(read).not.toHaveBeenCalled();
+      expect(nav.refresh).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('read again once after a write in another tab', async () => {
+      const read = open();
+      writeInAnotherTab();
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(nav.refresh).not.toHaveBeenCalled();
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('refresh the route instead when the screen has no browser reads', async () => {
+      render(<QuickCaptureHost><PwaLifecycle /></QuickCaptureHost>);
+      writeInAnotherTab();
+      await comeBack();
+      expect(nav.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('read again on a new day in Mexico City', async () => {
+      const read = open();
+      vi.setSystemTime(new Date('2026-12-11T06:00:05Z'));
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(nav.refresh).toHaveBeenCalledTimes(1);
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('do not repeat the refresh of a save made here', async () => {
+      const read = open();
+      await trackWrite(async () => {});
+      await comeBack();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('still read again when another tab wrote before a save made here', async () => {
+      const read = open();
+      writeInAnotherTab();
+      await trackWrite(async () => {});
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('read again after a save without an answer, and after a refresh that failed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const read = open(vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined));
+      await trackWrite(() => Promise.reject(new TypeError('Failed to fetch'))).catch(() => {});
+      await comeBack();
+      expect(read).toHaveBeenCalled();
+      const failed = read.mock.calls.length;
+      await comeBack();
+      expect(read.mock.calls.length).toBeGreaterThan(failed);
+      const recovered = read.mock.calls.length;
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(recovered);
+    });
+
+    it('wait while a form is open, then read on the next return', async () => {
+      const read = open();
+      const form = document.body.appendChild(document.createElement('div'));
+      form.setAttribute('role', 'dialog');
+      writeInAnotherTab();
+      await comeBack();
+      expect(read).not.toHaveBeenCalled();
+      form.remove();
+      await comeBack();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('read again when the connection returns', async () => {
