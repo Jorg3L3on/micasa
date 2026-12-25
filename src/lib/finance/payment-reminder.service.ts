@@ -46,6 +46,29 @@ export type PaymentReminderSummary = {
   removed: number;
 };
 
+/**
+ * Devices notified at the same time. Each one is marked right after its own
+ * send, so this is also the most DB connections the job can hold (pool max: 10).
+ */
+const SEND_CONCURRENCY = 10;
+
+/** A push service that has not answered by then stops blocking the others. */
+export const SEND_TIMEOUT_MS = 10_000;
+
+class SendTimeoutError extends Error {}
+
+const withTimeout = async (work: Promise<void>, ms: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SendTimeoutError("Push timeout")), ms);
+  });
+  try {
+    await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const formatMoney = (value: unknown) =>
   new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(
     Number(value),
@@ -149,30 +172,56 @@ export async function sendPaymentReminders(opts: {
     },
   });
 
-  for (const device of devices) {
+  const markSent = (device: DeviceRow) => {
+    const update = () =>
+      db.pushSubscription.update({
+        where: { id: device.id },
+        data: { last_sent_at: now },
+      });
+    // One retry: a dropped connection can hit several marks at once, and an
+    // unmarked device would be notified again if the job runs twice today.
+    return update().catch(update);
+  };
+
+  const notify = async (device: DeviceRow) => {
     if (
       device.last_sent_at &&
       formatCalendarDate(device.last_sent_at) === today
     ) {
       summary.skipped += 1;
-      continue;
+      return;
     }
     const message = buildReminderMessage(byUser.get(device.user_id) ?? []);
     try {
-      await opts.send(device, JSON.stringify({ ...message, url: "/" }));
-      await db.pushSubscription.update({
-        where: { id: device.id },
-        data: { last_sent_at: now },
-      });
+      await withTimeout(
+        opts.send(device, JSON.stringify({ ...message, url: "/" })),
+        SEND_TIMEOUT_MS,
+      );
+      await markSent(device);
       summary.sent += 1;
     } catch (error) {
-      if (isGone(error)) {
-        await db.pushSubscription.delete({ where: { id: device.id } });
-        summary.removed += 1;
-      } else {
-        summary.failed += 1;
+      try {
+        if (isGone(error)) {
+          await db.pushSubscription.delete({ where: { id: device.id } });
+          summary.removed += 1;
+          return;
+        }
+        // The push may have been delivered without its answer reaching us:
+        // count it as failed, but mark it so a second run never duplicates it.
+        if (error instanceof SendTimeoutError) await markSent(device);
+      } catch {
+        // Its own bookkeeping failed; the other devices go on.
       }
+      summary.failed += 1;
     }
-  }
+  };
+
+  // The workers share one iterator, so each device is taken exactly once.
+  const queue = devices.values();
+  await Promise.all(
+    Array.from({ length: SEND_CONCURRENCY }, async () => {
+      for (const device of queue) await notify(device);
+    }),
+  );
   return summary;
 }
