@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
-import { listScheduledPeriods } from '@/lib/finance/budget-period.service';
+import { listScheduledPeriods } from '@/lib/finance/budget-period-list.service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,6 +12,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching scheduled budgets:', error);
-    return NextResponse.json({ error: 'Failed to fetch scheduled budgets' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron cargar los presupuestos programados' }, { status: 500 });
   }
 }

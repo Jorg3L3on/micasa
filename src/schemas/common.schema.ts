@@ -1,3 +1,4 @@
+import '@/lib/zod-spanish';
 import { z } from 'zod';
 import { isValidCalendarDateString } from '@/lib/calendar-dates';
 
@@ -17,7 +18,7 @@ export const dateStringSchema = z
   .refine(isValidCalendarDateString, 'Selecciona una fecha válida');
 
 // Common money/amount validators
-//export const positiveAmountSchema = z.number().positive('Amount must be greater than 0');
+//export const positiveAmountSchema = z.number().positive('El monto debe ser mayor a 0');
 export const nonNegativeAmountSchema = z.number().min(0, 'El monto debe ser mayor o igual a 0');
 export const maxAmountSchema = z.number().positive().max(99999999.99);
 export const positiveAmountSchema = z.preprocess(

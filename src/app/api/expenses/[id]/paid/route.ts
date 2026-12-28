@@ -29,7 +29,7 @@ export async function PATCH(
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -39,7 +39,7 @@ export async function PATCH(
         where: { id: expenseId, ...ownerFilter },
       });
       if (!existing) {
-        return NextResponse.json({ error: 'Expense not found' }, { status: 404 });
+        return NextResponse.json({ error: 'Gasto no encontrado' }, { status: 404 });
       }
 
       const body = await request.json();
@@ -78,7 +78,7 @@ export async function PATCH(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -89,7 +89,7 @@ export async function PATCH(
       'code' in error &&
       error.code === 'P2025'
     ) {
-      return NextResponse.json({ error: 'Expense not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Gasto no encontrado' }, { status: 404 });
     }
 
     if (
@@ -185,7 +185,7 @@ export async function PATCH(
 
     console.error('Error updating expense paid status:', error);
     return NextResponse.json(
-      { error: 'Failed to update expense paid status' },
+      { error: 'No se pudo cambiar el estado de pago' },
       { status: 500 },
     );
   }

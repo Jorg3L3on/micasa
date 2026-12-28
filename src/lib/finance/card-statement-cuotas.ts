@@ -1,4 +1,4 @@
-import { formatCalendarDate, wallClockDay } from '@/lib/calendar-dates';
+import { formatCalendarDate, parseCalendarDate, wallClockDay } from '@/lib/calendar-dates';
 import prisma from '@/lib/prisma';
 import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
@@ -175,6 +175,8 @@ type InstallmentSeriesRow = Pick<
   RegisteredInstallmentRow,
   | 'description'
   | 'amount'
+  | 'payment_date'
+  | 'created_at'
   | 'credit_installment_current'
   | 'credit_installment_total'
   | 'installments_settled_at'
@@ -182,7 +184,7 @@ type InstallmentSeriesRow = Pick<
 
 const zeroPadded = (value: number) => `0*${value}`;
 
-/** Same purchase month after month. "Pantalla 1 de 6" and "Pantalla 2/6" are one series. */
+/** Same name, amount and months. "Pantalla 1 de 6" and "Pantalla 2/6" share it. */
 const seriesKey = (row: InstallmentSeriesRow): string => {
   const total = row.credit_installment_total!;
   const ownNumber = new RegExp(
@@ -197,24 +199,95 @@ const seriesKey = (row: InstallmentSeriesRow): string => {
   return [name, Number(row.amount).toFixed(2), total].join('|');
 };
 
+const monthIndex = (date: Date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
+
+type RegisteredPurchase<T> = {
+  rows: T[];
+  numbers: Set<number>;
+  /** Month its first cuota falls in, by its latest row that was on time. */
+  startMonth: number;
+  settledOn: string | null;
+};
+
+/**
+ * Rows grouped by purchase. The same thing can be bought twice, so sharing name,
+ * amount and months is not enough. A row goes to the purchase whose cuotas its
+ * number and month continue (one month early or late is fine). When none fits:
+ * - cuota 1, or a number every purchase already has, starts another purchase;
+ * - any other number is a month written down late, of the newest purchase without it.
+ *
+ * A purchase marked as paid off never takes a number it already has, nor a cuota 1
+ * dated after that day: those are the same thing bought again.
+ */
+export const groupRegisteredPurchases = <T extends InstallmentSeriesRow>(
+  rows: readonly T[],
+): RegisteredPurchase<T>[] => {
+  const dated = rows
+    .filter((row) => isCreditInstallmentExpense(row))
+    .map((row) => {
+      const day = formatCalendarDate(expenseEffectiveDate(row));
+      return {
+        row,
+        day,
+        number: row.credit_installment_current!,
+        startMonth: monthIndex(parseCalendarDate(day)) - row.credit_installment_current! + 1,
+        settledOn: row.installments_settled_at
+          ? formatCalendarDate(row.installments_settled_at)
+          : null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.day.localeCompare(b.day) ||
+        a.number - b.number ||
+        Number(b.settledOn != null) - Number(a.settledOn != null),
+    );
+
+  const byKey = new Map<string, RegisteredPurchase<T>[]>();
+  for (const { row, day, number, startMonth, settledOn } of dated) {
+    const key = seriesKey(row);
+    const purchases = byKey.get(key) ?? [];
+    byKey.set(key, purchases);
+
+    const boughtAgain = (purchase: RegisteredPurchase<T>) =>
+      ((purchase.settledOn != null || settledOn != null) && purchase.numbers.has(number)) ||
+      (purchase.settledOn != null && number === 1 && day > purchase.settledOn);
+    const distance = (purchase: RegisteredPurchase<T>) =>
+      Math.abs(purchase.startMonth - startMonth);
+
+    const newestFirst = [...purchases].reverse();
+    const target =
+      newestFirst
+        .filter((purchase) => distance(purchase) <= 1 && !boughtAgain(purchase))
+        .sort((a, b) => distance(a) - distance(b))[0] ??
+      (number > 1 ? newestFirst.find((purchase) => !purchase.numbers.has(number)) : undefined);
+
+    if (target) {
+      target.rows.push(row);
+      target.numbers.add(number);
+      if (distance(target) <= 1) target.startMonth = startMonth;
+      target.settledOn ??= settledOn;
+    } else {
+      purchases.push({ rows: [row], numbers: new Set([number]), startMonth, settledOn });
+    }
+  }
+  return [...byKey.values()].flat();
+};
+
 /**
  * Purchases that go on from today: the last registered cuota of each one, so it is
  * not counted twice. One marked as paid off is left out with all its cuotas.
  */
 export const latestRegisteredCuotas = <T extends InstallmentSeriesRow>(rows: readonly T[]): T[] => {
-  const newest = new Map<string, number>();
-  const settled = new Set<string>();
-  for (const row of rows) {
-    if (!isCreditInstallmentExpense(row)) continue;
-    const key = seriesKey(row);
-    if (row.installments_settled_at) settled.add(key);
-    newest.set(key, Math.max(newest.get(key) ?? 0, row.credit_installment_current!));
+  const latest = new Set<T>();
+  for (const purchase of groupRegisteredPurchases(rows)) {
+    if (purchase.settledOn != null) continue;
+    const last = Math.max(...purchase.numbers);
+    for (const row of purchase.rows) {
+      if (row.credit_installment_current === last) latest.add(row);
+    }
   }
-  return rows.filter((row) => {
-    if (!isCreditInstallmentExpense(row)) return false;
-    const key = seriesKey(row);
-    return !settled.has(key) && row.credit_installment_current === newest.get(key);
-  });
+  return rows.filter((row) => latest.has(row));
 };
 
 /** Cutoff of the statement that bills a purchase made on this date. */
@@ -229,8 +302,6 @@ const billingCutoff = (date: Date, cutoffDay: number, dueDay: number): Date => {
 const stoppedBySettling = (settledOn: string | null, window: CreditCardStatementWindow): boolean =>
   settledOn != null && !isPastStatementWindow(window, settledOn);
 
-const monthIndex = (date: Date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
-
 const sumProjectedInstallments = (
   rows: readonly RegisteredInstallmentRow[],
   walletId: number,
@@ -239,36 +310,16 @@ const sumProjectedInstallments = (
   dueDay: number,
 ): number => {
   const target = monthIndex(window.statementEnd);
-  const series = new Map<
-    string,
-    {
-      amount: number;
-      total: number;
-      settledOn: string | null;
-      cuotas: { number: number; month: number }[];
-    }
-  >();
-  for (const row of rows) {
-    if (row.wallet_id !== walletId || !isCreditInstallmentExpense(row)) continue;
-    const key = seriesKey(row);
-    const entry = series.get(key) ?? {
-      amount: Number(row.amount),
-      total: row.credit_installment_total!,
-      settledOn: null,
-      cuotas: [],
-    };
-    if (row.installments_settled_at) {
-      entry.settledOn = formatCalendarDate(row.installments_settled_at);
-    }
-    entry.cuotas.push({
-      number: row.credit_installment_current!,
-      month: monthIndex(billingCutoff(expenseEffectiveDate(row), cutoffDay, dueDay)),
-    });
-    series.set(key, entry);
-  }
+  const ofCard = rows.filter((row) => row.wallet_id === walletId);
 
   let sum = 0;
-  for (const { amount, total, settledOn, cuotas } of series.values()) {
+  for (const { rows: registered, settledOn } of groupRegisteredPurchases(ofCard)) {
+    const total = registered[0]!.credit_installment_total!;
+    const amount = Number(registered[0]!.amount);
+    const cuotas = registered.map((row) => ({
+      number: row.credit_installment_current!,
+      month: monthIndex(billingCutoff(expenseEffectiveDate(row), cutoffDay, dueDay)),
+    }));
     if (stoppedBySettling(settledOn, window)) continue;
     // Already a charge of this statement.
     if (cuotas.some((cuota) => cuota.month === target)) continue;

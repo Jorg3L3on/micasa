@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
         (!Number.isFinite(walletId) || walletId! <= 0)
       ) {
         return NextResponse.json(
-          { error: 'walletId must be a positive integer' },
+          { error: 'Tarjeta inválida' },
           { status: 400 },
         );
       }

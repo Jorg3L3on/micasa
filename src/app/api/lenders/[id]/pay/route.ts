@@ -5,6 +5,7 @@ import { reportApiError } from '@/lib/observability/report-error';
 import { payLenderForOwner } from '@/lib/finance/lender.service';
 import { payLenderSchema } from '@/schemas/lender.schema';
 import { logFinanceEvent } from '@/lib/observability/finance-log';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function POST(
   request: NextRequest,
@@ -61,7 +62,7 @@ export async function POST(
       );
     }
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al pagar al prestamista';
     const notFound = message === 'Prestamista no encontrado';

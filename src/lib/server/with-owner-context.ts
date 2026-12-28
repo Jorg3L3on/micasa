@@ -1,3 +1,4 @@
+import '@/lib/zod-spanish';
 import type { NextResponse } from 'next/server';
 import { runWithAuditActor } from '@/lib/server/audit/audit-context';
 import { routeActor } from '@/lib/server/audit/route-actor';

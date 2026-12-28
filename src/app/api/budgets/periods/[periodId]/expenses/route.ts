@@ -31,6 +31,6 @@ export async function GET(
       return NextResponse.json({ error: 'Período de presupuesto no encontrado' }, { status: 404 });
     }
     console.error('Error fetching budget period expenses:', error);
-    return NextResponse.json({ error: 'Failed to fetch budget period expenses' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron cargar los gastos del presupuesto' }, { status: 500 });
   }
 }

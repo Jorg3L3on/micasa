@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { reportApiError } from '@/lib/observability/report-error';
 import { undoLenderPaymentForOwner } from '@/lib/finance/lender.service';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function DELETE(
   request: NextRequest,
@@ -42,7 +43,7 @@ export async function DELETE(
     });
   } catch (error) {
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al deshacer el pago del prestamista';
     const notFound =

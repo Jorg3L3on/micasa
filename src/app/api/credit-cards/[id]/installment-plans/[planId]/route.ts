@@ -32,7 +32,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       const ids = await parseIds(params);
       if (ids == null) {
         return NextResponse.json(
-          { error: 'Valid id and planId parameters are required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -51,7 +51,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -66,7 +66,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     console.error('Error updating installment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to update installment plan' },
+      { error: 'No se pudo actualizar el plan a meses' },
       { status: 500 },
     );
   }
@@ -78,7 +78,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       const ids = await parseIds(params);
       if (ids == null) {
         return NextResponse.json(
-          { error: 'Valid id and planId parameters are required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -99,7 +99,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
     console.error('Error deleting installment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to delete installment plan' },
+      { error: 'No se pudo eliminar el plan a meses' },
       { status: 500 },
     );
   }

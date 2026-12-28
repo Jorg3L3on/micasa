@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
         month > 12
       ) {
         return NextResponse.json(
-          { error: 'year y month inválidos (month 1-12)' },
+          { error: 'Año y mes inválidos' },
           { status: 400 },
         );
       }

@@ -16,7 +16,7 @@ export async function GET(
       const walletId = Number(id);
       if (!Number.isFinite(walletId) || walletId <= 0) {
         return NextResponse.json(
-          { error: 'Invalid wallet id' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -26,7 +26,7 @@ export async function GET(
       });
       if (!wallet) {
         return NextResponse.json(
-          { error: 'Wallet not found' },
+          { error: 'Billetera no encontrada' },
           { status: 404 },
         );
       }
@@ -63,7 +63,7 @@ export async function GET(
   } catch (error) {
     console.error('Error fetching wallet:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch wallet' },
+      { error: 'No se pudo cargar la billetera' },
       { status: 500 },
     );
   }

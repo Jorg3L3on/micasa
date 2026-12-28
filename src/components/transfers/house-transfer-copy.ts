@@ -1,8 +1,7 @@
-import { formatCurrency } from '@/lib/utils';
+import { wholeAmount } from '@/lib/money';
 import type { HouseTransferDetailDto } from '@/types/house-transfer';
 
-/** Safari breaks a line after a minus, and "-$200.00" then reads as positive: a word joiner holds them together. */
-export const wholeAmount = (value: number) => formatCurrency(value).replace('-', '-\u2060');
+export { wholeAmount };
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 

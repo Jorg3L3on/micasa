@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
       });
       if (!source || source.category_id == null || source.wallet_id == null) {
         return NextResponse.json(
-          { error: 'Expense not found' },
+          { error: 'Gasto no encontrado' },
           { status: 404 },
         );
       }
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -120,13 +120,13 @@ export async function POST(request: NextRequest) {
         (error as { code: string }).code === 'INSUFFICIENT_WALLET_BALANCE')
     ) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Invalid expense' },
+        { error: error instanceof Error ? error.message : 'Gasto no válido' },
         { status: 400 },
       );
     }
     console.error('Error duplicating expense:', error);
     return NextResponse.json(
-      { error: 'Failed to duplicate expense' },
+      { error: 'No se pudo duplicar el gasto' },
       { status: 500 },
     );
   }

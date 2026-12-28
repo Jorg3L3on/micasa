@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       const params = Object.fromEntries(request.nextUrl.searchParams);
       const parsed = querySchema.safeParse(params);
       if (!parsed.success) {
-        return NextResponse.json({ error: 'Invalid query' }, { status: 400 });
+        return NextResponse.json({ error: 'Parámetros inválidos' }, { status: 400 });
       }
       const entries = await listScheduledHistoryForOwner(
         ownerFilter,
@@ -27,14 +27,14 @@ export async function GET(request: NextRequest) {
         parsed.data.id,
       );
       if (entries === null) {
-        return NextResponse.json({ error: 'Not found' }, { status: 404 });
+        return NextResponse.json({ error: 'No encontramos este programado' }, { status: 404 });
       }
       return NextResponse.json(entries, { status: 200 });
     });
   } catch (error) {
     console.error('Error fetching scheduled history:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch scheduled history' },
+      { error: 'No se pudo cargar el historial' },
       { status: 500 },
     );
   }

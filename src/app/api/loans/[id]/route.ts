@@ -7,6 +7,7 @@ import {
 import { reportApiError } from '@/lib/observability/report-error';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { updateLoanSchema } from '@/schemas/loan.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function PATCH(
   request: NextRequest,
@@ -46,7 +47,7 @@ export async function PATCH(
       );
     }
     const message =
-      error instanceof Error ? error.message : 'Error al actualizar el préstamo';
+      error instanceof DomainError ? error.message : 'Error al actualizar el préstamo';
     if (message === 'Préstamo no encontrado') {
       return NextResponse.json({ error: message }, { status: 404 });
     }
@@ -92,7 +93,7 @@ export async function DELETE(
     });
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : 'Error al eliminar el préstamo';
+      error instanceof DomainError ? error.message : 'Error al eliminar el préstamo';
     if (message === 'Préstamo no encontrado') {
       return NextResponse.json({ error: message }, { status: 404 });
     }

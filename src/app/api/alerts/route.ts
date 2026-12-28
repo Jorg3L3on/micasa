@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Alerts API error:', error);
     return NextResponse.json(
-      { error: 'Failed to load alerts' },
+      { error: 'No se pudieron cargar los avisos' },
       { status: 500 },
     );
   }

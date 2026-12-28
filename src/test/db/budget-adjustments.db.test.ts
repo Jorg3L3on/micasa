@@ -14,6 +14,7 @@ describe.skipIf(!DB_URL)('budget quincena adjustments (DB)', () => {
     budget: typeof import('@/lib/finance/budget.service')
     adjustments: typeof import('@/lib/finance/budget-adjustment.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    lists: typeof import('@/lib/finance/budget-period-list.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     calendar: typeof import('@/lib/fortnight-calendar')
     windows: typeof import('@/lib/finance/budget-period-windows')
@@ -39,6 +40,7 @@ describe.skipIf(!DB_URL)('budget quincena adjustments (DB)', () => {
       budget: await import('@/lib/finance/budget.service'),
       adjustments: await import('@/lib/finance/budget-adjustment.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      lists: await import('@/lib/finance/budget-period-list.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       calendar: await import('@/lib/fortnight-calendar'),
       windows: await import('@/lib/finance/budget-period-windows'),
@@ -120,7 +122,7 @@ describe.skipIf(!DB_URL)('budget quincena adjustments (DB)', () => {
     )
     const scope = await remainingFor(current)
     expect(scope.totalBudget).toBe(1250.5)
-    const rows = await asActor(() => s.periods.listActivePeriods(owner(), new Date()))
+    const rows = await asActor(() => s.lists.listActivePeriods(owner(), new Date()))
     expect(rows[0]).toMatchObject({
       allocated_amount: 1250.5,
       template_amount: 3000,

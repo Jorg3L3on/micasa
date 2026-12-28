@@ -50,6 +50,15 @@ export const formatMoney = (amount: number | string): string =>
   formatCurrency(toDisplayAmount(amount));
 
 /**
+ * Safari breaks a line after a minus, and "-$200.00" then reads as positive: a word
+ * joiner holds them together. For whole sentences; `wholeAmount` for one amount.
+ */
+export const keepSign = (text: string): string => text.replace(/-\$/g, '-\u2060$');
+
+/** `formatMoney` for an amount that can be negative inside text that wraps. */
+export const wholeAmount = (amount: number | string): string => keepSign(formatMoney(amount));
+
+/**
  * Chart axis labels. One rule for every chart (JOR-315 should keep this helper):
  * `$` prefix, `k` from 1,000, `M` from 1,000,000, one decimal only below 10 of that unit.
  */

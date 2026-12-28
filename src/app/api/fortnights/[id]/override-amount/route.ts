@@ -16,7 +16,7 @@ export async function PUT(
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -30,7 +30,7 @@ export async function PUT(
 
       if (!fortnight) {
         return NextResponse.json(
-          { error: 'Fortnight not found' },
+          { error: 'Quincena no encontrada' },
           { status: 404 },
         );
       }
@@ -76,7 +76,7 @@ export async function PUT(
 
       return NextResponse.json(
         {
-          message: 'Override amount saved successfully',
+          message: 'Monto guardado',
           amount: validatedData.amount,
           fortnightId: Number(id),
         },
@@ -86,14 +86,14 @@ export async function PUT(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
 
     console.error('Error saving override amount:', error);
     return NextResponse.json(
-      { error: 'Failed to save override amount' },
+      { error: 'No se pudo guardar el monto' },
       { status: 500 },
     );
   }

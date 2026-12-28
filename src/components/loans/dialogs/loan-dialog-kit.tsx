@@ -29,6 +29,7 @@ import {
 import { ToggleField } from '@/components/ui/toggle';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { daysBetweenYmd } from '@/lib/finance/loan-list-summary';
+import { wholeAmount } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { PaymentMethodOption } from '@/types/catalog';
 
@@ -80,7 +81,7 @@ export const shortWalletText = (
   if (draft.external) return null;
   const wallet = wallets.find((row) => String(row.id) === draft.walletId);
   if (!wallet || (wallet.amount ?? 0) + 0.001 >= amount) return null;
-  return `${wallet.name} tiene ${formatCurrency(wallet.amount ?? 0)}. Elige otra billetera o marca que ya lo pagaste.`;
+  return `${wallet.name} tiene ${wholeAmount(wallet.amount ?? 0)}. Elige otra billetera o marca que ya lo pagaste.`;
 };
 
 type PayFieldsProps = {
@@ -130,7 +131,7 @@ export const PayFields = ({
                   <span className="min-w-0">
                     <span className="block truncate">{wallet.name}</span>
                     <span className="block text-xs text-muted-foreground tabular-nums">
-                      Tiene {formatCurrency(wallet.amount ?? 0)}
+                      Tiene {wholeAmount(wallet.amount ?? 0)}
                     </span>
                   </span>
                 ) : null}

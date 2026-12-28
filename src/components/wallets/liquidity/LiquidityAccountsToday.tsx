@@ -13,6 +13,7 @@ import {
 import { listLoans } from '@/lib/api/loans';
 import { accountHasDebtWhy } from '@/lib/finance/liquidity-debt-breakdown';
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
+import { wholeAmount } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import { LiquidityAccountDebtWhy } from '@/components/wallets/liquidity/LiquidityAccountDebtWhy';
 import { MoneyInText } from '@/components/wallets/liquidity/money-in-text';
@@ -437,7 +438,7 @@ export const LiquidityAccountsToday = ({
             title="Efectivo y débito"
             subtitle={
               fundingTotal != null
-                ? `${formatCurrency(fundingTotal)} disponibles hoy`
+                ? `${wholeAmount(fundingTotal)} disponibles hoy`
                 : 'Tu dinero disponible hoy'
             }
             actions={<LiquidityFundingWalletsMenu onChanged={onChanged} />}

@@ -4,6 +4,7 @@ import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { reportApiError } from '@/lib/observability/report-error';
 import { mergeLendersForOwner } from '@/lib/finance/lender.service';
 import { mergeLenderSchema } from '@/schemas/lender.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function POST(
   request: NextRequest,
@@ -46,7 +47,7 @@ export async function POST(
       );
     }
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al fusionar prestamistas';
     const notFound = message === 'Prestamista no encontrado';

@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error.message : 'Unknown error fetching wallet metrics';
     console.error('Error fetching wallet metrics:', message, error);
     return NextResponse.json(
-      { error: 'Failed to fetch wallet metrics', detail: message },
+      { error: 'No se pudieron cargar los datos de las billeteras', detail: message },
       { status: 500 },
     );
   }

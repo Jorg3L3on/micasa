@@ -1,5 +1,5 @@
 import { currentCalendarYear, formatDisplayDate, formatMonthPhrase, formatMonthShort, formatMonthTitle } from '@/lib/calendar-dates';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, keepSign } from '@/lib/money';
 import type { PurchasePlan } from '@/lib/finance/purchase-simulation/plan';
 import { RED_QUINCENAS_LIMIT, type QuincenaRow, type VerdictFacts, type VerdictLevel } from '@/lib/finance/purchase-simulation/series';
 import { PURCHASE_COPY } from '@/components/wallets/liquidity/purchase/copy';
@@ -42,8 +42,7 @@ const countQuincenas = (n: number) => `${n} ${n === 1 ? 'quincena' : 'quincenas'
 const othersWithMoney = (n: number) =>
   n <= 0 ? '' : n === 1 ? ' La otra quincena sigue con dinero.' : ` Las otras ${n} quincenas siguen con dinero.`;
 
-/** Keeps the minus sign with its amount when the line breaks. */
-export const keepSign = (text: string) => text.replace(/-\$/g, '-\u2060$');
+export { keepSign };
 
 export type VerdictCopy = {
   level: VerdictLevel;

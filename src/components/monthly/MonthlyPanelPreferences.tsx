@@ -72,9 +72,13 @@ export const MonthlyPanelPreferencesProvider = ({
     migrateStoredLayout(preferenceScope);
   }, [preferenceScope]);
 
-  useEffect(() => {
+  // Another month, owner or suggestion starts again from the suggested quincena.
+  const suggestionKey = `${preferenceScope}:${suggestedPeriod}`;
+  const [seenSuggestionKey, setSeenSuggestionKey] = useState(suggestionKey);
+  if (suggestionKey !== seenSuggestionKey) {
+    setSeenSuggestionKey(suggestionKey);
     setPeriodState(suggestedPeriod);
-  }, [preferenceScope, suggestedPeriod]);
+  }
 
   const setPeriod = useCallback((value: FortnightPeriod) => {
     setPeriodState(value);

@@ -23,6 +23,7 @@ vi.mock('@/lib/prisma', () => ({
     budgetFortnightAdjustment: {
       findMany: mocks.adjustmentFindMany,
     },
+    auditLog: { findMany: async () => [] },
   },
 }));
 

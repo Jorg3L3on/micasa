@@ -1,3 +1,4 @@
+import '@/lib/zod-spanish';
 import { z } from 'zod';
 import { PASSWORD_MIN_LENGTH, PASSWORD_MIN_LENGTH_MESSAGE } from '@/schemas/auth.schema';
 
