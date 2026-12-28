@@ -110,7 +110,7 @@ export function getPageTitle(pathname: string): {
       return { title: 'Ingresos programados', isHome: false, showBack };
     }
     if (segments[1] === 'house-users') {
-      return { title: 'Usuarios de la casa', isHome: false, showBack };
+      return { title: 'Miembros', isHome: false, showBack };
     }
     if (segments[1] === 'categories') {
       return { title: 'Categorías', isHome: false, showBack };
@@ -199,7 +199,7 @@ export function getPageTitle(pathname: string): {
   }
 
   if (segments[0] === 'house-users') {
-    return { title: 'Usuarios de la casa', isHome: false, showBack };
+    return { title: 'Miembros', isHome: false, showBack };
   }
 
   const pageTitles: Record<string, string> = {

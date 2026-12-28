@@ -1,6 +1,6 @@
 import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
-import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { MONTHLY_PANEL_MAIN_COLUMN_CLASS } from '@/components/monthly/MonthlyPanelLayout';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 /** Proyección: month card, chart card and payments card. */
@@ -15,7 +15,7 @@ export const LiquidityProjectionSkeleton = () => (
 /** The whole page, before the tabs can be used. */
 export const LiquidityPageSkeleton = () => (
   <div className="space-y-5">
-    <div className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'h-[3.25rem] sm:h-12')} aria-hidden />
+    <Skeleton className="h-13 w-full rounded-full sm:h-11" />
     <LiquidityProjectionSkeleton />
   </div>
 );

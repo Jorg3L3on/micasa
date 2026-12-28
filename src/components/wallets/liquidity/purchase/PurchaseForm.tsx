@@ -3,7 +3,6 @@
 import { useId } from 'react';
 import { Minus, Plus, ShoppingBag } from 'lucide-react';
 import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
-import { SegmentedControl } from '@/components/segmented-control';
 import { InCardTabs } from '@/components/glass/InCardTabs';
 import { WalletSelect } from '@/components/glass/WalletSelect';
 import {
@@ -100,20 +99,12 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
       </div>
       {fieldError?.field === 'total' || fieldError?.field === 'date' ? <OverlayWarning>{fieldError.message}</OverlayWarning> : null}
 
-      <div>
-        <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{C.how}</p>
-        <SegmentedControl
-          value={draft.mode}
-          onValueChange={(mode) => onChange({ mode: mode as PurchaseMode, knownPayment: null })}
-          ariaLabel={C.how}
-          stretch
-          frameClassName={cn(MONTHLY_LIQUID_PANEL_CLASS, 'flex w-full min-w-0 items-center p-1 sm:p-1.5')}
-          wrapperClassName="min-w-0 flex-1"
-          listClassName="w-full"
-          triggerClassName="px-1.5 text-xs leading-tight sm:text-sm"
-          options={modes.map((m) => ({ value: m.id, label: m.label, ariaLabel: m.ariaLabel }))}
-        />
-      </div>
+      <InCardTabs
+        label={C.how}
+        value={draft.mode}
+        options={modes.map((m) => ({ value: m.id, label: m.label, ariaLabel: m.ariaLabel }))}
+        onChange={(mode) => onChange({ mode, knownPayment: null })}
+      />
 
       {draft.mode !== 'credito' ? (
         <WalletSelect

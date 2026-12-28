@@ -390,18 +390,11 @@ export default function TransactionsDataTable({
     [],
   );
 
-  const handleCreateTransaction = useCallback(() => {
-    if (!quickCapture) return;
-    if (transactionCreate.kind === 'expense') {
-      quickCapture.openExpense();
-      return;
-    }
-    if (transactionCreate.kind === 'income') {
-      quickCapture.openIncome();
-      return;
-    }
-    quickCapture.open();
-  }, [quickCapture, transactionCreate.kind]);
+  // Both types: no action of its own, so the header keeps the Gasto / Ingreso menu.
+  const handleCreateTransaction = {
+    expense: quickCapture?.openExpense,
+    income: quickCapture?.openIncome,
+  }[transactionCreate.kind as 'expense' | 'income'];
 
   useRegisterToolbarActions({
     search: {
@@ -414,7 +407,7 @@ export default function TransactionsDataTable({
       onOpenChange: setFiltersOpen,
       activeCount: activeFilters.length,
     },
-    primaryAction: quickCapture
+    primaryAction: handleCreateTransaction
       ? {
           label: transactionCreate.label,
           onClick: handleCreateTransaction,

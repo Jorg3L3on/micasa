@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, type ReactNode } from 'react';
-import { Plus } from 'lucide-react';
+import { useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { PullToRefresh } from '@/components/motion/pull-to-refresh';
 import {
@@ -20,10 +19,7 @@ import {
   MONTHLY_LIQUID_PANEL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
 import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
-import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import { useFinanceContext } from '@/context/finance-context';
-import { useRegisterToolbarActions } from '@/context/toolbar-actions-context';
 import { isPanelOwnerPending } from '@/lib/api/client-fetch';
 import { expireClientData } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
@@ -81,22 +77,6 @@ export const MonthlyPanelLayout = ({
       toast.error(PANEL_REFRESH_ERROR);
     }
   }, [refreshPanel]);
-  const quickCapture = useOptionalQuickCapture();
-  const primaryActionIcon = useMemo(
-    () => <Plus data-icon="inline-start" />,
-    [],
-  );
-
-  useRegisterToolbarActions({
-    primaryAction: quickCapture
-      ? {
-          label: PAGE_CREATE_ACTION.expenseOrIncome.label,
-          onClick: quickCapture.open,
-          icon: primaryActionIcon,
-        }
-      : null,
-  });
-
   return (
     <MonthlyPanelPreferencesProvider
       ownerKey={ownerKey}

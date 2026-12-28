@@ -108,13 +108,6 @@ export const getWalletBrandCssVars = (
 export const WALLET_BRAND_HIT_CLASS =
   'transition-colors duration-150 hover:bg-[var(--wallet-brand-hover-bg)] hover:text-[var(--wallet-brand-ink)] dark:hover:bg-[var(--wallet-brand-hover-bg-dark)] dark:hover:text-[var(--wallet-brand-ink-dark)] focus-visible:bg-[var(--wallet-brand-hover-bg)] focus-visible:text-[var(--wallet-brand-ink)] dark:focus-visible:bg-[var(--wallet-brand-hover-bg-dark)] dark:focus-visible:text-[var(--wallet-brand-ink-dark)] motion-reduce:transition-none';
 
-/**
- * Same as WALLET_BRAND_HIT_CLASS but beats Button ghost `hover:bg-accent`
- * (Tailwind conflict resolution is stylesheet order, not className order).
- */
-export const WALLET_BRAND_HIT_BUTTON_CLASS =
-  'transition-colors duration-150 hover:!bg-[var(--wallet-brand-hover-bg)] hover:!text-[var(--wallet-brand-ink)] dark:hover:!bg-[var(--wallet-brand-hover-bg-dark)] dark:hover:!text-[var(--wallet-brand-ink-dark)] focus-visible:!bg-[var(--wallet-brand-hover-bg)] focus-visible:!text-[var(--wallet-brand-ink)] dark:focus-visible:!bg-[var(--wallet-brand-hover-bg-dark)] dark:focus-visible:!text-[var(--wallet-brand-ink-dark)] motion-reduce:transition-none';
-
 /** Wash only — keep child text colors (e.g. balance amount stays ink). */
 export const WALLET_BRAND_HIT_WASH_CLASS =
   'transition-colors duration-150 hover:bg-[var(--wallet-brand-hover-bg)] dark:hover:bg-[var(--wallet-brand-hover-bg-dark)] focus-visible:bg-[var(--wallet-brand-hover-bg)] dark:focus-visible:bg-[var(--wallet-brand-hover-bg-dark)] motion-reduce:transition-none';

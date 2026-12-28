@@ -35,6 +35,7 @@ import PageTitle, {
   useAppHomeHref,
   useAppPageTitle,
 } from '@/components/PageTitle';
+import { QuickCaptureMenuItems } from '@/components/quick-capture/QuickCaptureMenuItems';
 import { ToolbarFiltersControl } from '@/components/toolbar-filters-control';
 import {
   GLASS_MENU_ICON_PILL_CLASS,
@@ -364,7 +365,36 @@ export default function AppHeaderToolbar() {
       role="group"
       aria-label="Acciones"
     >
-      {createAction ? (
+      {createAction && !createAction.onClick ? (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn(TOOLBAR_GLASS_GROUP_ITEM, 'max-md:hidden')}
+                  aria-label={createAction.label}
+                >
+                  <Plus data-icon="inline-start" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{createAction.label}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={8}
+            aria-label={createAction.label}
+            className="w-[17.5rem]"
+            // The form that opens takes the focus.
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <QuickCaptureMenuItems />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : createAction ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

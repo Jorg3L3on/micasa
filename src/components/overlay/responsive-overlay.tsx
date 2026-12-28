@@ -28,6 +28,7 @@ import {
   useDialogVisualViewport,
   VIEWPORT_PADDING_PX,
 } from '@/hooks/use-dialog-visual-viewport';
+import { useKeepPageScroll } from '@/hooks/use-keep-page-scroll';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useSheetDragDismiss } from '@/hooks/use-sheet-drag-dismiss';
 import { cn } from '@/lib/utils';
@@ -123,6 +124,7 @@ export const ResponsiveOverlay = ({
   const [sheetNode, setSheetNode] = useState<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const keyboardLayout = useDialogVisualViewport(isMobile && open);
+  useKeepPageScroll(isMobile && open);
 
   const handleSelectOpenChange = useCallback((nextOpen: boolean) => {
     nestedSelectOpenRef.current = nextOpen;

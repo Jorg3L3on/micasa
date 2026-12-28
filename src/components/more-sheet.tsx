@@ -3,9 +3,10 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { ChevronRight, Moon, Sun, UserRound } from 'lucide-react';
+import { ChevronRight, Moon, Settings, Sun } from 'lucide-react';
 
 import { AlertsMoreRow } from '@/components/AlertsBell';
+import { SETTINGS_HOME_HREF } from '@/components/settings/settings-nav';
 import { MORE_ROW_CLASS, MoreRowBody } from '@/components/more-row';
 import { useThemeToggle } from '@/components/motion/theme-toggle';
 import { getOverflowDestinations } from '@/components/nav-destinations';
@@ -15,8 +16,6 @@ import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import { TeamSwitcher } from '@/components/team-switcher';
 import { useAppShell } from '@/context/app-shell-context';
 import { cn } from '@/lib/utils';
-
-const ACCOUNT_PATH = '/settings/account';
 
 const ThemeRow = () => {
   const { isDark, toggle } = useThemeToggle({ variant: 'circle', start: 'bottom-up' });
@@ -52,20 +51,22 @@ export const MoreSheet = () => {
     setMoreOpen(false);
   }, [pathname, searchKey, setMoreOpen]);
 
+  const shortcuts = getOverflowDestinations().map((destination) => ({
+    id: destination.id,
+    title: destination.title,
+    href: destination.getHref(),
+    icon: destination.icon,
+    active: destination.isActive(pathname),
+  }));
   const destinations = [
-    ...getOverflowDestinations().map((destination) => ({
-      id: destination.id,
-      title: destination.title,
-      href: destination.getHref(),
-      icon: destination.icon,
-      active: destination.isActive(pathname),
-    })),
+    ...shortcuts,
     {
-      id: 'account',
-      title: 'Cuenta',
-      href: ACCOUNT_PATH,
-      icon: UserRound,
-      active: pathname === ACCOUNT_PATH,
+      id: 'settings',
+      title: 'Configuración',
+      href: SETTINGS_HOME_HREF,
+      icon: Settings,
+      // Metas and Presupuestos live under /settings but have their own row.
+      active: pathname.startsWith(SETTINGS_HOME_HREF) && !shortcuts.some((item) => item.active),
     },
   ];
 

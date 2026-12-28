@@ -29,13 +29,6 @@ export type GoalMetrics = {
   goalAmount: number;
 };
 
-export const GOAL_STATUS_LABEL: Record<GoalStatus, string> = {
-  archived: 'Archivada',
-  achieved: 'Completada',
-  overdue: 'Vencida',
-  active: 'Activa',
-};
-
 function toCalendarYmd(value: string | Date | null | undefined): string | null {
   if (value == null || value === '') return null;
   if (typeof value === 'string') {

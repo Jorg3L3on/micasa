@@ -15,7 +15,6 @@ import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useOpenedOnce } from '@/hooks/use-opened-once';
 import { toast } from 'sonner';
-import { QuickCaptureChooser } from '@/components/quick-capture/QuickCaptureChooser';
 import { createPlannedIncome } from '@/lib/api/incomes';
 import type {
   QuickExpenseFormValues,
@@ -52,7 +51,6 @@ const preloadSheets = () => {
 };
 
 type QuickCaptureContextValue = {
-  open: () => void;
   openExpense: () => void;
   openIncome: () => void;
 };
@@ -113,7 +111,6 @@ const QuickCaptureLaunchParam = ({
  * Mount once under the authenticated app shell.
  */
 export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
-  const [chooserOpen, setChooserOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [incomeOpen, setIncomeOpen] = useState(false);
   const expenseSheetMounted = useOpenedOnce(expenseOpen);
@@ -173,27 +170,19 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
     return true;
   }, []);
 
-  const open = useCallback(() => {
-    setExpenseError(null);
-    setIncomeError(null);
-    setChooserOpen(true);
-  }, []);
-
   const openExpense = useCallback(() => {
     setExpenseError(null);
-    setChooserOpen(false);
     setExpenseOpen(true);
   }, []);
 
   const openIncome = useCallback(() => {
     setIncomeError(null);
-    setChooserOpen(false);
     setIncomeOpen(true);
   }, []);
 
   const value = useMemo(
-    () => ({ open, openExpense, openIncome }),
-    [open, openExpense, openIncome],
+    () => ({ openExpense, openIncome }),
+    [openExpense, openIncome],
   );
 
   const handleSaveExpense = async (values: QuickExpenseFormValues) => {
@@ -273,12 +262,6 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
           {children}
         </MonthlyPanelRefreshRegisterProvider>
       </MonthlyPanelRefreshProvider>
-      <QuickCaptureChooser
-        open={chooserOpen}
-        onOpenChange={setChooserOpen}
-        onChooseExpense={openExpense}
-        onChooseIncome={openIncome}
-      />
       {expenseSheetMounted ? <QuickExpenseSheet
         open={expenseOpen}
         onOpenChange={(next) => {

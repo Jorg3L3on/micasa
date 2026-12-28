@@ -1,14 +1,14 @@
 'use client';
 
-import { Download, Plus, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuditChangesPanel } from '@/components/audit/AuditChangesPanel';
 import { AuditRowDetailOverlay } from '@/components/audit/AuditRowDetailOverlay';
 import { AuditSessionsPanel } from '@/components/audit/AuditSessionsPanel';
+import { DETAIL_TAB_BAR_PROPS } from '@/components/credit-cards/credit-card-segmented-tabs';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { FilterChip } from '@/components/filter-chip';
-import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
 import { SegmentedControl } from '@/components/segmented-control';
 import { Button } from '@/components/ui/button';
 import { useFinanceContext } from '@/context/finance-context';
@@ -27,7 +27,6 @@ import {
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { formatAuditRelative } from '@/lib/audit/format';
 import { addCalendarDays, todayCalendarDate } from '@/lib/calendar-dates';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import type { AuditRowDto, AuthEventDto } from '@/types/audit';
 
 type Tab = 'changes' | 'sessions';
@@ -181,18 +180,8 @@ function ActivityView() {
     [tab, handleExport],
   );
 
-  // No alta of its own: the header keeps "Agregar gasto o ingreso".
-  const quickCapture = useOptionalQuickCapture();
-  const primaryActionIcon = useMemo(() => <Plus data-icon="inline-start" />, []);
-
+  // No alta of its own: the header keeps the Gasto / Ingreso menu.
   useRegisterToolbarActions({
-    primaryAction: quickCapture
-      ? {
-          label: PAGE_CREATE_ACTION.expenseOrIncome.label,
-          onClick: quickCapture.open,
-          icon: primaryActionIcon,
-        }
-      : null,
     filters: { open: filtersOpen, onOpenChange: setFiltersOpen, activeCount },
     overflow: overflowItems.length ? { items: overflowItems } : null,
   });
@@ -210,11 +199,11 @@ function ActivityView() {
     <>
       <div className="space-y-5">
         <SegmentedControl
+          {...DETAIL_TAB_BAR_PROPS}
+          embedded={false}
           value={tab}
           onValueChange={(value) => setTab(value === 'sessions' ? 'sessions' : 'changes')}
           ariaLabel="Vista de actividad"
-          stretch
-          className="mx-auto w-full max-w-[22rem]"
           options={TABS}
         />
 

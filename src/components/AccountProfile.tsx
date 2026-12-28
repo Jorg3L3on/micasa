@@ -38,7 +38,7 @@ const passwordFormSchema = z
     newPassword: z
       .string()
       .min(PASSWORD_MIN_LENGTH, PASSWORD_MIN_LENGTH_MESSAGE)
-      // The API trims what it saves: a space at the edge would not be in the stored password.
+      // Almost always a slip of the phone keyboard, and impossible to see.
       .refine((value) => value === value.trim(), 'No puede empezar ni terminar con un espacio'),
     confirmPassword: z.string(),
   })

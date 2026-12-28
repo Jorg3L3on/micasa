@@ -75,22 +75,13 @@ export const CollectionCardsSkeleton = () => (
 
 /** Collection table (operaciones). */
 export const CollectionTableSkeleton = () => (
-  <div className="space-y-4" aria-busy="true" aria-label="Cargando tabla">
-    <Skeleton className="h-10 w-64 rounded-full" />
+  <div aria-busy="true" aria-label="Cargando tabla">
     <GlassBone className="space-y-2 p-3 sm:p-4">
+      <Skeleton className="hidden h-8 w-28 rounded-full md:block" />
       {Array.from({ length: 6 }).map((_, index) => (
         <Row key={index} />
       ))}
     </GlassBone>
-  </div>
-);
-
-/** One object: hero then sections. */
-export const DetailPageSkeleton = () => (
-  <div className="space-y-5" aria-busy="true" aria-label="Cargando detalle">
-    <GlassBone className="mx-auto h-48 w-full max-w-md" />
-    <PanelCardSkeleton bodyClassName="h-10" />
-    <PanelCardSkeleton bodyClassName="h-28" />
   </div>
 );
 

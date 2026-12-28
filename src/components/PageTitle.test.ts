@@ -35,3 +35,10 @@ describe('getPageTitle for routes without their own entry', () => {
     expect(getPageTitle('/algo-nuevo').title).toBe('MiCasa');
   });
 });
+
+describe('getPageTitle in Configuración', () => {
+  it('uses the names of the settings menu', () => {
+    expect(getPageTitle('/settings').title).toBe('Configuración');
+    expect(getPageTitle('/settings/house-users').title).toBe('Miembros');
+  });
+});

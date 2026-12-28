@@ -10,25 +10,20 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion, type Transition } from 'framer-motion';
 import {
-  ArrowDownCircle,
-  ArrowUpCircle,
   MoreHorizontal,
   Plus,
   type LucideIcon,
 } from 'lucide-react';
 
 import { getDockDestinations } from '@/components/nav-destinations';
-import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
+import { QuickCaptureMenuItems } from '@/components/quick-capture/QuickCaptureMenuItems';
 import {
-  GLASS_MENU_ICON_PILL_CLASS,
-  GLASS_MENU_ITEM_CLASS,
   MOBILE_DOCK_SHELL_CLASS,
   TOOLBAR_GLASS_ICON,
 } from '@/components/toolbar-glass';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAppShell } from '@/context/app-shell-context';
@@ -116,33 +111,10 @@ const DockTabLink = ({
   );
 };
 
-const DockMenuItem = ({
-  icon: Icon,
-  title,
-  hint,
-  onSelect,
-}: {
-  icon: LucideIcon;
-  title: string;
-  hint: string;
-  onSelect: () => void;
-}) => (
-  <DropdownMenuItem className={GLASS_MENU_ITEM_CLASS} onSelect={onSelect}>
-    <span className={GLASS_MENU_ICON_PILL_CLASS} aria-hidden>
-      <Icon />
-    </span>
-    <span className="min-w-0">
-      <span className="block text-sm font-semibold">{title}</span>
-      <span className="block text-xs text-muted-foreground">{hint}</span>
-    </span>
-  </DropdownMenuItem>
-);
-
 function MobileBottomDockInner() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { setMoreOpen } = useAppShell();
-  const quickCapture = useOptionalQuickCapture();
   const reduceMotion = useReducedMotion();
   const pillLayoutId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -226,18 +198,7 @@ function MobileBottomDockInner() {
                 // The form that opens takes the focus.
                 onCloseAutoFocus={(event) => event.preventDefault()}
               >
-                <DockMenuItem
-                  icon={ArrowDownCircle}
-                  title="Gasto"
-                  hint="Planear o marcar como pagado"
-                  onSelect={() => quickCapture?.openExpense()}
-                />
-                <DockMenuItem
-                  icon={ArrowUpCircle}
-                  title="Ingreso"
-                  hint="Una sola vez"
-                  onSelect={() => quickCapture?.openIncome()}
-                />
+                <QuickCaptureMenuItems />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

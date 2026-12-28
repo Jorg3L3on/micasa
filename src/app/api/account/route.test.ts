@@ -26,6 +26,7 @@ vi.mock('bcryptjs', () => ({
   hash: vi.fn(async () => 'new-hashed-password'),
 }));
 
+import { compare, hash } from 'bcryptjs';
 import { PATCH } from './route';
 
 describe('PATCH /api/account', () => {
@@ -92,6 +93,28 @@ describe('PATCH /api/account', () => {
       where: { id: 7 },
       data: { password: 'new-hashed-password' },
     });
+  });
+
+  it('checks and saves passwords as typed, like sign-up and sign-in', async () => {
+    findUniqueUser.mockResolvedValue({ password: 'stored-hash' });
+    updateUser.mockResolvedValue({ id: 7, name: 'User' });
+    vi.mocked(compare).mockImplementationOnce(async () => true);
+
+    const response = await PATCH(
+      new Request('http://localhost/api/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: ' old pass ',
+          newPassword: ' new pass ',
+          confirmPassword: ' new pass ',
+        }),
+      }) as Parameters<typeof PATCH>[0],
+    );
+
+    expect(response.status).toBe(200);
+    expect(compare).toHaveBeenCalledWith(' old pass ', 'stored-hash');
+    expect(hash).toHaveBeenCalledWith(' new pass ', 10);
   });
 
   it('updates name without requiring password fields', async () => {
