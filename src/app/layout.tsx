@@ -5,7 +5,7 @@ import NextTopLoader from 'nextjs-toploader';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Toaster } from 'sonner';
+import { AppToaster } from '@/components/app-toaster';
 import { DOCUMENT_TITLE_TEMPLATE, SITE_NAME } from '@/lib/document-title';
 import { IOS_SPLASH_IMAGES } from '@/lib/pwa/ios-splash';
 import { buildLaunchRedirectScript } from '@/lib/pwa/pwa-launch';
@@ -113,12 +113,7 @@ export default function RootLayout({
               zIndex={1600}
             />
             {children}
-            <Toaster
-              richColors
-              position="top-center"
-              offset={{ top: 'calc(env(safe-area-inset-top) + 24px)' }}
-              mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 16px)' }}
-            />
+            <AppToaster />
             <ServiceWorkerRegistrar />
           </ThemeProvider>
         </TooltipProvider>

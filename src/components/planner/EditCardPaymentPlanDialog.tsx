@@ -179,6 +179,9 @@ export const EditCardPaymentPlanDialog = ({
           className="flex flex-col gap-3"
         >
           <OverlayHint role="status">
+            <span className="mb-1 block break-words text-sm font-semibold text-foreground">
+              {walletName}
+            </span>
             {knownPeriodAmount != null ? (
               <>
                 Toca pagar:{' '}
@@ -229,7 +232,7 @@ export const EditCardPaymentPlanDialog = ({
                     </FormControl>
                     <SelectContent>
                       <SelectItem value="this_cycle">Este corte</SelectItem>
-                      <SelectItem value="n_cycles">N cortes</SelectItem>
+                      <SelectItem value="n_cycles">Varios cortes</SelectItem>
                       <SelectItem value="until_date">Hasta fecha</SelectItem>
                     </SelectContent>
                   </Select>

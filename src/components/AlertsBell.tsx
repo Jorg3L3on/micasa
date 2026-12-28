@@ -9,9 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
-import { Bell, AlertTriangle, AlertCircle, Info, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { AlertCircle, AlertTriangle, Bell, ChevronRight, Info, X } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
-import { ErrorBanner } from '@/components/error-banner';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,8 +20,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useSidebar } from '@/components/ui/sidebar';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { MORE_ROW_CLASS, MoreRowBody } from '@/components/more-row';
+import { PageState } from '@/components/glass/PageState';
+import { useAppShell } from '@/context/app-shell-context';
+import { useIsDockLayout } from '@/hooks/use-dock-layout';
 import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 import { buildOwnerQuery, clientFetchFromApi } from '@/lib/api/client-fetch';
@@ -135,9 +137,10 @@ const AlertsBody = ({
   context,
   onOpenAlert,
   onDismiss,
+  onRetry,
 }: {
   loading: boolean;
-  error: string | null;
+  error: boolean;
   data: AlertsResponse | null;
   alerts: AlertItem[];
   period: AlertsResponse['period'] | null;
@@ -145,6 +148,7 @@ const AlertsBody = ({
   context: FinanceContextType;
   onOpenAlert: (alert: AlertItem) => void;
   onDismiss: (id: string) => void;
+  onRetry: () => void;
 }) => {
   if (loading && !data) {
     return (
@@ -156,7 +160,15 @@ const AlertsBody = ({
   }
 
   if (error && !data) {
-    return <ErrorBanner>{error}</ErrorBanner>;
+    return (
+      <PageState
+        kind="error"
+        inCard
+        title="No se pudieron cargar las alertas"
+        description="Revisa tu conexión e intenta de nuevo."
+        onRetry={onRetry}
+      />
+    );
   }
 
   if (data && alerts.length === 0) {
@@ -206,11 +218,11 @@ const AlertsBody = ({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+              className="size-11 shrink-0 text-muted-foreground hover:text-foreground md:size-9"
               aria-label={`Eliminar alerta: ${alert.title}`}
               onClick={() => onDismiss(id)}
             >
-              <X className="size-3.5" aria-hidden />
+              <X className="size-4" aria-hidden />
             </Button>
           </li>
         );
@@ -223,7 +235,7 @@ type AlertsChromeValue = {
   open: boolean;
   setOpen: (next: boolean) => void;
   loading: boolean;
-  error: string | null;
+  error: boolean;
   data: AlertsResponse | null;
   alerts: AlertItem[];
   period: AlertsResponse['period'] | null;
@@ -232,6 +244,7 @@ type AlertsChromeValue = {
   context: FinanceContextType;
   onOpenAlert: (alert: AlertItem) => void;
   onDismiss: (id: string) => void;
+  onRetry: () => void;
 };
 
 const AlertsChromeContext = createContext<AlertsChromeValue | null>(null);
@@ -245,14 +258,13 @@ const useAlertsChrome = () => {
 };
 
 /**
- * Owns alert data and the mobile sheet. The sheet stays mounted outside the
- * sidebar drawer, which unmounts its footer when it closes.
+ * Owns alert data and the phone sheet, which Más opens as it closes itself.
  */
 export function AlertsChrome({ children }: { children: ReactNode }) {
   const { context } = useFinanceContext();
   const [data, setData] = useState<AlertsResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState(false);
@@ -262,7 +274,7 @@ export function AlertsChrome({ children }: { children: ReactNode }) {
 
   const fetchAlerts = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setError(false);
     try {
       const res = await clientFetchFromApi<AlertsResponse>(
         '/api/alerts',
@@ -270,8 +282,8 @@ export function AlertsChrome({ children }: { children: ReactNode }) {
         context,
       );
       setData({ period: res.period, alerts: res.alerts ?? [] });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudieron cargar las alertas');
+    } catch {
+      setError(true);
       setData(null);
     } finally {
       setLoading(false);
@@ -314,6 +326,18 @@ export function AlertsChrome({ children }: { children: ReactNode }) {
         return next;
       });
       markSeen(id);
+      toast('Alerta eliminada', {
+        action: {
+          label: 'Deshacer',
+          onClick: () =>
+            setDismissedIds((prev) => {
+              const next = new Set(prev);
+              next.delete(id);
+              saveSeenIds(dismissedStorageKey, next);
+              return next;
+            }),
+        },
+      });
     },
     [dismissedStorageKey, markSeen],
   );
@@ -360,6 +384,7 @@ export function AlertsChrome({ children }: { children: ReactNode }) {
     context,
     onOpenAlert: handleAlertClick,
     onDismiss: dismissAlert,
+    onRetry: fetchAlerts,
   };
 
   return (
@@ -371,10 +396,10 @@ export function AlertsChrome({ children }: { children: ReactNode }) {
 }
 
 const AlertsMobileSheet = () => {
-  const isMobile = useIsMobile();
+  const isDock = useIsDockLayout();
   const chrome = useAlertsChrome();
 
-  if (!isMobile) return null;
+  if (!isDock) return null;
 
   return (
     <ResponsiveOverlay
@@ -394,50 +419,62 @@ const AlertsMobileSheet = () => {
         context={chrome.context}
         onOpenAlert={chrome.onOpenAlert}
         onDismiss={chrome.onDismiss}
+        onRetry={chrome.onRetry}
       />
     </ResponsiveOverlay>
   );
 };
 
+const unseenLabel = (count: number) =>
+  count === 1 ? '1 alerta sin ver' : `${count} alertas sin ver`;
+
+const UnseenBadge = ({ count, className }: { count: number; className?: string }) =>
+  count > 0 ? (
+    <span
+      className={cn(
+        'flex h-4 min-w-4 items-center justify-center rounded-full bg-status-overdue px-1 text-caption font-semibold text-white tabular-nums dark:text-[#1a0508]',
+        className,
+      )}
+      aria-hidden
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null;
+
+/** Alerts entry in Más: closes it and opens the alerts sheet. */
+export const AlertsMoreRow = () => {
+  const { setMoreOpen } = useAppShell();
+  const { setOpen, unseenCount } = useAlertsChrome();
+
+  return (
+    <button
+      type="button"
+      className={MORE_ROW_CLASS}
+      aria-label={unseenCount > 0 ? `Alertas, ${unseenLabel(unseenCount)}` : 'Alertas'}
+      onClick={() => {
+        setMoreOpen(false);
+        setOpen(true);
+      }}
+    >
+      <MoreRowBody
+        icon={Bell}
+        label="Alertas"
+        trailing={
+          <>
+            <UnseenBadge count={unseenCount} />
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
+          </>
+        }
+      />
+    </button>
+  );
+};
+
+/** Bell of the desktop rail. */
 export function AlertsBell({ className }: { className?: string }) {
   const mounted = useClientMounted();
-  const isMobile = useIsMobile();
-  const { setOpenMobile } = useSidebar();
-  const {
-    open,
-    setOpen,
-    unseenCount,
-    loading,
-    error,
-    data,
-    alerts,
-    period,
-    seenIds,
-    context,
-    onOpenAlert,
-    onDismiss,
-  } = useAlertsChrome();
-
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (next && isMobile) setOpenMobile(false);
-  };
-
-  if (!mounted) {
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={cn('relative size-9', className)}
-        aria-label="Alertas"
-        tabIndex={0}
-        disabled
-      >
-        <Bell className="size-5 opacity-60" aria-hidden data-icon="inline-start" />
-      </Button>
-    );
-  }
+  const chrome = useAlertsChrome();
+  const { unseenCount } = chrome;
 
   const bellButton = (
     <Button
@@ -445,49 +482,38 @@ export function AlertsBell({ className }: { className?: string }) {
       variant="ghost"
       size="icon"
       className={cn('relative size-9', className)}
-      aria-label="Alertas"
-      tabIndex={0}
-      onClick={isMobile ? () => handleOpenChange(!open) : undefined}
+      aria-label={unseenCount > 0 ? `Alertas, ${unseenLabel(unseenCount)}` : 'Alertas'}
+      disabled={!mounted}
     >
-      <Bell className="size-5" aria-hidden />
-      {unseenCount > 0 ? (
-        <span
-          className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-status-overdue px-1 text-caption font-medium text-white"
-          aria-label={`${unseenCount} alertas sin ver`}
-        >
-          {unseenCount > 99 ? '99+' : unseenCount}
-        </span>
-      ) : null}
+      <Bell className={cn('size-5', !mounted && 'opacity-60')} aria-hidden />
+      <UnseenBadge count={unseenCount} className="absolute -top-0.5 -right-0.5" />
     </Button>
   );
 
-  const body = (
-    <AlertsBody
-      loading={loading}
-      error={error}
-      data={data}
-      alerts={alerts}
-      period={period}
-      seenIds={seenIds}
-      context={context}
-      onOpenAlert={onOpenAlert}
-      onDismiss={onDismiss}
-    />
-  );
-
-  if (isMobile) return bellButton;
+  if (!mounted) return bellButton;
 
   return (
-    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
+    <DropdownMenu open={chrome.open} onOpenChange={chrome.setOpen}>
       <DropdownMenuTrigger asChild>{bellButton}</DropdownMenuTrigger>
       <DropdownMenuContent
         side="right"
         align="end"
         sideOffset={8}
-        className="z-50 w-80 max-h-[min(50vh,22rem)] overflow-y-auto p-2"
+        className="max-h-[min(50vh,22rem)] w-80 overflow-y-auto p-2"
       >
-        <p className="px-2 py-1.5 text-sm font-medium">Alertas y avisos</p>
-        {body}
+        <p className="px-2 py-1.5 text-sm font-semibold">Alertas</p>
+        <AlertsBody
+          loading={chrome.loading}
+          error={chrome.error}
+          data={chrome.data}
+          alerts={chrome.alerts}
+          period={chrome.period}
+          seenIds={chrome.seenIds}
+          context={chrome.context}
+          onOpenAlert={chrome.onOpenAlert}
+          onDismiss={chrome.onDismiss}
+          onRetry={chrome.onRetry}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

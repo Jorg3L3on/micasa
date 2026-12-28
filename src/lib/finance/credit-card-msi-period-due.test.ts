@@ -126,17 +126,6 @@ describe('resolveCardPeriodDue', () => {
     expect(split.periodDue).not.toBe(1500 + 500);
     expect(split.periodDue).not.toBe(period.planRemainingBalance);
   });
-
-  it('keeps a scheduled calendar row beside the installment without dropping either', () => {
-    const split = splitAggregatedDueAndInstallment({
-      aggregatedDue: 180,
-      installmentDue: 650,
-      aggregatedExcludesInstallment: true,
-    });
-
-    expect(split.periodDue).toBe(830);
-    expect(split.revolvingLeftover).toBe(180);
-  });
 });
 
 describe('exact issuer cents', () => {

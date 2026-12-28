@@ -105,6 +105,11 @@ const db = vi.hoisted(() => {
       for (const item of data) rows[table].push({ ...item, id: nextId[table]++ } as Row);
       return { count: data.length };
     },
+    createManyAndReturn: async ({ data }: { data: Record<string, unknown>[] }) => {
+      const created = data.map((item) => ({ ...item, id: nextId[table]++ }) as Row);
+      rows[table].push(...created);
+      return created.map((row) => ({ ...row }));
+    },
     update: async ({ where, data, include }: Args) => {
       const found = rows[table].find((r) => matches(r, where));
       if (!found) throw new Error(`${table} not found`);
@@ -126,9 +131,13 @@ const db = vi.hoisted(() => {
   const client: Record<string, unknown> = {
     houseMember: { findFirst: async () => null },
     agentConnectionAllowedContext: { findMany: async () => [] },
+    auditLog: { findMany: async () => [] },
+    budgetPeriodSnapshot: { createManyAndReturn: async () => [] },
+    budgetPeriodSnapshotAllocation: { createMany: async () => ({ count: 0 }) },
   };
   for (const table of TABLES) client[table] = model(table);
   client.$transaction = async (fn: (tx: unknown) => unknown) => fn(client);
+  client.$queryRaw = async () => []; // row locks
 
   const reset = () => {
     for (const table of TABLES) {
@@ -323,6 +332,7 @@ describe('upsert_budget', () => {
       id: 7,
       name: 'Comida',
       total_amount: '3000',
+      created_at: new Date('2026-10-20T12:00:00.000Z'),
       frequency: 'BIWEEKLY',
       recurrent: true,
       active: true,
@@ -876,6 +886,7 @@ describe('create_month', () => {
       frequency: 'BIWEEKLY',
       recurrent: true,
       active: true,
+      created_at: new Date('2026-10-01T12:00:00.000Z'),
       ...HOUSE_FILTER,
     });
   });
@@ -1009,7 +1020,7 @@ describe('regenerate_from_templates', () => {
     });
   });
 
-  it('without confirm: true → CONFIRM_REQUIRED and nothing is deleted', async () => {
+  it('without confirm: true → CONFIRM_REQUIRED and nothing is created', async () => {
     const result = await callTool(registerFortnightTools, 'regenerate_from_templates', {
       ...HOUSE,
       fortnight_id: 70,
@@ -1021,32 +1032,36 @@ describe('regenerate_from_templates', () => {
     expect(db.rows.income.map((i) => i.id)).toEqual([400]);
   });
 
-  it('with confirm: true replaces template rows and keeps manual ones', async () => {
-    const result = await callTool(registerFortnightTools, 'regenerate_from_templates', {
-      ...HOUSE,
-      year: 2026,
-      month: 10,
-      period: 'SECOND',
-      confirm: true,
-    });
+  it('with confirm: true adds what is missing and leaves existing rows alone', async () => {
+    const regenerate = () =>
+      callTool(registerFortnightTools, 'regenerate_from_templates', {
+        ...HOUSE,
+        year: 2026,
+        month: 10,
+        period: 'SECOND',
+        confirm: true,
+      });
+    const nothing = { count: 0, names: [] };
+    const before = structuredClone({ expense: db.rows.expense, income: db.rows.income });
 
-    expect(result.isError).toBeUndefined();
-    expect(result.body).toEqual({
+    const complete = await regenerate();
+    expect(complete.isError).toBeUndefined();
+    expect(complete.body).toEqual({
       message: 'Quincena regenerada desde plantillas',
       fortnight_id: 70,
-      expenses_created: { count: 1, names: ['Internet'] },
-      income_created: { count: 0, names: [] },
+      expenses_created: nothing,
+      income_created: nothing,
     });
+    expect({ expense: db.rows.expense, income: db.rows.income }).toEqual(before);
 
-    const expenses = db.rows.expense.filter((e) => e.fortnight_id === 70);
-    expect(expenses.find((e) => e.id === 300)).toBeUndefined();
-    expect(expenses.find((e) => e.id === 301)).toMatchObject({ amount: '120' });
-    expect(expenses.filter((e) => e.expense_template_id === 51)).toEqual([
-      expect.objectContaining({ amount: '599', wallet_id: 4, due_day: 20, house_id: 42 }),
+    // Without the row of template 51, only that one is created, once.
+    db.rows.expense = db.rows.expense.filter((e) => e.id !== 300);
+    expect((await regenerate()).body.expenses_created).toEqual({ count: 1, names: ['Internet'] });
+    expect((await regenerate()).body.expenses_created).toEqual(nothing);
+    expect(db.rows.expense).toEqual([
+      expect.objectContaining({ id: 301, amount: '120' }),
+      expect.objectContaining({ expense_template_id: 51, amount: '599', wallet_id: 4, due_day: 20, house_id: 42 }),
     ]);
-    // SECOND fortnight: the FIRST-only templates are not expanded and the old generated income is gone.
-    expect(expenses.some((e) => e.expense_template_id === 50)).toBe(false);
-    expect(db.rows.income).toHaveLength(0);
   });
 
   it('a fortnight of another house → NOT_FOUND and nothing is deleted', async () => {

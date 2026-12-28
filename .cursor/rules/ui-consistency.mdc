@@ -5,29 +5,30 @@ alwaysApply: true
 
 # UI consistency (MiCasa)
 
-When adding or changing screens, align with **`DESIGN.md`** (repo root) and **`fintech-ui-design-system.mdc`** for **tokens** (Orion navy, electric-blue primaries, glass, money type, icon pills). This rule adds **layout and control hierarchy** so the app feels cohesive, not “panel of buttons.” Do not commit third-party mockups — encode the look in tokens, shared classes, and live screenshots of this app.
+When adding or changing screens, align with **`DESIGN.md`** (repo root) and **`fintech-ui-design-system.mdc`** for **tokens** (Orion navy, electric-blue primary, glass, money type). This rule adds **layout and control hierarchy** so the app feels cohesive, not “panel of buttons.” Do not commit third-party mockups — encode the look in tokens, shared classes, and live screenshots of this app.
 
 ## Page structure
 
 - **Chrome row** (nav, month, account context): keep **sparse**—prefer **icon + `Tooltip`** for prev/next and secondary toggles; avoid stacking many labeled buttons in one horizontal strip.
 - **Content row**: put **data strips** (e.g. wallet balances) **below** the chrome row at **full width** when they are wide, instead of squeezing them beside nav icons.
-- **Primary work area**: place the **main repeated action** (e.g. add expense) **next to the data it affects** (e.g. directly under the summary, above the table)—not only at the far top or bottom of the page.
+- **Page action**: the app header owns the title, search, filters and the **one create action**; register them with `useRegisterToolbarActions` (`src/context/toolbar-actions-context.tsx`). No second title and no sticky action bar in the page.
 
 ## Actions and controls
 
 - **One primary labeled control** per logical block (e.g. one clear CTA per column or section). Secondary actions go in **`DropdownMenu`** (e.g. “Más” / regenerate), not as equal-weight buttons beside the primary.
 - **Several related toggles** (layout, visibility, filters): prefer **one trigger** opening a **menu** (`DropdownMenu` with radio + checkbox items) over multiple side-by-side segmented button groups—unless the product explicitly needs always-visible one-tap toggles.
-- **Tertiary / view controls**: use **`Button variant="ghost"`** (compact `h-8`–`h-9`) with icon + short label; reserve **`outline` + `rounded-xl` + shadow** for stronger CTAs (e.g. create next month).
+- **Tertiary / view controls**: use **`Button variant="ghost"`** (compact on desktop, at least 44px on phones) with icon + short label; reserve **`outline`** for a strong second action.
 - **Icon-only controls**: always **`aria-label`** and usually **`Tooltip`** with Spanish copy matching existing patterns.
-- **Binary preferences**: use shared **`Toggle` / `ToggleField`** (`src/components/ui/toggle.tsx`) — electric blue (`bg-primary`) ON, neutral glass OFF; `layout="row" | "stack"`. Checkbox only for multi-select. See `DESIGN.md`.
+- **Binary preferences**: use shared **`Toggle` / `ToggleField`** (`src/components/ui/toggle.tsx`) — electric blue (`bg-primary`) ON, neutral OFF; `layout="row" | "stack"`. Checkbox only for multi-select. See `DESIGN.md`.
 - **Destructive list/card delete**: **Viewport Delete Rule** — `md+` quiet trash (no swipe); below `md` swipe only (hide trash). See `DESIGN.md`.
 - **New multi-field form overlays**: Dialog on desktop, bottom Sheet on mobile — see **`responsive-overlays`** (rule), **`/responsive-overlay`** (skill), and **`DESIGN.md` → Overlays**. Body uses the grouped-row kit in `src/components/overlay/overlay-form.tsx`; confirms use `ConfirmDeleteDialog`.
 
 ## Surfaces and color
 
-- **Default to calm shells**: `border border-border/60`, `bg-card` (or transparent) for list tiles and summary panels. Planner-grade panels reuse **`MONTHLY_PANEL_SHELL_CLASS`** (glass in dark). Use **accent on the icon pill**, the value color or a `STATUS_BADGE` chip when you need type identity; **never** a colored left border—avoid full **tinted panel backgrounds** unless the fintech rule calls for a specific metric emphasis.
-- **Metric strips** (e.g. liquidity insights, loans KPIs): use `METRIC_STRIP_CLASS` as is; no `border-l-*` accent and no `bg-*-500/5` fills on those strips. Enforced in GitHub Actions (`.github/workflows/ci.yml`) and locally via `npm run validate:metric-strips` or `npm run ci`.
-- **Scrollable horizontal cards** (wallets, chips): keep **edge fades** and **`shrink-0`** items per the fintech rule; collapse toggles get tooltips.
+- **Every card is glass**, Configuración included: `GlassCard`, with `GlassInset` for rows and tiles inside (`src/components/glass/`). No glass inside glass, no `bg-card` boxes, no tinted panel backgrounds and **never** a colored left border. Type identity goes on the value color or a `StatusChip`.
+- **Hero figures**: `KpiTile`. `METRIC_STRIP_CLASS` and `KPI_METRIC_CARD_SHELL_CLASS` are retired. The ban on colored left borders is enforced in GitHub Actions (`.github/workflows/ci.yml`) and locally via `npm run validate:metric-strips` or `npm run ci`.
+- **Chosen option** (tab, filter chip): glass pill with a `text-foreground` label, never a blue fill. Use `SegmentedControl`, `InCardTabs` or `FilterChip`.
+- **Scrollable horizontal cards** (wallets, chips): keep **`shrink-0`** items and fade the ends with a mask, per the fintech rule; collapse toggles get tooltips.
 
 ## Persistence and URLs
 
@@ -35,7 +36,7 @@ When adding or changing screens, align with **`DESIGN.md`** (repo root) and **`f
 
 ## Checklist before shipping UI
 
-1. Does this screen match **`DESIGN.md`** (navy glass, orange primary CTA, money type)?
+1. Does this screen match **`DESIGN.md`** (glass cards, electric-blue primary, money type), in dark and light?
 2. Is there **at most one** dominant button per section?
 3. Are **rare** actions in a **menu**, not the main bar?
 4. Is **chrome** separated from **content** and not overcrowded?

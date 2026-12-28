@@ -6,7 +6,7 @@ import { withSessionActor } from '@/lib/server/with-session-actor';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
 
 const createHouseSchema = z.object({
-  name: z.string().min(1, 'El nombre es requerido').max(255, 'Nombre demasiado largo'),
+  name: z.string().trim().min(1, 'El nombre es requerido').max(255, 'Nombre demasiado largo'),
 });
 
 export async function GET() {

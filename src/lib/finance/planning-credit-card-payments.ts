@@ -4,7 +4,7 @@
  */
 
 import type { Prisma } from '@/generated/prisma/client';
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import { wallClockDay, wallClockDayRange } from '@/lib/calendar-dates';
 import prisma from '@/lib/prisma';
 import { parseFortnightPeriod } from '@/lib/finance/report-helpers';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
@@ -23,7 +23,9 @@ export const unionPaidAtRangeFromFortnights = (
     minT = Math.min(minT, fortnights[i].start_date.getTime());
     maxT = Math.max(maxT, fortnights[i].end_date.getTime());
   }
-  return { from: new Date(minT), to: new Date(maxT) };
+  // Whole days: imported payments are stored at 00:00, before the 06:00 bounds.
+  const days = wallClockDayRange(new Date(minT), new Date(maxT));
+  return { from: days.gte, to: days.lte };
 };
 
 export async function aggregateOrphanCreditCardPaymentsForPlanning(
@@ -130,7 +132,7 @@ export const mapCreditCardPaymentToTransactionRow = (
   payment: CardPaymentPlanningRow,
 ) => ({
   id: payment.id,
-  date: formatCalendarDate(payment.paid_at),
+  date: wallClockDay(payment.paid_at),
   description: formatCardPaymentDescription(
     payment.credit_card_wallet.name,
     payment.note,

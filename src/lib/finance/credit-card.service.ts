@@ -2,6 +2,7 @@ import {
   coerceToCalendarDate,
   coerceToCalendarDayStart,
   formatCalendarDate,
+  wallClockDay,
 } from '@/lib/calendar-dates';
 import {
   CardBankChargeReason,
@@ -35,6 +36,7 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import { DomainError } from '@/lib/finance/domain-error';
+import { findWalletUsage, walletInUseMessage } from '@/lib/finance/wallet-usage';
 import {
   BANK_CHARGE_REQUIRED,
   BANK_CHARGE_REQUIRED_MESSAGE,
@@ -236,10 +238,9 @@ export async function updateCreditCardForOwner(
 
 /**
  * Deletes a credit / department-store card wallet owned by the current context.
- * Refuses when expenses, templates, incomes, budget allocations, or transfers
- * still reference the wallet. Credit-card payments are removed; statement
- * imports and payment plans cascade. Loans that only *link* to this wallet
- * (e.g. Mercado Libre) are unlinked so they can remain after the card is gone.
+ * Refuses while anything in `findWalletUsage` still points at it, except card
+ * payments, which are removed, and loans and their payments (e.g. Mercado
+ * Libre), which are unlinked so they can remain after the card is gone.
  */
 export async function deleteCreditCardForOwner(
   id: number,
@@ -258,39 +259,12 @@ export async function deleteCreditCardForOwner(
     throw new DomainError('P2025', 'Tarjeta no encontrada');
   }
 
-  const [
-    relatedExpense,
-    relatedExpenseTemplate,
-    relatedIncome,
-    relatedBudgetAllocation,
-    relatedTransfer,
-  ] = await Promise.all([
-    prisma.expense.findFirst({ where: { wallet_id: id }, select: { id: true } }),
-    prisma.expenseTemplate.findFirst({
-      where: { wallet_id: id },
-      select: { id: true },
-    }),
-    prisma.income.findFirst({ where: { wallet_id: id }, select: { id: true } }),
-    prisma.budgetAllocation.findFirst({
-      where: { wallet_id: id },
-      select: { id: true },
-    }),
-    prisma.walletTransfer.findFirst({
-      where: {
-        OR: [{ from_wallet_id: id }, { to_wallet_id: id }],
-      },
-      select: { id: true },
-    }),
-  ]);
-
-  if (
-    relatedExpense ||
-    relatedExpenseTemplate ||
-    relatedIncome ||
-    relatedBudgetAllocation ||
-    relatedTransfer
-  ) {
-    throw new DomainError('WALLET_IN_USE', 'La tarjeta tiene movimientos o plantillas asociadas y no puede eliminarse. Desactívala desde Editar si ya no la usas.');
+  const usage = await findWalletUsage(id, {
+    // Handled in the transaction below: payments are removed, loans unlinked.
+    ignore: ['creditCardPayment', 'loan', 'loanPayment'],
+  });
+  if (usage.length > 0) {
+    throw new DomainError('WALLET_IN_USE', walletInUseMessage('La tarjeta', usage));
   }
 
   await prisma.$transaction(async (tx) => {
@@ -654,7 +628,7 @@ export async function createCreditCardPayment(
     // Settle the scheduled row / MSI cuota this payment covers in the same
     // transaction: a failed match rolls the payment back instead of leaving a
     // committed payment reported as an error.
-    const paidAtYmd = formatCalendarDate(payment.paid_at);
+    const paidAtYmd = wallClockDay(payment.paid_at);
     await coverScheduledPaymentForCardPayment(
       tx,
       creditCardWallet.id,
@@ -814,7 +788,7 @@ export async function listCreditCardPaymentsByOwner(
   return payments.map((payment) => ({
     id: payment.id,
     amount: Number(payment.amount),
-    paid_at: formatCalendarDate(payment.paid_at),
+    paid_at: wallClockDay(payment.paid_at),
     note: payment.note ?? null,
     source_wallet_id: payment.source_wallet_id,
     source_wallet_name: payment.source_wallet?.name ?? 'Ya pagado',

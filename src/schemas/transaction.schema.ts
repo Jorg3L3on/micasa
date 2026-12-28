@@ -14,7 +14,7 @@ export const createTransactionFieldsSchema = z.object({
   card_id: positiveIntSchema.nullable().optional(),
   payment_method_id: positiveIntSchema.optional(),
   category_id: positiveIntSchema,
-  description: z.string().min(1, 'Description is required'),
+  description: z.string().trim().min(1, 'Description is required'),
   amount: positiveAmountSchema,
   is_paid: defaultBooleanSchema,
   payment_date: dateStringSchema.nullable().optional(),
@@ -72,7 +72,7 @@ export const updateTransactionSchema = z.object({
   wallet_id: positiveIntSchema.nullable().optional(),
   card_id: positiveIntSchema.nullable().optional(),
   category_id: positiveIntSchema.optional(),
-  description: z.string().min(1).optional(),
+  description: z.string().trim().min(1).optional(),
   amount: positiveAmountSchema.optional(),
   is_paid: optionalBooleanSchema,
   payment_date: dateStringSchema.nullable().optional(),
@@ -94,7 +94,7 @@ export const optionalPaymentMethodIdSchema = z
 
 export const addExpenseSchema = z
   .object({
-    name: z.string().min(1, 'El nombre es requerido'),
+    name: z.string().trim().min(1, 'El nombre es requerido'),
     categoryId: z.number().int().positive('La categoría es requerida'),
     amount: z.number().positive('El monto debe ser mayor a 0'),
     paymentMethodId: z
@@ -126,7 +126,7 @@ export const addExpenseSchema = z
 /** Quick-capture form (global FAB): wallet only required when paid. */
 export const quickExpenseSchema = z
   .object({
-    name: z.string().min(1, 'El nombre es requerido'),
+    name: z.string().trim().min(1, 'El nombre es requerido'),
     categoryId: z.number().int().positive('La categoría es requerida'),
     amount: z.number().positive('El monto debe ser mayor a 0'),
     paymentMethodId: optionalPaymentMethodIdSchema,
@@ -137,7 +137,7 @@ export const quickExpenseSchema = z
   .refine(
     (data) => data.paymentMethodId != null && data.paymentMethodId > 0,
     {
-      message: 'Selecciona la billetera de efectivo o débito',
+      message: 'Selecciona la billetera o tarjeta',
       path: ['paymentMethodId'],
     },
   );
@@ -154,7 +154,7 @@ export type QuickExpenseFormValues = {
 
 export const quickIncomeSchema = z
   .object({
-    name: z.string().min(1, 'El nombre es requerido'),
+    name: z.string().trim().min(1, 'El nombre es requerido'),
     categoryId: z.number().int().positive('La categoría es requerida'),
     amount: z.number().positive('El monto debe ser mayor a 0'),
     paymentMethodId: optionalPaymentMethodIdSchema,
@@ -169,7 +169,7 @@ export type QuickIncomeFormValues = z.infer<typeof quickIncomeSchema>;
 
 // Type exports
 export const addIncomeFormSchema = z.object({
-  name: z.string().min(1, 'El nombre es requerido'),
+  name: z.string().trim().min(1, 'El nombre es requerido'),
   categoryId: z.number().int().positive('La categoría es requerida'),
   amount: z.number().positive('El monto debe ser mayor a 0'),
   walletId: z.number().int().positive('La billetera es requerida'),

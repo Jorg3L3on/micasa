@@ -12,6 +12,7 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
+  OverlayErrorBanner,
 } from '@/components/overlay/overlay-form';
 import type { FinanceContextType } from '@/types/finance-context';
 import type { CreditCardScheduledPaymentItem } from '@/types/catalog';
@@ -42,9 +43,11 @@ export const CreditCardScheduledPaymentDialog = ({
   const [amount, setAmount] = useState(0);
   const [label, setLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setError(null);
     if (editingItem) {
       setDueDate(editingItem.dueDate);
       setAmount(editingItem.amount);
@@ -57,8 +60,9 @@ export const CreditCardScheduledPaymentDialog = ({
   }, [open, editingItem]);
 
   const handleSubmit = useCallback(async () => {
-    if (!dueDate || !Number.isFinite(amount) || amount <= 0) {
-      toast.error('Completa fecha y monto válidos');
+    setError(null);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('Indica un monto mayor a 0');
       return;
     }
 
@@ -91,7 +95,7 @@ export const CreditCardScheduledPaymentDialog = ({
       onOpenChange(false);
       await onSuccess();
     } catch (err) {
-      toast.error(
+      setError(
         err instanceof Error ? err.message : 'No se pudo guardar la cuota',
       );
     } finally {
@@ -149,6 +153,8 @@ export const CreditCardScheduledPaymentDialog = ({
             />
           </GroupedRow>
         </div>
+
+        {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
         <Button
           type="submit"

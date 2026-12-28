@@ -245,7 +245,7 @@ Location: `src/lib/finance/`.
 ### liquidity-projection.service.ts & credit-card-statement.service.ts
 
 - **credit-card-statement.service.ts:** `resolveCreditCardStatementWindow`, `getCreditCardStatementByOwner`, `getDuePaymentsForCurrentFortnight`, and `getStatementObligationBreakdownByWallet` (misma fórmula que `next_due_payment` en el estado).
-- **liquidity-projection.service.ts:** `getLiquidityProjection` cruza saldos **CASH** / **DEBIT_CARD** con obligaciones por `until` (UTC): tarjetas vía `loadCreditCardActivityLedger` + `computeObligationBreakdownFromLedger` (2 queries por proyección), opcionalmente gastos impagos en funding, plantillas sin gasto en quincenas existentes, y escenario de estrés (% sobre ciclo cuando el estado cerrado va en $0). CSV: `liquidity-projection-csv.ts`.
+- **liquidity-projection.service.ts:** `getLiquidityProjection` cruza saldos **CASH** / **DEBIT_CARD** con obligaciones por `until` (UTC): tarjetas vía `loadCreditCardActivityLedger` + `computeObligationBreakdownFromLedger` (2 queries por proyección), opcionalmente gastos impagos en funding, plantillas sin gasto en quincenas existentes, y escenario de estrés (% sobre ciclo cuando el estado cerrado va en $0).
 
 ---
 
@@ -264,12 +264,14 @@ Location: `src/lib/finance/`.
 | **/api/expenses/[id]/paid** | PATCH | toggleExpensePaid | Expense, Wallet | Decrement on pay, increment on unpay (when wallet_id set) |
 | **/api/transfers** | GET | prisma.transfer.findMany | Transfer (read) | None |
 | **/api/transfers** | POST | createUserToHouseTransfer | Transfer, Expense, Income, Wallet | User wallet decrement, house wallet increment (if provided) |
+| **/api/transfers/[id]** | PATCH, DELETE | correctHouseTransfer, undoHouseTransfer | Transfer, Expense, Income, Wallet | Both wallets, by the difference (PATCH) or the whole amount (DELETE), only where the money moved |
+| **/api/transfers/[id]/receive** | POST | receiveHouseTransfer | Income, Wallet | House wallet increment, once |
 | **/api/wallets** | GET | listWallets | Wallet (read) | None |
 | **/api/wallets** | POST | createWalletForDefaultUser | Wallet | Initial amount on create only |
 | **/api/wallets** | PUT | updateWalletMetadata | Wallet | **None** (amount stripped in service) |
 | **/api/wallets** | DELETE | deleteWalletIfUnused | Wallet | None |
 | **/api/wallets/due-payments** | GET | getDuePaymentsForCurrentFortnight | Wallet, Expense, CreditCardPayment (read) | None |
-| **/api/wallets/liquidity-projection** | GET | getLiquidityProjection (`until`, `omitZero`, `format=json\|csv`, `stressCyclePercent`, `includeUnpaid`, `includeTemplates`, `view=panel` = respuesta corta de Análisis, `liquidity-panel-view.ts`); ledger precargado para TC; log `finance.liquidity_projection.computed` | Wallet, Expense, ExpenseTemplate, Fortnight, CreditCardPayment (read) | None |
+| **/api/wallets/liquidity-projection** | GET | getLiquidityProjection (`until`, `omitZero`, `stressCyclePercent`, `includeUnpaid`, `includeTemplates`, `view=panel` = respuesta corta de Análisis, `liquidity-panel-view.ts`); ledger precargado para TC; log `finance.liquidity_projection.computed` | Wallet, Expense, ExpenseTemplate, Fortnight, CreditCardPayment (read) | None |
 | **/api/expense-templates** | GET/POST/PUT/DELETE | prisma CRUD on ExpenseTemplate | ExpenseTemplate, Category, Wallet (read/relation) | None |
 | **/api/income-templates** | GET/POST/PUT/DELETE | prisma CRUD on IncomeTemplate | IncomeTemplate | None |
 | **/api/categories** | (read/CRUD) | prisma Category | Category | None |

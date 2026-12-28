@@ -1,6 +1,12 @@
 import type { Prisma } from '@/generated/prisma/client';
 import type { PrismaClient } from '@/generated/prisma/client';
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import {
+  addCalendarDays,
+  calendarDayRange,
+  formatCalendarDate,
+  isInDateRange,
+  parseCalendarDate,
+} from '@/lib/calendar-dates';
 import { whereExcludeCreditInstallments } from '@/lib/finance/expense-planning-scope';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
@@ -41,6 +47,52 @@ export function getPeriodOverlap(
     period.end_date < scope.end_date ? period.end_date : scope.end_date;
   if (start > end) return null;
   return { start_date: start, end_date: end };
+}
+
+type BudgetPeriodRange = DateRange & { id: number; budget_id: number };
+
+/**
+ * The part of each period that counts in a quincena, so no day of a budget
+ * counts twice. After a change of frequency the first new period can cover days
+ * of older ones that had closed. If those reach the end of the quincena, it had
+ * closed too and stays as it was; otherwise the new period counts whole and the
+ * older ones up to the day before it.
+ */
+export function getCountedOverlaps(
+  periods: BudgetPeriodRange[],
+  scope: DateRange,
+): (DateRange | null)[] {
+  const scopeEnd = formatCalendarDate(scope.end_date);
+  const byBudget = new Map<number, Array<{ id: number; start: string; end: string }>>();
+  const rows = periods.map((period) => {
+    const overlap = getPeriodOverlap(period, scope);
+    if (!overlap) return null;
+    const row = {
+      id: period.id,
+      start: formatCalendarDate(period.start_date),
+      end: formatCalendarDate(period.end_date),
+    };
+    const siblings = byBudget.get(period.budget_id) ?? [];
+    siblings.push(row);
+    byBudget.set(period.budget_id, siblings);
+    return { ...row, overlap, siblings };
+  });
+  type Row = { id: number; start: string; end: string };
+  const replaces = (newer: Row, older: Row) =>
+    newer.id > older.id && newer.start <= older.end && newer.end >= older.start;
+  const isLeftOut = (row: Row, siblings: Row[]) =>
+    siblings.some((other) => replaces(row, other) && other.end >= scopeEnd);
+
+  return rows.map((row) => {
+    if (!row || isLeftOut(row, row.siblings)) return null;
+    const newerStarts = row.siblings
+      .filter((other) => replaces(other, row) && !isLeftOut(other, row.siblings))
+      .map((other) => other.start);
+    if (newerStarts.length === 0) return row.overlap;
+    const lastDay = addCalendarDays(newerStarts.reduce((a, b) => (a < b ? a : b)), -1);
+    if (lastDay < formatCalendarDate(row.overlap.start_date)) return null;
+    return { start_date: row.overlap.start_date, end_date: parseCalendarDate(lastDay) };
+  });
 }
 
 export function getOverlapRatio(period: DateRange, overlap: DateRange): number {
@@ -105,7 +157,7 @@ export function buildBudgetSpendExpenseWhere(
       categoryIds.length === 1
         ? categoryIds[0]
         : { in: categoryIds },
-    payment_date: { gte: window.start_date, lte: window.end_date },
+    payment_date: calendarDayRange(window.start_date, window.end_date),
     ...whereExcludeCreditInstallments(),
   };
 }
@@ -155,7 +207,7 @@ export async function computePeriodSpendByAllocations(
       is_paid: true,
       ...(matchAnyWallet ? {} : { wallet_id: { in: walletIds } }),
       category_id: { in: allCategoryIds },
-      payment_date: { gte: window.start_date, lte: window.end_date },
+      payment_date: calendarDayRange(window.start_date, window.end_date),
       ...whereExcludeCreditInstallments(),
     },
     _sum: { amount: true },
@@ -262,7 +314,7 @@ export async function computePeriodSpendsByAllocations(
       is_paid: true,
       ...(matchAnyWallet ? {} : { wallet_id: { in: walletIds } }),
       category_id: { in: allCategoryIds },
-      payment_date: { gte: start, lte: end },
+      payment_date: calendarDayRange(start, end),
       ...whereExcludeCreditInstallments(),
     },
     _sum: { amount: true },
@@ -270,11 +322,10 @@ export async function computePeriodSpendsByAllocations(
 
   return requests.map(({ allocations, window }) => {
     if (allocations.length === 0) return { total_spent: 0, by_allocation: [] };
+    const days = calendarDayRange(window.start_date, window.end_date);
     const rows = grouped.filter(
       (row) =>
-        row.payment_date != null &&
-        row.payment_date >= window.start_date &&
-        row.payment_date <= window.end_date,
+        row.payment_date != null && isInDateRange(row.payment_date, days),
     );
     return spendFromGroupedRows(allocations, rollupMap, rows);
   });

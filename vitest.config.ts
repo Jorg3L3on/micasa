@@ -7,26 +7,23 @@ import { listSharedWorkerTests } from './vitest.shared-workers';
  * Finance coverage gate (execution plan 3.2).
  *
  * Thresholds apply to `src/lib/finance/**` unit-tested domain logic.
- * Untested Prisma CRUD shells and CSV/PDF I/O helpers are excluded until
+ * Untested Prisma CRUD shells are excluded until
  * they have meaningful unit coverage — otherwise the ~70% floor would be
  * meaningless noise from files that are only exercised via API/integration.
  */
 const FINANCE_COVERAGE_EXCLUDE = [
   'src/lib/finance/**/*.test.ts',
   'src/lib/finance/**/*.isolation.test.ts',
-  // Untested Prisma service shells / exporters (0–few % lines today)
+  // Untested Prisma service shells (0–few % lines today)
   'src/lib/finance/credit-card-calendar.ts',
   'src/lib/finance/credit-card-cycle-types.ts',
   'src/lib/finance/credit-card-reconciliation.service.ts',
-  'src/lib/finance/credit-card-statement-csv.ts',
-  'src/lib/finance/credit-card-statement-pdf.ts',
   'src/lib/finance/credit-card.service.ts',
   'src/lib/finance/expense.service.ts',
   'src/lib/finance/expense-template-due.ts',
   'src/lib/finance/report-summary.service.ts',
   'src/lib/finance/template.service.ts',
   'src/lib/finance/transfer.service.ts',
-  'src/lib/finance/wallet-movements-csv.ts',
   'src/lib/finance/wallet.service.ts',
 ];
 

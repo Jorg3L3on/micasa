@@ -54,10 +54,14 @@ export type QuincenaRow = {
   entra: number;
   comprometido: number;
   compra: number;
-  /** entra − comprometido, without the purchase. */
+  /** This quincena alone, without the purchase: entra − comprometido. */
   sinCompra: number;
-  /** entra − comprometido − compra. */
+  /** This quincena alone: entra − comprometido − compra. */
   queda: number;
+  /** Money in the accounts when the quincena closes, without the purchase. */
+  saldoSin: number;
+  /** Same, with the purchase. The verdict, the chart and every main figure use it. */
+  saldo: number;
   incomes: FlowLine[];
   outflows: FlowLine[];
   purchase: FlowLine[];
@@ -73,10 +77,11 @@ export type VerdictFacts = {
   newRedKeys: string[];
   baselineRedCount: number;
   tightestKey: string;
-  tightestQueda: number;
-  tightestSinCompra: number;
+  /** Money in the accounts when the tightest quincena closes, with and without the purchase. */
+  tightestSaldo: number;
+  tightestSaldoSin: number;
   baselineTightest: number;
-  /** Quincenas with money left but less than 10% of what comes in, where the purchase pays. */
+  /** Quincenas that close with money but less than 10% of what comes in, where the purchase pays. */
   justaKeys: string[];
   overLimitBy: number;
 };
@@ -149,6 +154,8 @@ export type BuildSeriesInput = {
   purchase: FlowLine[];
   /** Keys (quincenaKey) of quincenas that have a Fortnight row. */
   createdKeys: Set<string>;
+  /** Cash in the accounts today (efectivo y débito): each quincena carries the running saldo from it. */
+  openingBalance: number;
 };
 
 export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
@@ -170,6 +177,8 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
       compra: 0,
       sinCompra: 0,
       queda: 0,
+      saldoSin: 0,
+      saldo: 0,
       incomes: [],
       outflows: [],
       purchase: [],
@@ -211,6 +220,8 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
   }
 
   const out: QuincenaRow[] = [];
+  let runSin = input.openingBalance;
+  let runCon = input.openingBalance;
   for (const ref of refs) {
     const row = rows.get(quincenaKey(ref))!;
     row.entra = cents(row.entra);
@@ -218,6 +229,10 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
     row.compra = cents(row.compra);
     row.sinCompra = cents(row.entra - row.comprometido);
     row.queda = cents(row.sinCompra - row.compra);
+    runSin = cents(runSin + row.sinCompra);
+    runCon = cents(runCon + row.queda);
+    row.saldoSin = runSin;
+    row.saldo = runCon;
     row.outflows.sort((a, b) => b.amount - a.amount);
     row.incomes.sort((a, b) => b.amount - a.amount);
     row.purchase.sort((a, b) => a.date.localeCompare(b.date));
@@ -227,27 +242,24 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
 }
 
 export function verdictFacts(rows: QuincenaRow[], overLimitBy: number): VerdictFacts {
-  const red = rows.filter((r) => r.queda < 0);
-  let tight = rows[0];
-  let baselineTightest = rows[0].sinCompra;
-  for (const r of rows) {
-    if (r.queda < tight.queda) tight = r;
-    if (r.sinCompra < baselineTightest) baselineTightest = r.sinCompra;
-  }
+  // A quincena is rojo when the money in the accounts runs out, not when it spends more than it earns.
+  const shortSin = (r: QuincenaRow) => r.saldoSin < 0;
+  const red = rows.filter((r) => r.saldo < 0);
+  const tight = rows.reduce((a, b) => (b.saldo < a.saldo ? b : a));
   const level: VerdictLevel =
     overLimitBy > 0 || red.length >= RED_QUINCENAS_LIMIT ? 'red' : red.length > 0 ? 'amber' : 'green';
   return {
     level,
     quincenas: rows.length,
     redKeys: red.map((r) => r.key),
-    newRedKeys: red.filter((r) => r.sinCompra >= 0).map((r) => r.key),
-    baselineRedCount: rows.filter((r) => r.sinCompra < 0).length,
+    newRedKeys: red.filter((r) => !shortSin(r)).map((r) => r.key),
+    baselineRedCount: rows.filter(shortSin).length,
     tightestKey: tight.key,
-    tightestQueda: tight.queda,
-    tightestSinCompra: tight.sinCompra,
-    baselineTightest,
+    tightestSaldo: tight.saldo,
+    tightestSaldoSin: tight.saldoSin,
+    baselineTightest: Math.min(...rows.map((r) => r.saldoSin)),
     justaKeys: rows
-      .filter((r) => r.compra > 0 && r.queda >= 0 && r.queda < r.entra * JUSTA_THRESHOLD)
+      .filter((r) => r.compra > 0 && r.saldo >= 0 && r.saldo < r.entra * JUSTA_THRESHOLD)
       .map((r) => r.key),
     overLimitBy: cents(Math.max(0, overLimitBy)),
   };

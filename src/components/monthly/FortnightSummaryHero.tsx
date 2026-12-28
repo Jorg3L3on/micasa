@@ -174,8 +174,8 @@ type AccountMetricProps = {
  */
 const BADGE_AMOUNT_SIZES = [
   'text-2xl',
-  'text-2xl min-[360px]:text-xl sm:text-2xl',
   'text-2xl min-[360px]:text-lg sm:text-2xl',
+  'text-2xl min-[360px]:text-base sm:text-2xl',
 ] as const;
 
 const AccountMetricBody = ({

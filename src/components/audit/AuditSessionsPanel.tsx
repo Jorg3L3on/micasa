@@ -10,16 +10,17 @@ import {
   UserPlus,
   type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import EmptyState from '@/components/EmptyState';
 import { ErrorBanner } from '@/components/error-banner';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { formatAuditRelative } from '@/lib/audit/format';
 import { STATUS_SOFT_CLASS, STATUS_TEXT_CLASS } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 import type { AuditPage, AuthEventDto } from '@/types/audit';
+import { AuditRowsSkeleton } from './audit-parts';
 
 const KIND_COPY: Record<string, { label: string; icon: LucideIcon; tone?: 'overdue' | 'success' | 'info' }> = {
   LOGIN: { label: 'Inició sesión', icon: LogIn, tone: 'success' },
@@ -58,6 +59,7 @@ export function AuditSessionsPanel({
   showPerson,
   emptyDescription,
   onShowSessionChanges,
+  onClearFilters,
 }: {
   /** One page of events (memoize: a new function reloads the list). */
   loadEvents: (cursor?: string) => Promise<AuditPage<AuthEventDto>>;
@@ -65,24 +67,36 @@ export function AuditSessionsPanel({
   showPerson: boolean;
   emptyDescription: string;
   onShowSessionChanges?: (event: AuthEventDto) => void;
+  /** Set while a filter is on: the empty state then offers to clear it. */
+  onClearFilters?: () => void;
 }) {
   const [events, setEvents] = useState<AuthEventDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // A new filter wins over an answer still on its way.
+  const requestRef = useRef(0);
 
   const load = useCallback(
     async (after?: string) => {
+      const request = ++requestRef.current;
       setLoading(true);
-      setError(null);
+      setFailed(false);
       try {
         const page = await loadEvents(after);
+        if (request !== requestRef.current) return;
         setEvents((prev) => (after ? [...prev, ...page.items] : page.items));
         setCursor(page.nextCursor);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'No se pudieron cargar las sesiones');
+      } catch {
+        if (request !== requestRef.current) return;
+        // The rows of the previous filters would answer the wrong question.
+        if (!after) {
+          setEvents([]);
+          setCursor(null);
+        }
+        setFailed(true);
       } finally {
-        setLoading(false);
+        if (request === requestRef.current) setLoading(false);
       }
     },
     [loadEvents],
@@ -94,74 +108,85 @@ export function AuditSessionsPanel({
 
   return (
     <div className="space-y-3">
-      {error ? <ErrorBanner>{error}</ErrorBanner> : null}
-      <Card className="overflow-hidden border-border/60">
-        <CardContent className="py-3 sm:py-4">
-          {loading && events.length === 0 ? (
-            <div className="space-y-2" aria-busy="true" aria-label="Cargando sesiones">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-14 w-full rounded-lg" />
-              ))}
-            </div>
-          ) : events.length === 0 ? (
-            <EmptyState
-              icon={LogIn}
-              message="Sin sesiones registradas"
-              description={emptyDescription}
-            />
-          ) : (
-            <ul role="list" className="divide-y divide-border/60">
-              {events.map((event) => {
-                const copy = KIND_COPY[event.kind] ?? { label: event.kind, icon: LogIn };
-                const Icon = copy.icon;
-                const detail = eventDetail(event);
-                const device = [event.device, event.ip].filter(Boolean).join(' · ');
-                return (
-                  <li key={event.id} className="flex items-start gap-3 px-1 py-2.5">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
-                        copy.tone ? STATUS_SOFT_CLASS[copy.tone] : 'bg-muted',
-                      )}
-                    >
-                      <Icon className={cn('h-4 w-4', copy.tone ? STATUS_TEXT_CLASS[copy.tone] : 'text-muted-foreground')} />
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-sm">
-                        {showPerson ? (
-                          <span className="font-semibold">
-                            {event.userName ?? (event.metadata?.unknown_email ? 'Correo desconocido' : 'Sin usuario')} ·{' '}
-                          </span>
-                        ) : null}
-                        {copy.label}
-                        {detail ? <span className="text-muted-foreground"> · {detail}</span> : null}
-                      </p>
-                      <p className="text-caption text-muted-foreground">
-                        {formatAuditRelative(event.occurredAt)}
-                        {device ? ` · ${device}` : ''}
-                      </p>
-                      {event.kind === 'LOGIN' && event.changeCount && onShowSessionChanges ? (
-                        <Button
-                          type="button"
-                          variant="link"
-                          className="h-auto p-0 text-caption"
-                          onClick={() => onShowSessionChanges(event)}
-                        >
-                          {event.changeCount} {event.changeCount === 1 ? 'cambio' : 'cambios'} en esta sesión
-                        </Button>
+      <GlassCard as="div">
+        {events.length === 0 && failed ? (
+          <PageState
+            inCard
+            kind="error"
+            title="No se pudieron cargar las sesiones"
+            description="Revisa tu conexión e inténtalo de nuevo."
+            onRetry={() => void load()}
+          />
+        ) : events.length === 0 && loading ? (
+          <AuditRowsSkeleton label="Cargando sesiones" />
+        ) : events.length === 0 ? (
+          <EmptyState
+            icon={LogIn}
+            message={onClearFilters ? 'Nada con estos filtros' : 'Sin sesiones registradas'}
+            description={onClearFilters ? 'Prueba con otra persona o quita los filtros.' : emptyDescription}
+            action={
+              onClearFilters ? { label: 'Limpiar filtros', onClick: onClearFilters, variant: 'outline' } : undefined
+            }
+          />
+        ) : (
+          <ul
+            role="list"
+            aria-busy={loading}
+            className={cn('divide-y divide-border/40 transition-opacity', loading && 'opacity-50')}
+          >
+            {events.map((event) => {
+              const copy = KIND_COPY[event.kind] ?? { label: event.kind, icon: LogIn };
+              const Icon = copy.icon;
+              const detail = eventDetail(event);
+              const device = [event.device, event.ip].filter(Boolean).join(' · ');
+              return (
+                <li key={event.id} className="flex items-start gap-3 px-1 py-2.5">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
+                      copy.tone ? STATUS_SOFT_CLASS[copy.tone] : 'bg-muted',
+                    )}
+                  >
+                    <Icon className={cn('h-4 w-4', copy.tone ? STATUS_TEXT_CLASS[copy.tone] : 'text-muted-foreground')} />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-sm">
+                      {showPerson ? (
+                        <span className="font-semibold">
+                          {event.userName ?? (event.metadata?.unknown_email ? 'Correo desconocido' : 'Sin usuario')} ·{' '}
+                        </span>
                       ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+                      {copy.label}
+                      {detail ? <span className="text-muted-foreground"> · {detail}</span> : null}
+                    </p>
+                    <p className="text-caption text-muted-foreground">
+                      {formatAuditRelative(event.occurredAt)}
+                      {device ? ` · ${device}` : ''}
+                    </p>
+                    {event.kind === 'LOGIN' && event.changeCount && onShowSessionChanges ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="-ml-2 h-11 px-2 text-caption md:h-8"
+                        onClick={() => onShowSessionChanges(event)}
+                      >
+                        {event.changeCount} {event.changeCount === 1 ? 'cambio' : 'cambios'} en esta sesión
+                      </Button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </GlassCard>
+      {failed && events.length > 0 ? (
+        <ErrorBanner>No se pudieron cargar las sesiones anteriores. Inténtalo de nuevo.</ErrorBanner>
+      ) : null}
       {cursor ? (
         <div className="flex justify-center">
-          <Button type="button" variant="ghost" className="h-9 rounded-xl" disabled={loading} onClick={() => void load(cursor)}>
+          <Button type="button" variant="ghost" className="h-11 md:h-9" disabled={loading} onClick={() => void load(cursor)}>
             {loading ? 'Cargando…' : 'Ver sesiones anteriores'}
           </Button>
         </div>

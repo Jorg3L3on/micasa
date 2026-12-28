@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/api/client-fetch', () => ({
@@ -50,6 +50,8 @@ const rows = (from: number, count: number, prefix = 'Mov'): TransactionsPageRow[
     categoryIcon: null,
     paymentMethod: 'Efectivo',
     type: 'expense',
+    movesWallet: true,
+    transferId: null,
   }));
 
 const first = (total: number, prefix?: string, sent = 50): TransactionsFirstPage => ({

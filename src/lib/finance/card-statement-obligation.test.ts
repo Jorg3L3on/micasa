@@ -7,9 +7,9 @@ import {
   deriveCardStatementObligationStatus,
   deriveObligationAmountSource,
   getRemainingPlannedAmount,
-  mergeScheduledCalendarWithStatementDue,
   resolveCreditCardStatementWindow,
   paymentAppliesToStatementPeriod,
+  isPastStatementWindow,
   resolveStatementPayoff,
 } from '@/lib/finance/card-statement-obligation';
 
@@ -258,6 +258,52 @@ describe('resolveStatementPayoff', () => {
   });
 });
 
+describe('resolveStatementPayoff in a past cycle', () => {
+  const past = {
+    lastStatementBalance: 0,
+    paymentsAppliedToStatement: 0,
+    importedTotalDue: null,
+    outstandingBalance: 5000,
+    dueDay: 5,
+    cutoffDay: 15,
+    currentCyclePurchasesTotal: 300,
+    asOfYmd: '2026-04-15',
+    currentCycleEndYmd: '2026-05-15',
+    isPastCycle: true,
+  };
+
+  it('owes 0 without charges, whatever was bought in the next cycle', () => {
+    expect(resolveStatementPayoff(past).amount).toBe(0);
+    expect(
+      resolveStatementPayoff({ ...past, currentCyclePurchasesTotal: 0 }).amount,
+    ).toBe(0);
+  });
+
+  it('keeps its own unpaid charges, and 0 once they are paid', () => {
+    const charged = { ...past, lastStatementBalance: 120 };
+    expect(resolveStatementPayoff({ ...charged, paymentsAppliedToStatement: 20 }).amount).toBe(100);
+    expect(resolveStatementPayoff({ ...charged, paymentsAppliedToStatement: 120 }).amount).toBe(0);
+  });
+
+  it('keeps an imported total', () => {
+    expect(resolveStatementPayoff({ ...past, importedTotalDue: 640 }).amount).toBe(640);
+  });
+
+  it("leaves today's cycle alone", () => {
+    const live = { ...past, isPastCycle: false };
+    expect(resolveStatementPayoff(live)).toEqual({ amount: 300, source: 'projection' });
+    expect(
+      resolveStatementPayoff({ ...live, currentCyclePurchasesTotal: 0 }).amount,
+    ).toBeNull();
+  });
+
+  it('starts on the cutoff day of the following cycle', () => {
+    const window = resolveCreditCardStatementWindow(parseCalendarDate('2026-04-15'), 15, 5);
+    expect(isPastStatementWindow(window, '2026-05-14')).toBe(false);
+    expect(isPastStatementWindow(window, '2026-05-15')).toBe(true);
+  });
+});
+
 describe('deriveObligationAmountSource', () => {
   it('keeps import when the imported payoff is fully paid', () => {
     expect(
@@ -374,32 +420,57 @@ describe('computeNextDuePayment (re-export parity)', () => {
   });
 });
 
-describe('mergeScheduledCalendarWithStatementDue', () => {
-  it('uses scheduled calendar when statement due is zero', () => {
+describe('dated cuotas (payment calendar and installment plans)', () => {
+  const base = {
+    lastStatementBalance: 120,
+    paymentsAppliedToStatement: 0,
+    importedTotalDue: null,
+    outstandingBalance: 5000,
+    dueDay: 5,
+    cutoffDay: 15,
+    datedInstallmentsTotal: 75,
+  };
+
+  it('add to the charges and the unregistered MSI cuotas, minus payments once', () => {
+    expect(resolveStatementPayoff(base)).toEqual({ amount: 195, source: 'scheduled_calendar' });
     expect(
-      mergeScheduledCalendarWithStatementDue({
-        statementDue: 0,
-        statementDueDateYmd: '2026-09-05',
-        scheduled: { amount: 850, dueDate: '2026-08-20' },
-      }),
-    ).toEqual({
-      amount: 850,
-      dueDateYmd: '2026-08-20',
-      usedScheduledCalendar: true,
-    });
+      resolveStatementPayoff({
+        ...base,
+        projectedStatementInstallmentsTotal: 90,
+        paymentsAppliedToStatement: 20,
+      }).amount,
+    ).toBe(265);
   });
 
-  it('keeps statement due when it is due sooner than calendar row', () => {
+  it('stand alone on a past cycle without charges', () => {
     expect(
-      mergeScheduledCalendarWithStatementDue({
-        statementDue: 1200,
-        statementDueDateYmd: '2026-08-10',
-        scheduled: { amount: 850, dueDate: '2026-08-20' },
-      }),
-    ).toEqual({
-      amount: 1200,
-      dueDateYmd: '2026-08-10',
-      usedScheduledCalendar: false,
+      resolveStatementPayoff({
+        ...base,
+        lastStatementBalance: 0,
+        currentCyclePurchasesTotal: 300,
+        asOfYmd: '2026-05-05',
+        currentCycleEndYmd: '2026-05-15',
+        isPastCycle: true,
+      }).amount,
+    ).toBe(75);
+  });
+
+  it('add to the open-cycle estimate of a live statement without charges', () => {
+    expect(
+      resolveStatementPayoff({
+        ...base,
+        lastStatementBalance: 0,
+        currentCyclePurchasesTotal: 300,
+        asOfYmd: '2026-07-05',
+        currentCycleEndYmd: '2026-07-15',
+      }).amount,
+    ).toBe(375);
+  });
+
+  it('do not add to an imported total', () => {
+    expect(resolveStatementPayoff({ ...base, importedTotalDue: 480 })).toEqual({
+      amount: 480,
+      source: 'import',
     });
   });
 });

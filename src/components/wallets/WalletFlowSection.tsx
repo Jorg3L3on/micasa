@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
-import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import {
   clampFlowIndex,
   nextAttentionWallet,
   type WalletAttentionItem,
 } from '@/lib/ui/wallet-cover-flow';
+import { walletDetailHref } from '@/lib/ui/wallet-detail-href';
 import { navigateWithTransitionType } from '@/lib/ui/wallet-card-view-transition';
 import {
   prepareWalletDetailOpen,
@@ -35,19 +35,13 @@ type WalletFlowSectionProps = WalletFlowActions & {
   ownerQueryString: string;
   /** Wallets that need attention: a tag on the face, and a jump to the unseen ones. */
   attention?: WalletAttentionItem[];
+  /** Wallet to bring to the front, such as the one just added. */
+  focusId?: number | null;
   /** Hide the section title row (the mobile flow shows a type switcher instead). */
   hideHeader?: boolean;
   /** Reload after a delete from the long-press preview. */
   onWalletDeleted: () => void | Promise<void>;
 };
-
-export const walletDetailHref = (
-  wallet: WalletListItem,
-  ownerQueryString: string,
-): string =>
-  isCreditOrStoreCardWalletType(wallet.type)
-    ? `/credit-cards/${wallet.id}${ownerQueryString}`
-    : `/wallets/${wallet.id}${ownerQueryString}`;
 
 /** Detail page with the "movimientos" tab preselected (both detail pages read `?tab=`). */
 export const walletMovementsHref = (
@@ -64,6 +58,7 @@ export const WalletFlowSection = ({
   wallets,
   ownerQueryString,
   attention = [],
+  focusId = null,
   hideHeader = false,
   onWalletDeleted,
   ...actions
@@ -92,11 +87,16 @@ export const WalletFlowSection = ({
     onWalletDeleted,
   );
   const [activeId, setActiveId] = useState<number | null>(() => {
-    const stored = readStoredId(selectionKey(title));
+    const stored = focusId ?? readStoredId(selectionKey(title));
     return stored != null && wallets.some((w) => w.id === stored)
       ? stored
       : (wallets[0]?.id ?? null);
   });
+  const [appliedFocusId, setAppliedFocusId] = useState(focusId);
+  if (focusId !== appliedFocusId) {
+    setAppliedFocusId(focusId);
+    if (focusId != null) setActiveId(focusId);
+  }
   useEffect(() => {
     writeStoredId(selectionKey(title), activeId);
   }, [title, activeId]);

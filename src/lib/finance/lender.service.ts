@@ -19,10 +19,16 @@ import {
   selectLenderPayWindow,
   type LenderWindowPayment,
 } from '@/lib/finance/lender-payment-window';
+import {
+  parseStoredLoanPayoffs,
+  planLenderPayoff,
+  summarizeStoredPayoffs,
+} from '@/lib/finance/lender-payoff';
 import type {
   CreateLenderInput,
   MergeLenderInput,
   PayLenderInput,
+  PayoffLenderInput,
   SplitLenderInput,
 } from '@/schemas/lender.schema';
 import { isPayrollOnlyLoans } from '@/lib/finance/lender-payroll';
@@ -87,6 +93,7 @@ const mapLenderPayment = (row: {
   source_wallet?: { name: string } | null;
   expense_id: number | null;
   note: string | null;
+  allocation?: unknown;
   loan_payments?: Array<{ id: number }>;
 }): LenderPaymentListItem => ({
   id: row.id,
@@ -99,6 +106,7 @@ const mapLenderPayment = (row: {
   expenseId: row.expense_id,
   note: row.note,
   installmentCount: row.loan_payments?.length ?? 0,
+  payoff: summarizeStoredPayoffs(parseStoredLoanPayoffs(row.allocation)),
 });
 
 const toWindowPayments = (loans: LoanListItem[]): LenderWindowPayment[] =>
@@ -346,12 +354,82 @@ async function refreshLoanStatuses(
   }
 }
 
+/** One LenderPayment and, when a wallet pays, its single paid expense. */
+async function createLenderPaymentRecord(
+  tx: Prisma.TransactionClient,
+  input: {
+    lender: { id: number; name: string };
+    ownerFilter: OwnerFilter;
+    amount: number;
+    paidAt: Date;
+    mode: 'WALLET' | 'EXTERNAL';
+    sourceWalletId: number | null;
+    note: string | null;
+    expenseDescription?: string;
+  },
+): Promise<number> {
+  const { ownerType, ownerId } = ownerFromFilter(input.ownerFilter);
+  const lenderPayment = await tx.lenderPayment.create({
+    data: {
+      lender_id: input.lender.id,
+      amount: input.amount.toString(),
+      paid_at: input.paidAt,
+      mode: input.mode,
+      source_wallet_id: input.sourceWalletId,
+      note: input.note,
+      ...ownerData(ownerType, ownerId),
+    },
+  });
+
+  if (input.mode === 'WALLET' && input.sourceWalletId) {
+    const paidYmd = formatDateYmd(input.paidAt);
+    const { year, month, period } = getCalendarFortnightRefForYmd(paidYmd);
+    const fortnight = await resolveOrCreateFortnight({
+      ownerType,
+      ownerId,
+      year,
+      month,
+      period,
+      tx,
+    });
+    const categoryId = await ensureLoanPaymentCategory(tx, input.ownerFilter);
+    const expense = await createExpenseInTransaction(tx, {
+      fortnightId: fortnight.id,
+      categoryId,
+      description: input.expenseDescription ?? `Pago a ${input.lender.name}`,
+      amount: input.amount,
+      isPaid: true,
+      paymentDate: paidYmd,
+      walletId: input.sourceWalletId,
+    });
+    await tx.lenderPayment.update({
+      where: { id: lenderPayment.id },
+      data: { expense_id: expense.id },
+    });
+  }
+
+  return lenderPayment.id;
+}
+
+async function assertWalletCovers(
+  sourceWalletId: number | null,
+  ownerFilter: OwnerFilter,
+  amount: number,
+) {
+  const wallet = await assertOwnedFundingWallet(sourceWalletId, ownerFilter);
+  if (!wallet) {
+    throw new DomainError('VALIDATION', 'Selecciona la billetera que paga al prestamista');
+  }
+  if (decimalToNumber(wallet.amount) < amount) {
+    throw new DomainError('VALIDATION', 'Saldo insuficiente en la billetera de origen');
+  }
+}
+
 export async function payLenderForOwner(
   lenderId: number,
   ownerFilter: OwnerFilter,
   input: PayLenderInput,
 ): Promise<PayLenderResult> {
-  const { ownerType, ownerId } = ownerFromFilter(ownerFilter);
   const detail = await loadLenderDetail(lenderId, ownerFilter);
   const window = selectLenderPayWindow(
     toWindowPayments(detail.loans),
@@ -405,56 +483,21 @@ export async function payLenderForOwner(
   const sourceWalletId = mode === 'WALLET' ? input.sourceWalletId ?? null : null;
 
   if (mode === 'WALLET') {
-    const wallet = await assertOwnedFundingWallet(sourceWalletId, ownerFilter);
-    if (!wallet) {
-      throw new DomainError('VALIDATION', 'Selecciona la billetera que paga al prestamista');
-    }
-    if (decimalToNumber(wallet.amount) < plan.amount) {
-      throw new DomainError('VALIDATION', 'Saldo insuficiente en la billetera de origen');
-    }
+    await assertWalletCovers(sourceWalletId, ownerFilter, plan.amount);
   }
 
   const includedById = new Map(included.map((row) => [row.id, row]));
 
   const createdPaymentId = await prisma.$transaction(async (tx) => {
-    const lenderPayment = await tx.lenderPayment.create({
-      data: {
-        lender_id: lenderId,
-        amount: plan.amount.toString(),
-        paid_at: paidAt,
-        mode,
-        source_wallet_id: sourceWalletId,
-        note: input.note?.trim() || null,
-        ...ownerData(ownerType, ownerId),
-      },
+    const lenderPaymentId = await createLenderPaymentRecord(tx, {
+      lender: { id: lenderId, name: detail.name },
+      ownerFilter,
+      amount: plan.amount,
+      paidAt,
+      mode,
+      sourceWalletId,
+      note: input.note?.trim() || null,
     });
-
-    if (mode === 'WALLET' && sourceWalletId) {
-      const paidYmd = formatDateYmd(paidAt);
-      const { year, month, period } = getCalendarFortnightRefForYmd(paidYmd);
-      const fortnight = await resolveOrCreateFortnight({
-        ownerType,
-        ownerId,
-        year,
-        month,
-        period,
-        tx,
-      });
-      const categoryId = await ensureLoanPaymentCategory(tx, ownerFilter);
-      const expense = await createExpenseInTransaction(tx, {
-        fortnightId: fortnight.id,
-        categoryId,
-        description: `Pago a ${detail.name}`,
-        amount: plan.amount,
-        isPaid: true,
-        paymentDate: paidYmd,
-        walletId: sourceWalletId,
-      });
-      await tx.lenderPayment.update({
-        where: { id: lenderPayment.id },
-        data: { expense_id: expense.id },
-      });
-    }
 
     if (plan.fullPaymentIds.length > 0) {
       await tx.loanPayment.updateMany({
@@ -463,7 +506,7 @@ export async function payLenderForOwner(
           status: 'PAID',
           paid_at: paidAt,
           source_wallet_id: sourceWalletId,
-          lender_payment_id: lenderPayment.id,
+          lender_payment_id: lenderPaymentId,
           note: input.note?.trim() || undefined,
         },
       });
@@ -489,7 +532,7 @@ export async function payLenderForOwner(
           status: 'PAID',
           paid_at: paidAt,
           source_wallet_id: sourceWalletId,
-          lender_payment_id: lenderPayment.id,
+          lender_payment_id: lenderPaymentId,
           note: input.note?.trim() || null,
         },
       });
@@ -526,7 +569,7 @@ export async function payLenderForOwner(
       })),
     };
     await tx.lenderPayment.update({
-      where: { id: lenderPayment.id },
+      where: { id: lenderPaymentId },
       data: { allocation },
     });
 
@@ -537,7 +580,7 @@ export async function payLenderForOwner(
     ]);
     await refreshLoanStatuses(tx, loanIds);
 
-    return lenderPayment.id;
+    return lenderPaymentId;
   });
 
   const updated = await loadLenderDetail(lenderId, ownerFilter);
@@ -556,6 +599,111 @@ export async function payLenderForOwner(
   return { lender: updated, payment, loanPayments };
 }
 
+/**
+ * Liquidar: closes one or several loans of a lender with the amount it asks
+ * today. Each loan keeps its own amount, all of them share one payment.
+ */
+export async function payoffLenderForOwner(
+  lenderId: number,
+  ownerFilter: OwnerFilter,
+  input: PayoffLenderInput,
+): Promise<PayLenderResult> {
+  const detail = await loadLenderDetail(lenderId, ownerFilter);
+  const plan = planLenderPayoff(detail.loans, input.loans);
+
+  const mode = input.mode ?? 'WALLET';
+  const paidAt = parseYmdAsUtcDate(input.paidAt ?? todayCalendarDate());
+  const sourceWalletId = mode === 'WALLET' ? input.sourceWalletId ?? null : null;
+  if (mode === 'WALLET') {
+    await assertWalletCovers(sourceWalletId, ownerFilter, plan.amount);
+  }
+
+  const onlyLoan =
+    plan.payoffs.length === 1
+      ? detail.loans.find((loan) => loan.id === plan.payoffs[0]!.loanId)
+      : undefined;
+
+  const createdPaymentId = await prisma.$transaction(async (tx) => {
+    const lenderPaymentId = await createLenderPaymentRecord(tx, {
+      lender: { id: lenderId, name: detail.name },
+      ownerFilter,
+      amount: plan.amount,
+      paidAt,
+      mode,
+      sourceWalletId,
+      note: input.note?.trim() || null,
+      expenseDescription: onlyLoan
+        ? `Liquidación de ${onlyLoan.name}`
+        : `Liquidación con ${detail.name}`,
+    });
+
+    for (const payoff of plan.payoffs) {
+      // The status guard stops a double tap from closing the same loan twice.
+      const settled = await tx.loanPayment.updateMany({
+        where: {
+          id: payoff.settled.paymentId,
+          status: payoff.settled.previousStatus,
+          loan: { ...ownerFilter, status: 'ACTIVE' },
+        },
+        data: {
+          status: 'PAID',
+          amount: payoff.paidAmount.toString(),
+          paid_at: paidAt,
+          source_wallet_id: sourceWalletId,
+          lender_payment_id: lenderPaymentId,
+        },
+      });
+      const closedIds = payoff.closed.map((row) => row.paymentId);
+      const closed =
+        closedIds.length > 0
+          ? await tx.loanPayment.updateMany({
+              where: {
+                id: { in: closedIds },
+                status: { in: ['SCHEDULED', 'SKIPPED'] },
+                loan: ownerFilter,
+              },
+              data: { status: 'CANCELLED', lender_payment_id: lenderPaymentId },
+            })
+          : { count: 0 };
+      if (settled.count !== 1 || closed.count !== closedIds.length) {
+        throw new DomainError(
+          'CONFLICT',
+          'El préstamo cambió mientras lo liquidabas. Vuelve a intentarlo.',
+          409,
+        );
+      }
+    }
+
+    await tx.lenderPayment.update({
+      where: { id: lenderPaymentId },
+      data: {
+        allocation: {
+          fullPaymentIds: [],
+          splits: [],
+          reductions: [],
+          payoffs: plan.payoffs,
+        },
+      },
+    });
+    await refreshLoanStatuses(tx, plan.payoffs.map((payoff) => payoff.loanId));
+
+    return lenderPaymentId;
+  });
+
+  const updated = await loadLenderDetail(lenderId, ownerFilter);
+  const payment = updated.payments.find((row) => row.id === createdPaymentId);
+  if (!payment) {
+    throw new Error('No se pudo registrar la liquidación');
+  }
+  return {
+    lender: updated,
+    payment,
+    loanPayments: updated.loans.flatMap((loan) =>
+      (loan.payments ?? []).filter((row) => row.lenderPaymentId === createdPaymentId),
+    ),
+  };
+}
+
 export async function undoLenderPaymentForOwner(
   lenderId: number,
   paymentId: number,
@@ -570,6 +718,7 @@ export async function undoLenderPaymentForOwner(
           wallet_id: true,
           amount: true,
           is_paid: true,
+          wallet_debited: true,
           wallet: { select: { type: true } },
         },
       },
@@ -589,6 +738,7 @@ export async function undoLenderPaymentForOwner(
       );
       if (
         existing.expense.is_paid &&
+        existing.expense.wallet_debited !== false &&
         existing.expense.wallet_id != null &&
         existing.expense.wallet != null
       ) {
@@ -606,6 +756,25 @@ export async function undoLenderPaymentForOwner(
 
     const allocation = parseStoredLenderAllocation(existing.allocation);
     const loanIds = new Set(existing.loan_payments.map((row) => row.loan_id));
+
+    // Only rows still linked: a paid-off loan may have been deleted since.
+    const linkedIds = new Set(existing.loan_payments.map((row) => row.id));
+    const payoffRows = parseStoredLoanPayoffs(existing.allocation).flatMap(
+      (payoff) => [payoff.settled, ...payoff.closed],
+    );
+    for (const row of payoffRows) {
+      if (!linkedIds.has(row.paymentId)) continue;
+      await tx.loanPayment.update({
+        where: { id: row.paymentId },
+        data: {
+          amount: row.previousAmount.toString(),
+          status: row.previousStatus,
+          paid_at: null,
+          source_wallet_id: row.previousSourceWalletId,
+          lender_payment_id: null,
+        },
+      });
+    }
 
     if (allocation) {
       for (const split of allocation.splits) {

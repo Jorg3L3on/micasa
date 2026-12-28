@@ -84,6 +84,11 @@ It is intentionally high-level so it stays in sync with the existing architectur
 - **Safety**:
   - Downstream APIs **do not** allow generic edits that would break transfer accounting:
     - Expenses generated from transfers cannot have their paid status or core fields changed via generic endpoints.
+- **Changes** (`house-transfer-changes.service.ts`, `/api/transfers/[id]`):
+  - `correctHouseTransfer` moves amount, date and note on the `Transfer`, the expense and the income, and both wallets by the difference.
+  - `undoHouseTransfer` deletes the three rows and returns the money only where it moved: the personal wallet if it was charged, the house wallet if the income is received (`isIncomeReceived`, which covers old rows with `wallet_credited: false`).
+  - `receiveHouseTransfer` credits a house wallet once when the transfer was saved without one.
+  - Each one locks `Transfer` -> `Income` -> `Wallet`s and re-reads before writing. Correct and undo also need the `version` the person saw (`409` if it changed) and the member who made the transfer.
 
 ### 6. Templates
 

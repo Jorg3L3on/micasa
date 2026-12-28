@@ -73,7 +73,7 @@ beforeEach(() => {
   m.houseMemberFindFirst.mockResolvedValue({ role: 'OWNER' });
   m.allowedContextsFindMany.mockResolvedValue([{ owner_type: 'HOUSE', owner_id: 42 }]);
   m.walletFindFirst.mockResolvedValue({ id: 4, name: 'Efectivo', type: 'CASH' });
-  m.regenerateFortnightFromTemplatesForOwner.mockResolvedValue({ removed: 3, created: 3 });
+  m.regenerateFortnightFromTemplatesForOwner.mockResolvedValue({ created: 3 });
   m.updateWalletMetadataForOwner.mockResolvedValue({ amount: 100 });
 });
 

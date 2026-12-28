@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   expenseFindMany: vi.fn(),
   computePeriodSpendByAllocations: vi.fn(),
   adjustmentFindMany: vi.fn(),
+  auditLogFindMany: vi.fn(async () => []),
+  periodsCreated: vi.fn(),
 }));
 
 vi.mock('@/lib/prisma', () => ({
@@ -39,6 +41,28 @@ vi.mock('@/lib/prisma', () => ({
     fortnight: { findMany: mocks.fortnightFindMany, count: mocks.fortnightCount },
     expense: { findMany: mocks.expenseFindMany },
     budgetFortnightAdjustment: { findMany: mocks.adjustmentFindMany },
+    auditLog: { findMany: mocks.auditLogFindMany },
+    // generatePeriodsForMonth creates what is missing in one transaction.
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      run({
+        $queryRaw: vi.fn(),
+        budget: {
+          findMany: async ({ where }: { where: { id: { in: number[] } } }) =>
+            where.id.in.map((id) => ({ id, name: 'Despensa', total_amount: 500, allocations: [] })),
+        },
+        budgetPeriod: {
+          findMany: async () => [],
+          createManyAndReturn: async ({ data }: { data: Array<{ budget_id: number }> }) => {
+            mocks.periodsCreated(data);
+            return data.map((row, index) => ({ id: index + 1, budget_id: row.budget_id }));
+          },
+        },
+        budgetPeriodSnapshot: {
+          createManyAndReturn: async ({ data }: { data: Array<{ budget_period_id: number }> }) =>
+            data.map((row, index) => ({ id: index + 1, budget_period_id: row.budget_period_id })),
+        },
+        budgetPeriodSnapshotAllocation: { createMany: vi.fn() },
+      }),
   },
 }));
 
@@ -235,6 +259,8 @@ describe('listHistoryPeriods', () => {
 });
 
 describe('generatePeriodsForMonth', () => {
+  const created_at = new Date('2026-01-01T12:00:00.000Z');
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.budgetPeriodFindFirst.mockResolvedValue(null);
@@ -244,29 +270,37 @@ describe('generatePeriodsForMonth', () => {
 
   it('creates windows for each recurrent budget across both fortnights', async () => {
     mocks.budgetFindMany.mockResolvedValue([
-      { id: 10, frequency: 'WEEKLY' },
+      { id: 10, frequency: 'WEEKLY', created_at },
     ]);
     mocks.fortnightFindMany.mockResolvedValue([
-      {
-        start_date: startOfCalendarDay('2026-06-01'),
-        end_date: endOfCalendarDay('2026-06-15'),
-      },
-      {
-        start_date: startOfCalendarDay('2026-06-16'),
-        end_date: endOfCalendarDay('2026-06-30'),
-      },
+      { period: 'FIRST' },
+      { period: 'SECOND' },
     ]);
 
     const result = await generatePeriodsForMonth(2026, 6, ownerFilter);
 
-    // 3 weekly windows in first fortnight + 3 in second = 6
-    expect(result.total).toBe(6);
-    expect(mocks.budgetPeriodCreate).toHaveBeenCalledTimes(6);
+    // Weeks starting May 31, June 7, 14 (in both quincenas, once), 21 and 28.
+    expect(result.total).toBe(5);
+    expect(mocks.periodsCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['DAILY', 10], // June 20 to 29
+    ['WEEKLY', 3], // weeks ending June 20, 27 and July 4
+    ['BIWEEKLY', 1],
+  ])('%s skips the periods that ended before the budget was created', async (frequency, total) => {
+    mocks.budgetFindMany.mockResolvedValue([
+      // Mexico City wall clock, as the column stores it.
+      { id: 10, frequency, created_at: new Date('2026-06-20T21:00:00.000Z') },
+    ]);
+    mocks.fortnightFindMany.mockResolvedValue([{ period: 'FIRST' }, { period: 'SECOND' }]);
+
+    expect((await generatePeriodsForMonth(2026, 6, ownerFilter)).total).toBe(total);
   });
 
   it('skips CUSTOM budgets', async () => {
     mocks.budgetFindMany.mockResolvedValue([
-      { id: 10, frequency: 'CUSTOM' },
+      { id: 10, frequency: 'CUSTOM', created_at },
     ]);
     mocks.fortnightFindMany.mockResolvedValue([
       {
@@ -278,11 +312,11 @@ describe('generatePeriodsForMonth', () => {
     const result = await generatePeriodsForMonth(2026, 6, ownerFilter);
 
     expect(result.total).toBe(0);
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).not.toHaveBeenCalled();
   });
 
   it('skips insert when a period already covers the same civil days with different timestamps', async () => {
-    mocks.budgetFindMany.mockResolvedValue([{ id: 10, frequency: 'BIWEEKLY' }]);
+    mocks.budgetFindMany.mockResolvedValue([{ id: 10, frequency: 'BIWEEKLY', created_at }]);
     mocks.fortnightFindMany.mockResolvedValue([
       {
         period: 'FIRST',
@@ -296,27 +330,25 @@ describe('generatePeriodsForMonth', () => {
       },
     ]);
     // MX-midnight encoding (06:00Z) — not equal to canonical UTC noon windows.
-    mocks.budgetPeriodFindMany.mockImplementation(async ({ where }) => {
-      const budgetId = where?.budget_id;
-      if (budgetId !== 10) return [];
-      return [
+    mocks.budgetPeriodFindMany.mockResolvedValue([
         {
-          id: 106,
+          budget_id: 10,
           start_date: new Date('2026-05-31T06:00:00.000Z'),
           end_date: new Date('2026-06-14T06:00:00.000Z'),
         },
         {
-          id: 107,
+          budget_id: 10,
           start_date: new Date('2026-06-15T06:00:00.000Z'),
           end_date: new Date('2026-06-29T06:00:00.000Z'),
         },
-      ];
-    });
+      ]);
 
     const result = await generatePeriodsForMonth(2026, 6, ownerFilter);
 
     expect(result.total).toBe(0);
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).not.toHaveBeenCalled();
+    // Nothing missing: a load only reads, and never the audit log.
+    expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
   });
 });
 

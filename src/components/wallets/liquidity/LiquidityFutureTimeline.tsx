@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Check, LineChart } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { StatusChip } from '@/components/glass/StatusChip';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { LiquidityRangeToggle } from '@/components/wallets/liquidity/LiquidityChartControls';
 import {
-  LIQUIDITY_PANEL_CLASS,
-  LiquidityPanelHeader,
-} from '@/components/wallets/liquidity/liquidity-section';
+  PAYOFF_LABEL_FONT,
+  placePayoffLabels,
+  stripPayoffPrefix,
+  type LabelAnchor,
+  type PayoffLabelPlacement,
+} from '@/components/wallets/liquidity/payoff-labels';
 import {
   Area,
   AreaChart,
@@ -16,7 +20,6 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
-  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -52,7 +55,6 @@ type LiquidityFutureTimelineProps = {
   onChartRangeChange: (range: LiquidityChartRangeId) => void;
   selectedMonthKey: string;
   onSelectMonth: (monthKey: string) => void;
-  isRefreshing?: boolean;
 };
 
 type ChartPoint = {
@@ -61,14 +63,29 @@ type ChartPoint = {
   monthDebt: number;
   outstandingDebt: number;
   eventCount: number;
-  eventTitle: string;
   /** Payoff names without the "Terminas de pagar" prefix, for the tooltip list. */
   eventNames: string[];
 };
 
+/** Plot geometry, shared by the axes and the payoff labels. */
+const AXIS_WIDTH = 42;
+const AXIS_PADDING = 18;
+const CHART_RIGHT = 8;
 
-const stripPayoffPrefix = (title: string): string =>
-  title.replace(/^Terminas de pagar\s+/i, '');
+const NO_HOVER = '(hover: none)';
+const subscribeHover = (onChange: () => void) => {
+  const query = window.matchMedia(NO_HOVER);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
+
+/** Touch screens of any width (a phone in landscape is wider than the mobile breakpoint). */
+const useIsTouch = () =>
+  useSyncExternalStore(
+    subscribeHover,
+    () => window.matchMedia(NO_HOVER).matches,
+    () => false,
+  );
 
 type DebtMonthTooltipProps = {
   active?: boolean;
@@ -96,9 +113,9 @@ const DebtMonthTooltip = ({ active, payload, rows, selectedMonthKey }: DebtMonth
             {formatMonthYearLabel(point.monthKey)}
           </p>
           {isSelected ? (
-            <span className="inline-flex h-5 shrink-0 items-center rounded-full border border-primary/40 bg-primary/15 px-1.5 eyebrow text-foreground">
+            <StatusChip tone="neutral" className="shrink-0">
               En detalle
-            </span>
+            </StatusChip>
           ) : null}
         </div>
 
@@ -164,7 +181,7 @@ const DebtMonthTooltip = ({ active, payload, rows, selectedMonthKey }: DebtMonth
         ) : null}
 
         {!isSelected ? (
-          <p className="mt-2 text-muted-foreground">Toca para ver su detalle abajo.</p>
+          <p className="mt-2 text-muted-foreground">Elige el mes para ver su detalle.</p>
         ) : null}
       </div>
     </ChartTooltip>
@@ -230,25 +247,21 @@ const PayoffDot = ({ cx, cy, payload, selectedMonthKey, onSelect }: DotProps) =>
 type LabelProps = {
   x?: number;
   y?: number;
-  payload?: ChartPoint;
+  anchor: LabelAnchor;
+  text: string;
 };
 
-const PayoffLabel = ({ x, y, payload }: LabelProps) => {
-  if (x == null || y == null || !payload?.eventCount) return null;
-  const text =
-    payload.eventCount > 1
-      ? `${payload.eventCount} pagos terminan`
-      : payload.eventTitle.replace(/^Terminas de pagar\s+/i, '');
-  const clipped = text.length > 22 ? `${text.slice(0, 20)}…` : text;
+const PayoffLabel = ({ x, y, anchor, text }: LabelProps) => {
+  if (x == null || y == null) return null;
   return (
     <text
       x={x}
       y={y - 16}
-      textAnchor="middle"
+      textAnchor={anchor}
       className="fill-status-success"
-      style={{ fontSize: 10, fontWeight: 600 }}
+      style={{ fontSize: PAYOFF_LABEL_FONT, fontWeight: 600 }}
     >
-      {clipped}
+      {text}
     </text>
   );
 };
@@ -338,11 +351,12 @@ export const LiquidityFutureTimeline = ({
   onChartRangeChange,
   selectedMonthKey,
   onSelectMonth,
-  isRefreshing = false,
 }: LiquidityFutureTimelineProps) => {
   // The brush is a desktop power feature; on phones the pills are the only range
   // control, so the chart gets the visible slice directly instead of brushing it.
   const isMobile = useIsMobile();
+  const isTouch = useIsTouch() || isMobile;
+  const [chartWidth, setChartWidth] = useState(0);
   const eventsByMonth = useMemo(() => {
     const map = new Map<string, LiquidityPanelEvent[]>();
     for (const event of events) {
@@ -357,23 +371,12 @@ export const LiquidityFutureTimeline = ({
     () =>
       months.map((month) => {
         const monthEvents = eventsByMonth.get(month.month_key) ?? [];
-        const eventTitle =
-          monthEvents.length === 0
-            ? ''
-            : monthEvents.length === 1
-              ? (monthEvents[0]?.title ?? '')
-              : monthEvents
-                  .map((event) =>
-                    event.title.replace(/^Terminas de pagar\s+/i, ''),
-                  )
-                  .join(', ');
         return {
           label: formatShortMonthLabel(month.month_key),
           monthKey: month.month_key,
           monthDebt: month.payments_total,
           outstandingDebt: month.outstanding_debt_total ?? 0,
           eventCount: monthEvents.length,
-          eventTitle,
           eventNames: monthEvents.map((event) => stripPayoffPrefix(event.title)),
         };
       }),
@@ -384,6 +387,17 @@ export const LiquidityFutureTimeline = ({
   const visibleRows = useMemo(
     () => chartRows.slice(startIndex, endIndex + 1),
     [chartRows, endIndex, startIndex],
+  );
+
+  const payoffLabels = useMemo(
+    () =>
+      isMobile
+        ? new Map<string, PayoffLabelPlacement>()
+        : placePayoffLabels(
+            visibleRows,
+            chartWidth - AXIS_WIDTH * 2 - CHART_RIGHT - AXIS_PADDING * 2,
+          ),
+    [chartWidth, isMobile, visibleRows],
   );
 
   const firstEventMonth = visibleRows.find((row) => row.eventCount > 0)?.monthKey;
@@ -397,14 +411,7 @@ export const LiquidityFutureTimeline = ({
 
   if (months.length === 0) {
     return (
-      <section className={LIQUIDITY_PANEL_CLASS} aria-labelledby="liquidity-chart-heading">
-        <LiquidityPanelHeader
-          id="liquidity-chart-heading"
-          title="Deudas por mes"
-          subtitle="Aún no hay meses por proyectar."
-          icon={LineChart}
-        />
-      </section>
+      <GlassCard icon={LineChart} title="Proyección" subtitle="Aún no hay meses por proyectar." />
     );
   }
 
@@ -421,23 +428,12 @@ export const LiquidityFutureTimeline = ({
   };
 
   return (
-    <section
-      className={cn(LIQUIDITY_PANEL_CLASS, 'space-y-3', isRefreshing && 'pointer-events-none')}
-      aria-label="Deudas por mes"
-      aria-busy={isRefreshing}
+    <GlassCard
+      icon={LineChart}
+      title="Proyección"
+      subtitle={isTouch ? 'Toca un mes de la gráfica para verlo en detalle.' : 'Haz clic en un mes para verlo en detalle.'}
     >
-      {isRefreshing ? (
-        <div
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl bg-background/55 backdrop-blur-[1px]"
-          role="status"
-          aria-live="polite"
-        >
-          <Skeleton className="h-8 w-40 rounded-full" />
-          <p className="text-xs font-medium text-muted-foreground">Actualizando rango…</p>
-        </div>
-      ) : null}
-
-      <div className={cn('space-y-3', isRefreshing && 'opacity-40 transition-opacity')}>
+      <div className="space-y-3">
         <LiquidityRangeToggle
           chartRange={chartRange}
           customRange={customRange}
@@ -454,19 +450,21 @@ export const LiquidityFutureTimeline = ({
             <span className="h-1.5 w-4 rounded-full bg-status-pending" aria-hidden />
             <span className="text-caption text-muted-foreground">Adeudo al cierre (der.)</span>
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-success" aria-hidden>
-              <Check className="h-2 w-2 text-background" />
+          {firstEventMonth ? (
+            <span className="flex items-center gap-1.5">
+              <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-success" aria-hidden>
+                <Check className="h-2 w-2 text-background" />
+              </span>
+              <span className="text-caption text-muted-foreground">Aquí terminas de pagar</span>
             </span>
-            <span className="text-caption text-muted-foreground">Aquí terminas de pagar</span>
-          </span>
+          ) : null}
         </div>
 
         <div className={cn('-mx-1 h-72 sm:h-80 xl:h-[22rem]', BRUSH_STYLE_CLASS)}>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" onResize={setChartWidth}>
             <ComposedChart
               data={isMobile ? visibleRows : chartRows}
-              margin={{ top: 28, right: 16, left: 0, bottom: isMobile ? 4 : 10 }}
+              margin={{ top: 28, right: CHART_RIGHT, left: 0, bottom: isMobile ? 4 : 10 }}
               onClick={(state) => {
                 const monthKey = (state?.activePayload?.[0]?.payload as ChartPoint | undefined)
                   ?.monthKey;
@@ -490,7 +488,7 @@ export const LiquidityFutureTimeline = ({
               />
               <XAxis
                 dataKey="label"
-                scale="band"
+                padding={{ left: AXIS_PADDING, right: AXIS_PADDING }}
                 tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
@@ -501,7 +499,7 @@ export const LiquidityFutureTimeline = ({
                 tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
-                width={42}
+                width={AXIS_WIDTH}
               />
               <YAxis
                 yAxisId="outstanding"
@@ -510,37 +508,26 @@ export const LiquidityFutureTimeline = ({
                 tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
-                width={42}
+                width={AXIS_WIDTH}
               />
-              <Tooltip
-                content={<DebtMonthTooltip rows={chartRows} selectedMonthKey={selectedMonthKey} />}
-                cursor={{ stroke: 'color-mix(in srgb, var(--foreground) 18%, transparent)' }}
-                // On phones a tap must set the tooltip (hover never fires), and a
-                // cursor-following card hides the lines, so pin it to the top.
-                trigger={isMobile ? 'click' : 'hover'}
-                position={isMobile ? { y: 0 } : undefined}
-                offset={14}
-                wrapperStyle={{ outline: 'none', zIndex: 20 }}
-              />
+              {/* A tap already opens the month in the card above; a card that stays over the curve only hides it. */}
+              {isTouch ? null : (
+                <Tooltip
+                  content={<DebtMonthTooltip rows={chartRows} selectedMonthKey={selectedMonthKey} />}
+                  cursor={{ stroke: 'color-mix(in srgb, var(--foreground) 18%, transparent)' }}
+                  offset={14}
+                  wrapperStyle={{ outline: 'none', zIndex: 20 }}
+                />
+              )}
               {selectedLabel ? (
-                <>
-                  <ReferenceArea
-                    yAxisId="payments"
-                    x1={selectedLabel}
-                    x2={selectedLabel}
-                    fill={CHART_COLOR.primary}
-                    fillOpacity={0.14}
-                    stroke="none"
-                    radius={10}
-                    ifOverflow="visible"
-                  />
-                  <ReferenceLine
-                    yAxisId="payments"
-                    x={selectedLabel}
-                    stroke="color-mix(in srgb, var(--foreground) 28%, transparent)"
-                    strokeDasharray="3 4"
-                  />
-                </>
+                <ReferenceLine
+                  yAxisId="payments"
+                  x={selectedLabel}
+                  stroke={CHART_COLOR.primary}
+                  strokeOpacity={0.16}
+                  strokeWidth={22}
+                  strokeLinecap="round"
+                />
               ) : null}
               <Area
                 type="monotone"
@@ -572,17 +559,9 @@ export const LiquidityFutureTimeline = ({
                 activeDot={false}
                 label={(labelProps) => {
                   const row = visibleRows[labelProps.index ?? -1];
-                  if (!row?.eventCount) {
-                    return <g key={`payoff-label-empty-${labelProps.index}`} />;
-                  }
-                  return (
-                    <PayoffLabel
-                      key={row.monthKey}
-                      x={labelProps.x}
-                      y={labelProps.y}
-                      payload={row}
-                    />
-                  );
+                  const label = row ? payoffLabels.get(row.monthKey) : undefined;
+                  if (!label) return <g key={`payoff-label-empty-${labelProps.index}`} />;
+                  return <PayoffLabel key={row.monthKey} x={labelProps.x} y={labelProps.y} {...label} />;
                 }}
                 isAnimationActive
               />
@@ -634,6 +613,6 @@ export const LiquidityFutureTimeline = ({
           </ResponsiveContainer>
         </div>
       </div>
-    </section>
+    </GlassCard>
   );
 };

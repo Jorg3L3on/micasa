@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parseCalendarDate } from '@/lib/calendar-dates';
 import { computeBudgetWindows } from './budget-period.service';
 import {
+  getCanonicalFortnightBounds,
+  windowsSinceCreation,
+  windowsWhileRepeating,
   canonicalizeWeeklyPeriod,
   canonicalizeDailyPeriod,
   canonicalizeCustomPeriod,
@@ -128,5 +131,67 @@ describe('computeBudgetPeriodWindowsForFortnight WEEKLY August', () => {
       start_date: parseCalendarDate('2026-07-26'),
       end_date: parseCalendarDate('2026-08-01'),
     });
+  });
+});
+
+describe('windowsSinceCreation', () => {
+  const october = [
+    getCanonicalFortnightBounds(2026, 10, 'FIRST'),
+    getCanonicalFortnightBounds(2026, 10, 'SECOND'),
+  ];
+  const november = getCanonicalFortnightBounds(2026, 11, 'FIRST');
+  /** `created_at` holds the Mexico City wall clock in its UTC parts. */
+  const storedAt = (wallClock: string) => new Date(`${wallClock}.000Z`);
+
+  it('keeps the quincena of the creation day and later ones', () => {
+    const windows = [...october, november];
+    expect(windowsSinceCreation(windows, storedAt('2026-10-15T00:30:00'))).toEqual([
+      october[1],
+      november,
+    ]);
+    expect(windowsSinceCreation(windows, storedAt('2026-10-14T23:30:00'))).toEqual(windows);
+  });
+
+  it('the last day of a month starts in the 1ª of the next one', () => {
+    expect(
+      windowsSinceCreation([...october, november], storedAt('2026-10-31T00:30:00')),
+    ).toEqual([november]);
+  });
+});
+
+describe('windowsWhileRepeating', () => {
+  const months = [9, 10, 11].flatMap((month) => [
+    getCanonicalFortnightBounds(2026, month, 'FIRST'),
+    getCanonicalFortnightBounds(2026, month, 'SECOND'),
+  ]);
+  const change = { before: {}, after: {}, startYmd: null, frequencyChanged: false };
+
+  it('keeps every window of a budget that never changed', () => {
+    expect(windowsWhileRepeating(months, [])).toEqual(months);
+  });
+
+  it('drops only the windows inside a pause', () => {
+    const changes = [
+      { ...change, ymd: '2026-09-20', before: { active: true }, after: { active: false } },
+      {
+        ...change,
+        ymd: '2026-11-03',
+        before: { active: false },
+        after: { active: true },
+        startYmd: '2026-11-15',
+      },
+    ];
+    expect(windowsWhileRepeating(months, changes)).toEqual([
+      months[0],
+      months[1],
+      months[5],
+    ]);
+  });
+
+  it('starts a budget that did not repeat at the period it began to', () => {
+    const changes = [
+      { ...change, ymd: '2026-10-20', before: { recurrent: false }, after: { recurrent: true } },
+    ];
+    expect(windowsWhileRepeating(months, changes)).toEqual(months.slice(3));
   });
 });

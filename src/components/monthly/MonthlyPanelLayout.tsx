@@ -1,22 +1,27 @@
 'use client';
 
-import { useCallback, useMemo, type ReactNode } from 'react';
-import { Plus } from 'lucide-react';
+import { useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { PullToRefresh } from '@/components/motion/pull-to-refresh';
-import { useMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
+import {
+  PANEL_REFRESH_ERROR,
+  useMonthlyPanelRefresh,
+} from '@/components/monthly/monthly-panel-refresh';
+import {
+  useOutdatedPanel,
+  type PanelRequest,
+} from '@/components/monthly/use-outdated-panel';
 import { MonthlyPanelPreferencesProvider } from '@/components/monthly/MonthlyPanelPreferences';
+import type { PlanningMonthTarget } from '@/components/planner/use-create-planning-month';
 import { MonthlyChromeHeader } from '@/components/monthly/MonthlyChromeHeader';
 import {
   MONTHLY_CHROME_PADDING_CLASS,
   MONTHLY_LIQUID_PANEL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
 import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
-import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import { useFinanceContext } from '@/context/finance-context';
-import { useRegisterToolbarActions } from '@/context/toolbar-actions-context';
 import { isPanelOwnerPending } from '@/lib/api/client-fetch';
+import { expireClientData } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 
 type FortnightPeriod = 'FIRST' | 'SECOND';
@@ -25,6 +30,7 @@ type MonthlyPanelLayoutProps = {
   ownerKey: string;
   /** True when the request URL named the owner (`?ownerType=&ownerId=`). */
   ownerInUrl: boolean;
+  request: PanelRequest;
   year: number;
   month: number;
   monthName: string;
@@ -37,13 +43,14 @@ type MonthlyPanelLayoutProps = {
   secondLabel: string;
   prevControl: ReactNode;
   nextNavControl?: ReactNode;
-  createNextControl?: ReactNode;
+  nextMonthToCreate?: PlanningMonthTarget | null;
   children: ReactNode;
 };
 
 export const MonthlyPanelLayout = ({
   ownerKey,
   ownerInUrl,
+  request,
   year,
   month,
   monthName,
@@ -56,43 +63,27 @@ export const MonthlyPanelLayout = ({
   secondLabel,
   prevControl,
   nextNavControl = null,
-  createNextControl = null,
+  nextMonthToCreate = null,
   children,
 }: MonthlyPanelLayoutProps) => {
-  const ownerPending = useMonthlyOwnerPending(ownerKey, ownerInUrl);
+  const panelPending = useMonthlyPanelPending(ownerKey, ownerInUrl, request);
   const refreshPanel = useMonthlyPanelRefresh();
   const handlePullRefresh = useCallback(async () => {
+    expireClientData();
     try {
       await refreshPanel();
     } catch (error) {
       console.error('Error refreshing panel data:', error);
-      toast.error(
-        'No se pudo refrescar el panel. Recarga si los montos no cambiaron.',
-      );
+      toast.error(PANEL_REFRESH_ERROR);
     }
   }, [refreshPanel]);
-  const quickCapture = useOptionalQuickCapture();
-  const primaryActionIcon = useMemo(
-    () => <Plus data-icon="inline-start" />,
-    [],
-  );
-
-  useRegisterToolbarActions({
-    primaryAction: quickCapture
-      ? {
-          label: PAGE_CREATE_ACTION.expenseOrIncome.label,
-          onClick: quickCapture.open,
-          icon: primaryActionIcon,
-        }
-      : null,
-  });
-
   return (
     <MonthlyPanelPreferencesProvider
       ownerKey={ownerKey}
       year={year}
       month={month}
       suggestedPeriod={suggestedPeriod}
+      nextMonthToCreate={panelPending ? null : nextMonthToCreate}
     >
       <PullToRefresh
         onRefresh={handlePullRefresh}
@@ -101,14 +92,13 @@ export const MonthlyPanelLayout = ({
         releaseLabel="Suelta para actualizar"
         refreshingLabel="Actualizando"
         className="bg-transparent"
-        contentClassName="bg-transparent"
+        contentClassName="space-y-5 bg-transparent"
       >
       <div
         className={cn(
           '@container',
           MONTHLY_LIQUID_PANEL_CLASS,
           MONTHLY_CHROME_PADDING_CLASS,
-          'mb-5',
         )}
       >
         <MonthlyChromeHeader
@@ -123,11 +113,10 @@ export const MonthlyPanelLayout = ({
           secondLabel={secondLabel}
           prevControl={prevControl}
           nextNavControl={nextNavControl}
-          createNextControl={ownerPending ? null : createNextControl}
         />
       </div>
 
-      {ownerPending ? <MonthlyOwnerSwitchFallback /> : children}
+      {panelPending ? <MonthlyOwnerSwitchFallback /> : children}
       </PullToRefresh>
     </MonthlyPanelPreferencesProvider>
   );
@@ -135,32 +124,36 @@ export const MonthlyPanelLayout = ({
 
 /**
  * True while the server page may belong to another owner (see
- * `isPanelOwnerPending`). Nothing owner-specific (empty month, Crear mes) may
- * render or fetch in that window.
+ * `isPanelOwnerPending`) or is from before a write (`useOutdatedPanel`).
+ * Nothing owner-specific (empty month, Crear mes) may render or fetch then.
  */
-export const useMonthlyOwnerPending = (
+const useMonthlyPanelPending = (
   ownerKey: string,
   ownerInUrl: boolean,
+  request: PanelRequest,
 ): boolean => {
   const { context } = useFinanceContext();
-  return isPanelOwnerPending(context, ownerKey, ownerInUrl);
+  const outdated = useOutdatedPanel(request);
+  return isPanelOwnerPending(context, ownerKey, ownerInUrl) || outdated;
 };
 
 type MonthlyOwnerGateProps = {
   ownerKey: string;
   ownerInUrl: boolean;
+  request: PanelRequest;
   fallback: ReactNode;
   children: ReactNode;
 };
 
-/** Renders `fallback` instead of `children` while the owner is pending. */
+/** Renders `fallback` instead of `children` while the panel is pending. */
 export const MonthlyOwnerGate = ({
   ownerKey,
   ownerInUrl,
+  request,
   fallback,
   children,
 }: MonthlyOwnerGateProps) =>
-  useMonthlyOwnerPending(ownerKey, ownerInUrl) ? fallback : children;
+  useMonthlyPanelPending(ownerKey, ownerInUrl, request) ? fallback : children;
 
 export const MonthlyOwnerSwitchFallback = () => (
   <div
@@ -170,7 +163,7 @@ export const MonthlyOwnerSwitchFallback = () => (
     aria-label="Cargando casa"
   >
     <div className={MONTHLY_PANEL_MAIN_COLUMN_CLASS}>
-      <div className="space-y-4">
+      <div className="space-y-5">
         {/* Heights match the real Balance/Liquidez tiles, Compromiso and
             Gastos cards at 375px so nothing jumps when the owner resolves. */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -190,7 +183,7 @@ export const MonthlyOwnerSwitchFallback = () => (
 );
 
 export const MONTHLY_PANEL_CONTENT_GRID_CLASS =
-  'grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] xl:items-start';
+  'grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] xl:items-start';
 
 export const MONTHLY_PANEL_MAIN_COLUMN_CLASS =
   'mx-auto min-w-0 w-full max-w-4xl xl:max-w-none';

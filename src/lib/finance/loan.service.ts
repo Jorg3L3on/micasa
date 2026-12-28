@@ -444,6 +444,10 @@ export async function updateLoanForOwner(
 
   const data: Prisma.LoanUncheckedUpdateInput = {};
   if (input.name !== undefined) data.name = input.name;
+  // Corrects how much was lent; installments stay as they are.
+  if (input.principalAmount !== undefined) {
+    data.principal_amount = input.principalAmount.toString();
+  }
   if (input.lender !== undefined || input.lenderId !== undefined) {
     const owner = ownerFromFilter(ownerFilter);
     const lender = await resolveLenderForLoanInput(
@@ -595,6 +599,7 @@ type LoanPaymentUpdateRow = {
   status: string;
   paid_at: Date | null;
   source_wallet_id: number | null;
+  lender_payment_id?: number | null;
   note: string | null;
   linked_expense: {
     id: number;
@@ -622,6 +627,15 @@ async function applyLoanPaymentUpdateInTransaction(
     note?: string | null;
   },
 ): Promise<LoanPaymentListItem> {
+  // Its money lives in the lender payment: changing one installment alone
+  // would refund the wallet while the shared expense stays.
+  if (existing.lender_payment_id != null) {
+    throw new DomainError(
+      'VALIDATION',
+      `Esta cuota es parte de un pago a ${existing.loan.lender}. Deshaz ese pago completo desde Préstamos.`,
+    );
+  }
+
   const isExternalPaid = action === 'MARK_PAID_EXTERNAL';
   const willDebitWallet = action === 'MARK_PAID';
   const walletIdForAction =
@@ -784,39 +798,29 @@ export async function batchUpdateLoanPaymentsForOwner(
   }
 
   if (action === 'MARK_PAID') {
-    let totalDebit = 0;
-    let debitWalletId: number | null = walletIdForAction ?? null;
-
+    // With no wallet chosen, each installment leaves its own loan's wallet.
+    const debitByWallet = new Map<number, number>();
     for (const payment of payments) {
       const defaultSourceWalletId =
         payment.loan.payment_source === 'WALLET'
           ? payment.source_wallet_id
           : null;
       const nextSourceWalletId = walletIdForAction ?? defaultSourceWalletId;
-
       if (payment.loan.payment_source === 'WALLET' && !nextSourceWalletId) {
         throw new DomainError('VALIDATION', 'Selecciona la billetera que paga el lote');
       }
-
       if (nextSourceWalletId) {
-        if (debitWalletId == null) {
-          debitWalletId = nextSourceWalletId;
-        } else if (debitWalletId !== nextSourceWalletId && !walletIdForAction) {
-          throw new DomainError('VALIDATION', 'Selecciona una billetera para pagar todo el lote');
-        }
-        totalDebit += decimalToNumber(payment.amount);
+        debitByWallet.set(
+          nextSourceWalletId,
+          (debitByWallet.get(nextSourceWalletId) ?? 0) + decimalToNumber(payment.amount),
+        );
       }
     }
 
-    if (totalDebit > 0) {
-      const walletId = walletIdForAction ?? debitWalletId;
-      if (!walletId) {
-        throw new DomainError('VALIDATION', 'Selecciona la billetera que paga el lote');
-      }
-
+    for (const [walletId, debit] of debitByWallet) {
       const sourceWallet = await prisma.wallet.findFirst({
         where: { id: walletId, ...ownerFilter },
-        select: { id: true, amount: true, type: true },
+        select: { id: true, name: true, amount: true, type: true },
       });
       if (!sourceWallet) {
         throw new DomainError('NOT_FOUND', 'Billetera de origen no encontrada');
@@ -824,7 +828,7 @@ export async function batchUpdateLoanPaymentsForOwner(
       if (!isFundingWalletType(sourceWallet.type)) {
         throw new DomainError('VALIDATION', 'El préstamo debe pagarse desde efectivo o débito');
       }
-      if (decimalToNumber(sourceWallet.amount) < totalDebit) {
+      if (decimalToNumber(sourceWallet.amount) + 0.001 < debit) {
         throw new DomainError('VALIDATION', 'Saldo insuficiente en la billetera de origen');
       }
     }
@@ -864,19 +868,35 @@ function loanEndYmd(loan: {
   return end ? formatDateYmd(end) : null;
 }
 
-async function listLoanPaymentsForPlannerMonthImpl(
+/** The quincena that contains today, in Mexico City. */
+const currentFortnight = () => {
+  const ref = getCalendarFortnightRefForYmd(todayCalendarDate());
+  return { ...ref, ...getFortnightYmdBounds(ref.year, ref.month, ref.period) };
+};
+
+/**
+ * A late cuota is money that still has to leave, so it waits in today's quincena
+ * (as in Préstamos), not in the closed one it was due in. A payroll cuota stays
+ * on its day: the employer took it from that pay.
+ */
+const isCarriedLoanPayment = (
+  payment: { status: string; paymentSource: string; dueDate: string },
+  currentStartYmd: string,
+) =>
+  payment.status === 'SCHEDULED' &&
+  payment.paymentSource === 'WALLET' &&
+  payment.dueDate < currentStartYmd;
+
+async function queryPlannerLoanPayments(
   ownerFilter: OwnerFilter,
-  year: number,
-  month: number,
-): Promise<PlannerLoanPaymentsResponse> {
-  const firstBounds = getFortnightYmdBounds(year, month, 'FIRST');
-  const secondBounds = getFortnightYmdBounds(year, month, 'SECOND');
-  const from = parseDateOnly(firstBounds.startYmd);
-  const to = parseDateOnly(secondBounds.endYmd);
+  where: Prisma.LoanPaymentWhereInput,
+): Promise<LoanDuePaymentItem[]> {
   const payments = await prisma.loanPayment.findMany({
     where: {
-      due_date: { gte: from, lte: to },
+      ...where,
       loan: { ...ownerFilter, status: { in: ['ACTIVE', 'PAID_OFF'] } },
+      // Closed by Liquidar: nothing left to plan or show for them.
+      NOT: { status: 'CANCELLED', lender_payment_id: { not: null } },
     },
     include: {
       source_wallet: { select: { name: true } },
@@ -893,7 +913,7 @@ async function listLoanPaymentsForPlannerMonthImpl(
     orderBy: [{ due_date: 'asc' }, { sequence: 'asc' }],
   });
 
-  const mapped: LoanDuePaymentItem[] = payments.map((payment) => ({
+  return payments.map((payment) => ({
     ...mapPayment(payment),
     sourceWalletId:
       payment.source_wallet_id ?? payment.loan.source_wallet_id,
@@ -913,6 +933,20 @@ async function listLoanPaymentsForPlannerMonthImpl(
     paymentCount: payment.loan.payment_count,
     loanEndDate: loanEndYmd(payment.loan),
   }));
+}
+
+/** Loan payments of a planner month by the day they are due, late or not. */
+export async function listLoanPaymentsDueInPlannerMonth(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<PlannerLoanPaymentsResponse> {
+  const mapped = await queryPlannerLoanPayments(ownerFilter, {
+    due_date: {
+      gte: parseDateOnly(getFortnightYmdBounds(year, month, 'FIRST').startYmd),
+      lte: parseDateOnly(getFortnightYmdBounds(year, month, 'SECOND').endYmd),
+    },
+  });
 
   return {
     first: mapped.filter((payment) =>
@@ -921,6 +955,34 @@ async function listLoanPaymentsForPlannerMonthImpl(
     second: mapped.filter((payment) =>
       ymdFallsInFortnight(payment.dueDate, year, month, 'SECOND'),
     ),
+  };
+}
+
+async function listLoanPaymentsForPlannerMonthImpl(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<PlannerLoanPaymentsResponse> {
+  const current = currentFortnight();
+  const isCurrentMonth = current.year === year && current.month === month;
+  const [due, late] = await Promise.all([
+    listLoanPaymentsDueInPlannerMonth(ownerFilter, year, month),
+    isCurrentMonth
+      ? queryPlannerLoanPayments(ownerFilter, {
+          status: 'SCHEDULED',
+          due_date: { lt: parseDateOnly(current.startYmd) },
+        })
+      : [],
+  ]);
+  const carried = late.filter((payment) => isCarriedLoanPayment(payment, current.startYmd));
+  const withCarried = (payments: LoanDuePaymentItem[], period: 'FIRST' | 'SECOND') => [
+    ...(isCurrentMonth && current.period === period ? carried : []),
+    ...payments.filter((payment) => !isCarriedLoanPayment(payment, current.startYmd)),
+  ];
+
+  return {
+    first: withCarried(due.first, 'FIRST'),
+    second: withCarried(due.second, 'SECOND'),
   };
 }
 
@@ -1063,11 +1125,17 @@ export async function aggregateLoanPaymentsForFortnights(
   const to = new Date(
     Math.max(...fortnights.map((fortnight) => fortnight.end_date.getTime())),
   );
+  const current = currentFortnight();
+  const includesToday = containsDate(fortnights, parseDateOnly(todayCalendarDate()));
 
   const rows = await prisma.loanPayment.findMany({
     where: {
-      due_date: { gte: from, lte: to },
-      status: { in: ['SCHEDULED', 'PAID'] },
+      OR: [
+        { due_date: { gte: from, lte: to }, status: { in: ['SCHEDULED', 'PAID'] } },
+        ...(includesToday
+          ? [{ due_date: { lt: parseDateOnly(current.startYmd) }, status: 'SCHEDULED' as const }]
+          : []),
+      ],
       loan: { ...ownerFilter, status: { in: ['ACTIVE', 'PAID_OFF'] } },
     },
     include: {
@@ -1087,7 +1155,18 @@ export async function aggregateLoanPaymentsForFortnights(
   });
 
   const payments = rows
-    .filter((row) => containsDate(fortnights, row.due_date))
+    .filter((row) =>
+      isCarriedLoanPayment(
+        {
+          status: row.status,
+          paymentSource: row.loan.payment_source,
+          dueDate: formatLoanDueYmd(row.due_date),
+        },
+        current.startYmd,
+      )
+        ? includesToday
+        : containsDate(fortnights, row.due_date),
+    )
     .map((row): LoanPlanningPayment => {
       const mapped = mapPayment(row);
       return {

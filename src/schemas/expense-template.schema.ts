@@ -130,7 +130,7 @@ export const setExpenseTemplateActiveSchema = z.object({ active: z.boolean() }).
 
 export const expenseTemplateSchema = z
   .object({
-    name: z.string().min(1, 'Nombre es requerido'),
+    name: z.string().trim().min(1, 'Nombre es requerido'),
     categoryId: z.number().int().positive('Categoría es requerida'),
     suggestedAmount: z
       .number()

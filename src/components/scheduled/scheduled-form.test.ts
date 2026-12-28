@@ -156,6 +156,40 @@ describe('expenseScheduleFor', () => {
   });
 });
 
+describe('expenseFormDefaults', () => {
+  it('a new expense starts in the 1ª quincena with no fixed day', () => {
+    const values = expenseFormDefaults(null);
+    expect(values).toMatchObject({ first: NO_FIXED_DAY, second: NOT_APPLICABLE });
+    expect(expensePayload(values)).toMatchObject({
+      appliesFirstFortnight: true,
+      appliesSecondFortnight: false,
+      isRecurring: true,
+      dueDayFirst: null,
+      dueDaySecond: null,
+    });
+  });
+
+  it('editing keeps the saved quincenas and days', () => {
+    expect(
+      expenseFormDefaults(
+        expenseRow({
+          appliesFirstFortnight: false,
+          dueDayFirst: null,
+          dueDay: null,
+          appliesSecondFortnight: true,
+          dueDaySecond: 28,
+        }),
+      ),
+    ).toMatchObject({ first: NOT_APPLICABLE, second: '28' });
+    // Sin programar: neither quincena applies, and it stays that way.
+    expect(
+      expenseFormDefaults(
+        expenseRow({ appliesFirstFortnight: false, dueDayFirst: null, dueDay: null, isRecurring: false }),
+      ),
+    ).toMatchObject({ first: NOT_APPLICABLE, second: NOT_APPLICABLE });
+  });
+});
+
 describe('expensePayload', () => {
   it('derives applies and isRecurring from the selects, with no cutoffDay', () => {
     const payload = expensePayload({

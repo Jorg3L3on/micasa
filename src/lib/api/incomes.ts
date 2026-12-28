@@ -2,6 +2,8 @@
 
 import type { FinanceContextType } from '@/types/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import type { EditIncomePayload } from '@/schemas/income.schema';
+import type { IncomeDetailDto } from '@/types/income';
 
 export type FortnightIncomeDto = {
   id: number;
@@ -122,6 +124,26 @@ export async function updateIncomeAmount(
     method: 'PUT',
     body: JSON.stringify(payload),
   }, context);
+}
+
+export async function getIncomeDetail(id: number, context?: FinanceContextType) {
+  return clientFetchFromApi<IncomeDetailDto>(`/api/incomes/${id}`, undefined, context);
+}
+
+/** Edits name, amount, date, wallet or category. Balances follow only if it was credited. */
+export async function editIncome(
+  id: number,
+  data: EditIncomePayload,
+  context?: FinanceContextType,
+) {
+  return clientFetchFromApi(`/api/incomes/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  }, context);
+}
+
+export async function deleteIncome(id: number, context?: FinanceContextType) {
+  return clientFetchFromApi(`/api/incomes?id=${id}`, { method: 'DELETE' }, context);
 }
 
 /** Fortnight income that does not credit a wallet. */

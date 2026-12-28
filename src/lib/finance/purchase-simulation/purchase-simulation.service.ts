@@ -3,6 +3,7 @@ import { formatCalendarDate, parseCalendarDate } from '@/lib/calendar-dates';
 import { getLiquidityProjection } from '@/lib/finance/liquidity-projection.service';
 import { cardStatementForCharge } from '@/lib/finance/card-statement-cycle';
 import { isFundingWalletType } from '@/lib/finance/wallet-accounting';
+import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { getCalendarFortnightRefForYmd, getFortnightYmdBounds, type CalendarFortnightRef } from '@/lib/fortnight-calendar';
 import { getReportSummary } from '@/lib/finance/report-summary.service';
 import { listPlanningTransactions } from '@/lib/finance/planning-transactions.service';
@@ -38,9 +39,9 @@ const overlapDays = (start: string, end: string, from: string, to: string): numb
 };
 
 /**
- * One created quincena as Panel computes it: incomes recorded in it (today's
- * leaves out the ones already credited to a wallet, which today's balance
- * already holds), unpaid planning rows (gastos, pending card dues, wallet loan
+ * One created quincena as Panel computes it: incomes recorded in it (leaving out
+ * the ones already credited to a wallet, even ahead of time: today's balance
+ * already holds them), unpaid planning rows (gastos, pending card dues, wallet loan
  * cuotas; cuotas a meses excluded) and payroll deductions.
  */
 const panelQuincenas = async (
@@ -48,15 +49,13 @@ const panelQuincenas = async (
   refs: CalendarFortnightRef[],
   idByKey: Map<string, number>,
   todayYmd: string,
-  currentKey: string,
 ): Promise<BaselineFlow[]> => {
   const out: BaselineFlow[] = [];
   for (let i = 0; i < refs.length; i += 4) {
     const batch = refs.slice(i, i + 4);
     const results = await Promise.all(
       batch.map(async (ref) => {
-        const key = quincenaKey(ref);
-        const id = idByKey.get(key)!;
+        const id = idByKey.get(quincenaKey(ref))!;
         const params = {
           ownerFilter,
           year: String(ref.year),
@@ -68,11 +67,9 @@ const panelQuincenas = async (
         const [summary, rows, credited] = await Promise.all([
           getReportSummary(params),
           listPlanningTransactions({ ...params, type: 'expense' }),
-          key === currentKey
-            ? prisma.income.findMany({ where: { ...ownerFilter, fortnight_id: id, wallet_credited: true }, select: { id: true } })
-            : Promise.resolve([] as { id: number }[]),
+          prisma.income.findMany({ where: { ...ownerFilter, fortnight_id: id, wallet_credited: true }, select: { id: true } }),
         ]);
-        return { ref, key, summary, rows, creditedIds: new Set(credited.map((c) => c.id)) };
+        return { ref, summary, rows, creditedIds: new Set(credited.map((c) => c.id)) };
       }),
     );
     for (const { ref, summary, rows, creditedIds } of results) {
@@ -130,7 +127,9 @@ export const loadSimulationBaseline = async (
       const amount = o.next_due_payment;
       if (o.source === 'credit_card_statement') {
         const list = statementByCard.get(o.wallet_id) ?? [];
-        list.push({ date, amount });
+        // Usual spending is the charges; a cycle with only cuotas still gets it.
+        const charges = amount - (o.cuotas_due ?? 0);
+        if (charges > 0) list.push({ date, amount: charges });
         statementByCard.set(o.wallet_id, list);
         projected.push({ date, amount, kind: 'card', name: `Pago ${o.wallet_name}`, walletName: o.wallet_name, estimated: true });
       } else if (o.source === 'loan_payment') {
@@ -183,7 +182,7 @@ export const loadSimulationBaseline = async (
     fortnights.map((f) => [quincenaKey({ year: f.year, month: f.month, period: f.period }), f.id]),
   );
   const createdInRange = refs.filter((r) => createdKeys.has(quincenaKey(r)));
-  const panelRows = await panelQuincenas(ownerFilter, createdInRange, fortnightIdByKey, todayYmd, firstKey);
+  const panelRows = await panelQuincenas(ownerFilter, createdInRange, fortnightIdByKey, todayYmd);
   baseline.push(...panelRows);
 
   const walletName = new Map(wallets.map((w) => [w.id, w]));
@@ -273,6 +272,9 @@ export const loadSimulationBaseline = async (
     flows: baseline,
     created_keys: [...createdKeys],
     card_consumption: consumption,
+    opening_balance: cents(
+      wallets.reduce((sum, w) => (w.isCard ? sum : sum + (w.balance ?? 0)), 0),
+    ),
   };
 };
 
@@ -286,9 +288,10 @@ export const loadSimulationWallets = async (ownerFilter: OwnerFilter): Promise<S
     orderBy: { id: 'asc' },
   });
   return rows
-    .filter((w) => !isFundingWalletType(w.type) || w.include_in_liquidity)
+    // Savings goals (GOAL) are neither a card nor money to spend: left out.
+    .filter((w) => isCreditOrStoreCardWalletType(w.type) || (isFundingWalletType(w.type) && w.include_in_liquidity))
     .map((w) => {
-      const isCard = !isFundingWalletType(w.type);
+      const isCard = isCreditOrStoreCardWalletType(w.type);
       const limit = isCard ? num(w.temporary_credit_limit ?? w.credit_limit) || null : null;
       const debt = isCard ? num(w.amount) : null;
       return {

@@ -2,10 +2,12 @@ import {
   addCalendarDays,
   endOfCalendarDay,
   formatCalendarDate,
+  fromDatabaseTimestamp,
   parseCalendarDate,
   startOfCalendarDay,
 } from '@/lib/calendar-dates';
 import {
+  getCalendarFortnightRefForYmd,
   getFortnightYmdBounds,
   type CalendarFortnightPeriod,
 } from '@/lib/fortnight-calendar';
@@ -100,6 +102,92 @@ export function computeBudgetPeriodWindowsForFortnight(
   }
 }
 
+/**
+ * Windows a budget may fill in by itself: the period of the day it was created
+ * and later ones. Opening an earlier month must not invent periods from before
+ * the budget existed (MIC-24). `createdAt` is `Budget.created_at` as stored.
+ */
+export function windowsSinceCreation(
+  windows: DateRange[],
+  createdAt: Date,
+): DateRange[] {
+  const createdYmd = formatCalendarDate(fromDatabaseTimestamp(createdAt));
+  return windows.filter((window) => readWallClockYmd(window.end_date) >= createdYmd);
+}
+
+/** One change of `active`, `recurrent` or `frequency` in the audit log of a budget. */
+export type BudgetScheduleChange = {
+  /** Civil day of the change. */
+  ymd: string;
+  before: { active?: boolean; recurrent?: boolean };
+  after: { active?: boolean; recurrent?: boolean };
+  frequencyChanged: boolean;
+  /** First day of the period the budget resumed at, when the change moved it. */
+  startYmd: string | null;
+};
+
+/**
+ * Drops the windows that fall entirely while the budget was paused or did not
+ * repeat: pausing deletes its future periods, and resuming must not bring back
+ * the ones in between. Windows from before a change of frequency are dropped
+ * too: that time was budgeted with the old one. `changes` go from oldest to
+ * newest.
+ */
+export function windowsWhileRepeating(
+  windows: DateRange[],
+  changes: BudgetScheduleChange[],
+): DateRange[] {
+  const state = {
+    active: changes.find((c) => c.before.active !== undefined)?.before.active ?? true,
+    recurrent: changes.find((c) => c.before.recurrent !== undefined)?.before.recurrent ?? true,
+  };
+  /** Exclusive on both ends; '' is before any date. */
+  const stopped: Array<{ after: string; until: string }> = [];
+  const frequencyChange = lastFrequencyChange(changes);
+  if (frequencyChange) {
+    stopped.push({ after: '', until: frequencyChange.startYmd ?? frequencyChange.ymd });
+  }
+  let stoppedOn = state.active && state.recurrent ? null : '';
+  for (const change of changes) {
+    Object.assign(state, change.after);
+    const repeating = state.active && state.recurrent;
+    if (!repeating) {
+      stoppedOn ??= change.ymd;
+    } else if (stoppedOn !== null) {
+      stopped.push({ after: stoppedOn, until: change.startYmd ?? change.ymd });
+      stoppedOn = null;
+    }
+  }
+  if (stopped.length === 0) return windows;
+  return windows.filter((window) => {
+    const start = readWallClockYmd(window.start_date);
+    const end = readWallClockYmd(window.end_date);
+    return !stopped.some((gap) => start > gap.after && end < gap.until);
+  });
+}
+
+/**
+ * The change that put the current frequency to work, or null if it never
+ * changed. One made while the budget was paused applies when it resumes.
+ * `changes` go from oldest to newest.
+ */
+export function lastFrequencyChange(
+  changes: BudgetScheduleChange[],
+): BudgetScheduleChange | null {
+  let active = changes.find((c) => c.before.active !== undefined)?.before.active ?? true;
+  let waiting = false;
+  let last: BudgetScheduleChange | null = null;
+  for (const change of changes) {
+    active = change.after.active ?? active;
+    waiting ||= change.frequencyChanged;
+    if (waiting && active) {
+      last = change;
+      waiting = false;
+    }
+  }
+  return last;
+}
+
 /** Payday-aligned fortnight bounds for a named month (query-inclusive encoding). */
 export function getCalendarFortnightBoundsForMonth(
   year: number,
@@ -180,4 +268,26 @@ export function canonicalizeCustomPeriod(period: DateRange): DateRange {
     start_date: parseCalendarDate(readWallClockYmd(period.start_date)),
     end_date: parseCalendarDate(readWallClockYmd(period.end_date)),
   };
+}
+
+/**
+ * True when a period is one the frequency produces: a day, a Sunday-to-Saturday
+ * week or a quincena. Any range can be CUSTOM.
+ */
+export function periodFitsFrequency(period: DateRange, frequency: BudgetFrequency): boolean {
+  switch (frequency) {
+    case 'DAILY':
+      return periodMatchesCalendarWindow(period, canonicalizeDailyPeriod(period));
+    case 'WEEKLY':
+      return periodMatchesCalendarWindow(period, canonicalizeWeeklyPeriod(period));
+    case 'BIWEEKLY': {
+      const ref = getCalendarFortnightRefForYmd(readWallClockYmd(period.start_date));
+      return periodMatchesCalendarWindow(
+        period,
+        getCanonicalFortnightBounds(ref.year, ref.month, ref.period),
+      );
+    }
+    case 'CUSTOM':
+      return true;
+  }
 }

@@ -14,8 +14,15 @@ import {
 } from '@/lib/finance/category.service';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import {
+  asRead,
   assertIncomeFundingWallet,
+  assertTransferIncomeKept,
+  deleteIncomeForOwner,
+  INCOME_OVERRIDE_LOCKED_MESSAGE,
   IncomeServiceError,
+  isIncomeReceived,
+  LINKED_TRANSFER,
+  orChanged,
   resolveIncomeWalletId,
 } from '@/lib/finance/income.service';
 
@@ -147,6 +154,7 @@ export async function PUT(request: NextRequest) {
 
       const income = await prisma.income.findFirst({
         where: { id, ...ownerFilter },
+        include: LINKED_TRANSFER,
       });
       if (!income) {
         return NextResponse.json(
@@ -155,12 +163,20 @@ export async function PUT(request: NextRequest) {
         );
       }
 
+      if (income.source === '__OVERRIDE__') {
+        throw new IncomeServiceError(INCOME_OVERRIDE_LOCKED_MESSAGE);
+      }
+      assertTransferIncomeKept(income, {
+        amount: validated.amount,
+        walletId: validated.wallet_id,
+        categoryId: validated.category_id,
+        forceWalletCredit: validated.force_wallet_credit,
+      });
+
       const oldAmount = Number(income.amount);
       const newAmount = validated.amount;
       const oldWalletId = income.wallet_id;
-      const wasCredited =
-        income.wallet_credited === true ||
-        (income.wallet_credited == null && oldWalletId != null);
+      const wasCredited = isIncomeReceived(income);
 
       if (validated.category_id !== undefined) {
         await assertOwnedCategoryOfKind(
@@ -207,6 +223,19 @@ export async function PUT(request: NextRequest) {
       assertIncomeFundingWallet(fundingWallet);
 
       const updated = await prisma.$transaction(async (tx) => {
+        // Before the wallets, and only if the row is as it was read: two receipts at once credit one time.
+        const saved = await orChanged(
+          tx.income.update({
+            where: asRead(income),
+            data: {
+              amount: newAmount,
+              wallet_id: newWalletId,
+              wallet_credited: true,
+              category_id: nextCategoryId,
+            },
+          }),
+        );
+
         if (!wasCredited && newWalletId != null) {
           await applyWalletAmountDelta(tx, newWalletId, newAmount);
         } else if (wasCredited && oldWalletId != null && newWalletId != null) {
@@ -223,27 +252,17 @@ export async function PUT(request: NextRequest) {
           }
         }
 
-        return tx.income.update({
-          where: { id },
-          data: {
-            amount: newAmount,
-            wallet_id: newWalletId,
-            wallet_credited: true,
-            category_id: nextCategoryId,
-          },
-        });
+        return saved;
       });
 
       return NextResponse.json(serializeIncome(updated), { status: 200 });
     });
   } catch (error) {
-    if (error instanceof IncomeServiceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.status },
-      );
-    }
-    if (error instanceof CategoryServiceError || error instanceof IncomeServiceError) {
+    if (
+      error instanceof CategoryServiceError ||
+      error instanceof IncomeServiceError ||
+      error instanceof DomainError
+    ) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status },
@@ -504,6 +523,35 @@ export async function POST(request: NextRequest) {
     console.error('Error creating income:', error);
     return NextResponse.json(
       { error: 'Failed to create income' },
+      { status: 500 },
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    return await withOwnerContext(request, async (context) => {
+      const { searchParams } = new URL(request.url);
+      const id = Number(searchParams.get('id'));
+      if (!Number.isInteger(id) || id < 1) {
+        return NextResponse.json(
+          { error: 'Valid id parameter is required' },
+          { status: 400 },
+        );
+      }
+      const result = await deleteIncomeForOwner(id, context.ownerFilter);
+      return NextResponse.json(result, { status: 200 });
+    });
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
+    console.error('Error deleting income:', error);
+    return NextResponse.json(
+      { error: 'Failed to delete income' },
       { status: 500 },
     );
   }

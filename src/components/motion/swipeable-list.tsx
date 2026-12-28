@@ -311,7 +311,9 @@ export const SwipeableRow = ({
   const leftWidth = leftActions.length * actionWidth;
   const rightWidth = rightActions.length * actionWidth;
   const openSide = openValue?.id === id ? openValue.side : null;
-  const railOpacity = useTransform(x, [-8, -2, 2, 8], [1, 0, 0, 1]);
+  // One opacity per side: swiping to delete must never show the edit rail.
+  const leftRailOpacity = useTransform(x, [2, 8], [0, 1]);
+  const rightRailOpacity = useTransform(x, [-8, -2], [1, 0]);
   const targetX =
     openSide === 'left' ? leftWidth : openSide === 'right' ? -rightWidth : 0;
 
@@ -448,16 +450,18 @@ export const SwipeableRow = ({
         className,
       )}
     >
-      <motion.div
+      <div
         aria-hidden={!openSide}
         inert={!openSide}
-        style={{ opacity: railOpacity }}
         className={cn(
           'absolute inset-0 z-0 flex overflow-hidden rounded-xl',
           railClassName,
         )}
       >
-        <div className="flex h-full overflow-hidden rounded-l-xl">
+        <motion.div
+          style={{ opacity: leftRailOpacity }}
+          className="flex h-full overflow-hidden rounded-l-xl"
+        >
           {leftActions.map((action) => (
             <SwipeActionButton
               key={action.id}
@@ -468,8 +472,11 @@ export const SwipeableRow = ({
               side="left"
             />
           ))}
-        </div>
-        <div className="ml-auto flex h-full overflow-hidden rounded-r-xl">
+        </motion.div>
+        <motion.div
+          style={{ opacity: rightRailOpacity }}
+          className="ml-auto flex h-full overflow-hidden rounded-r-xl"
+        >
           {rightActions.map((action) => (
             <SwipeActionButton
               key={action.id}
@@ -480,8 +487,8 @@ export const SwipeableRow = ({
               side="right"
             />
           ))}
-        </div>
-      </motion.div>
+        </motion.div>
+      </div>
 
       <motion.div
         drag="x"

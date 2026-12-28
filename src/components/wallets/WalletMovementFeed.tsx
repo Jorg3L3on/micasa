@@ -7,10 +7,13 @@ import {
   ArrowDownLeft,
   ArrowUp,
   ArrowUpRight,
+  Pencil,
+  SearchX,
 } from 'lucide-react';
 import { CategoryLabel } from '@/components/categories/CategoryLabel';
-import EmptyState from '@/components/EmptyState';
 import { FilterChip } from '@/components/filter-chip';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
 import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import { Button } from '@/components/ui/button';
 import {
@@ -77,14 +80,17 @@ const sortMovements = (
   return rows;
 };
 
-const groupByDate = (items: WalletMovement[]) => {
+/** Day groups, newest or oldest first as the sort asks. */
+const groupByDate = (items: WalletMovement[], dir: SortDir) => {
   const map = new Map<string, WalletMovement[]>();
   for (const item of items) {
     const list = map.get(item.date) ?? [];
     list.push(item);
     map.set(item.date, list);
   }
-  return Array.from(map.entries()).sort(([a], [b]) => b.localeCompare(a));
+  return Array.from(map.entries()).sort(([a], [b]) =>
+    dir === 'desc' ? b.localeCompare(a) : a.localeCompare(b),
+  );
 };
 
 const SORT_LABELS: Record<SortField, string> = {
@@ -94,12 +100,94 @@ const SORT_LABELS: Record<SortField, string> = {
   category: 'Categoría',
 };
 
+const kindLabel = ({ kind, direction }: WalletMovement): string => {
+  if (kind === 'card_payment') return 'Pago de tarjeta';
+  if (kind === 'wallet_transfer') return 'Transferencia';
+  if (kind === 'wallet_transfer_fee') return 'Comisión';
+  return direction === 'in' ? 'Ingreso' : 'Egreso';
+};
+
+const MovementRow = ({
+  movement: m,
+  ownerQueryString,
+  showDate,
+  onEditIncome,
+}: {
+  movement: WalletMovement;
+  ownerQueryString: string;
+  /** The row says its own day when the list is not grouped by date. */
+  showDate: boolean;
+  onEditIncome?: (incomeId: number) => void;
+}) => {
+  const isIn = m.direction === 'in';
+  const kind = kindLabel(m);
+  const fortnightLink =
+    m.fortnightYear != null && m.fortnightMonth != null && m.fortnightPeriod
+      ? `/fortnight/${m.fortnightYear}/${String(m.fortnightMonth).padStart(2, '0')}/${m.fortnightPeriod}${ownerQueryString}`
+      : null;
+  const meta = [m.category === kind ? null : kind, showDate ? formatDate(m.date) : null].filter(
+    (part): part is string => part != null,
+  );
+
+  return (
+    <li className="flex items-start gap-3 px-1 py-3">
+      <span
+        className={cn(
+          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
+          STATUS_SOFT_CLASS[isIn ? 'income' : 'expense'],
+        )}
+        aria-hidden
+      >
+        {isIn ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium" title={m.description}>
+          {m.description}
+        </p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          {m.category ? <CategoryLabel name={m.category} icon={m.categoryIcon} /> : null}
+          {meta.map((part, index) => (
+            <span key={part}>
+              {m.category || index > 0 ? '· ' : ''}
+              {part}
+            </span>
+          ))}
+        </p>
+        {fortnightLink ? (
+          <Link
+            href={fortnightLink}
+            // The pseudo-element makes the small link a 44px target.
+            className="relative mt-1 inline-block rounded-sm text-xs font-medium text-primary-text underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-3.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            Ver en quincena
+          </Link>
+        ) : null}
+      </div>
+      <Money value={isIn ? m.amount : -m.amount} size="row" className="font-bold" />
+      {m.kind === 'income' && onEditIncome ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="-my-2.5 -mr-1 size-11 shrink-0 text-muted-foreground hover:text-foreground sm:-my-1 sm:size-8"
+          onClick={() => onEditIncome(m.id)}
+          aria-label={`Modificar ${m.description}`}
+        >
+          <Pencil className="size-3.5" aria-hidden />
+        </Button>
+      ) : null}
+    </li>
+  );
+};
+
 type WalletMovementsFeedProps = {
   movements: WalletMovement[];
   ownerQueryString: string;
   onAddTransaction?: () => void;
   addTransactionLabel?: string;
   canRegister?: boolean;
+  /** Opens the edit form of one income, which also deletes it. */
+  onEditIncome?: (incomeId: number) => void;
 };
 
 export const WalletMovementsFeed = ({
@@ -108,6 +196,7 @@ export const WalletMovementsFeed = ({
   onAddTransaction,
   addTransactionLabel = 'Agregar movimiento',
   canRegister = false,
+  onEditIncome,
 }: WalletMovementsFeedProps) => {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -118,7 +207,11 @@ export const WalletMovementsFeed = ({
     () => sortMovements(movements, field, dir, query, kindFilter),
     [movements, field, dir, query, kindFilter],
   );
-  const grouped = useMemo(() => groupByDate(filtered), [filtered]);
+  /** Days only make sense when sorting by date; any other sort is one flat list. */
+  const grouped = useMemo(
+    () => (field === 'date' ? groupByDate(filtered, dir) : null),
+    [filtered, field, dir],
+  );
 
   const filterOptions: { value: KindFilter; label: string }[] = [
     { value: 'all', label: 'Todos' },
@@ -135,189 +228,141 @@ export const WalletMovementsFeed = ({
     setDir(next === 'date' || next === 'amount' ? 'desc' : 'asc');
   };
 
-  const isEmpty = movements.length === 0;
+  const clearFilters = () => {
+    setQuery('');
+    setKindFilter('all');
+  };
 
-  return (
-    <div
-      role="region"
-      aria-label="Movimientos"
-      className="flex flex-col gap-4 lg:h-full"
-    >
-      {!isEmpty ? (
-        <div className="flex flex-col gap-2 md:flex-row md:items-center">
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por descripción o categoría…"
-            className="h-9 min-w-0 border-border/50 bg-muted/20 text-sm md:flex-1"
-            aria-label="Buscar movimientos"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="flex items-center gap-1.5"
-              role="group"
-              aria-label="Filtrar por tipo"
-            >
-              {filterOptions.map(({ value, label }) => (
-                <FilterChip
-                  key={value}
-                  selected={kindFilter === value}
-                  onClick={() => setKindFilter(value)}
-                  className={cn(
-                    'px-2.5 sm:px-3',
-                    // Neutral on purpose: the blue pill belongs to the page tabs above.
-                    kindFilter === value &&
-                      'border-foreground/25 bg-muted text-foreground',
-                  )}
-                >
-                  {label}
-                </FilterChip>
-              ))}
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto h-9 gap-1 px-2 text-xs text-muted-foreground"
-                  aria-label="Ordenar movimientos"
-                >
-                  <span className="max-sm:hidden">Ordenar · </span>
-                  {SORT_LABELS[field]}
-                  {dir === 'desc' ? (
-                    <ArrowDown className="h-3 w-3" data-icon="inline-start" />
-                  ) : (
-                    <ArrowUp className="h-3 w-3" data-icon="inline-start" />
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup
-                  value={field}
-                  onValueChange={(value) => handleSortClick(value as SortField)}
-                >
-                  {(Object.keys(SORT_LABELS) as SortField[]).map((key) => (
-                    <DropdownMenuRadioItem key={key} value={key} className="text-xs">
-                      {SORT_LABELS[key]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-      ) : null}
-
-      {isEmpty ? (
-        <EmptyState
-          message="Sin movimientos en este periodo"
+  if (movements.length === 0) {
+    return (
+      <GlassCard aria-label="Movimientos" className="lg:h-full">
+        <PageState
+          kind="empty"
+          inCard
+          title="Sin movimientos en este periodo"
           description="Registra un ingreso o un gasto para verlos aquí."
-          className="lg:flex-1"
-          hangAction
           action={
             canRegister && onAddTransaction
               ? { label: addTransactionLabel, onClick: onAddTransaction }
               : undefined
           }
         />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          message="Ningún movimiento coincide con el filtro"
-          className="lg:flex-1"
+      </GlassCard>
+    );
+  }
+
+  const SortArrow = dir === 'desc' ? ArrowDown : ArrowUp;
+
+  return (
+    <GlassCard aria-label="Movimientos" className="flex flex-col gap-4 lg:h-full">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar por descripción o categoría…"
+          className="h-11 min-w-0 rounded-xl text-base md:h-9 md:flex-1 md:text-sm"
+          aria-label="Buscar movimientos"
+        />
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <div
+            className="flex min-w-0 items-center gap-1.5"
+            role="group"
+            aria-label="Filtrar por tipo"
+          >
+            {filterOptions.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={kindFilter === value}
+                onClick={() => setKindFilter(value)}
+                className="px-2.5 sm:px-3"
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 min-w-11 shrink-0 gap-1 px-2 text-xs text-muted-foreground sm:h-9"
+                aria-label={`Ordenar movimientos. Ahora: ${SORT_LABELS[field]}, ${dir === 'desc' ? 'descendente' : 'ascendente'}`}
+              >
+                <span className="max-sm:hidden">Ordenar: {SORT_LABELS[field]}</span>
+                <SortArrow className="size-4 sm:size-3" aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup
+                value={field}
+                onValueChange={(value) => handleSortClick(value as SortField)}
+              >
+                {(Object.keys(SORT_LABELS) as SortField[]).map((key) => (
+                  <DropdownMenuRadioItem key={key} value={key}>
+                    {SORT_LABELS[key]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <PageState
+          kind="empty"
+          icon={SearchX}
+          inCard
+          title="Ningún movimiento coincide"
+          action={{ label: 'Limpiar filtros', onClick: clearFilters }}
         />
       ) : (
         <div
           tabIndex={0}
           role="group"
           aria-label="Lista de movimientos"
-          className="outline-none focus-visible:ring-2 focus-visible:ring-primary/45 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1"
         >
           {/* Keyed on the filter and sort, not the search, so typing does not replay it. */}
-          <RevealGroup key={`${kindFilter}-${field}-${dir}`} className="space-y-5">
-          {grouped.map(([date, rows], groupIndex) => (
-            <RevealItem key={date} index={groupIndex}>
-            <section aria-label={`Movimientos del ${formatDate(date)}`}>
-              <p className="mb-2 eyebrow text-muted-foreground">
-                {formatDate(date)}
-              </p>
-              <ul className="divide-y divide-border/40 rounded-2xl border border-border/50 bg-muted/10 dark:bg-muted/5">
-                {rows.length === 0 ? (
-                  <li className="px-3 py-4 text-center text-sm text-muted-foreground">
-                    Sin movimientos en esta fecha.
-                  </li>
-                ) : (
-                  rows.map((m) => {
-                  const isIn = m.direction === 'in';
-                  const fortnightLink =
-                    m.fortnightYear != null &&
-                    m.fortnightMonth != null &&
-                    m.fortnightPeriod
-                      ? `/fortnight/${m.fortnightYear}/${String(m.fortnightMonth).padStart(2, '0')}/${m.fortnightPeriod}${ownerQueryString}`
-                      : null;
-                  return (
-                    <li key={`${m.kind}-${m.id}`} className="flex items-start gap-3 px-3 py-3">
-                      <span
-                        className={cn(
-                          'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                          STATUS_SOFT_CLASS[isIn ? 'income' : 'expense'],
-                        )}
-                        aria-hidden
-                      >
-                        {isIn ? (
-                          <ArrowDownLeft className="h-4 w-4" data-icon="inline-start" />
-                        ) : (
-                          <ArrowUpRight className="h-4 w-4" data-icon="inline-start" />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium" title={m.description}>
-                          {m.description}
-                        </p>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                          {m.category ? (
-                            <>
-                              <CategoryLabel name={m.category} icon={m.categoryIcon} />
-                              <span className="text-muted-foreground/30">·</span>
-                            </>
-                          ) : null}
-                          <span>
-                            {m.kind === 'card_payment'
-                              ? 'Pago tarjeta'
-                              : m.kind === 'wallet_transfer'
-                                ? 'Transferencia'
-                                : m.kind === 'wallet_transfer_fee'
-                                  ? 'Comisión'
-                                  : isIn
-                                    ? 'Ingreso'
-                                    : 'Egreso'}
-                          </span>
-                        </p>
-                        {fortnightLink ? (
-                          <Link
-                            href={fortnightLink}
-                            className="mt-1 inline-block text-xs font-medium text-primary-text underline-offset-2 hover:underline"
-                          >
-                            Ver en quincena
-                          </Link>
-                        ) : null}
-                      </div>
-                      <Money
-                        value={isIn ? m.amount : -m.amount}
-                        size="row"
-                        className="font-bold"
-                      />
-                    </li>
-                  );
-                })
-                )}
-              </ul>
-            </section>
-            </RevealItem>
-          ))}
+          <RevealGroup key={`${kindFilter}-${field}-${dir}`} className="space-y-4">
+            {grouped ? (
+              grouped.map(([date, rows], groupIndex) => (
+                <RevealItem key={date} index={groupIndex}>
+                  <section aria-label={`Movimientos del ${formatDate(date)}`}>
+                    <p className="px-1 eyebrow text-muted-foreground">{formatDate(date)}</p>
+                    <ul className="divide-y divide-border/40">
+                      {rows.map((m) => (
+                        <MovementRow
+                          key={`${m.kind}-${m.id}`}
+                          movement={m}
+                          ownerQueryString={ownerQueryString}
+                          showDate={false}
+                          onEditIncome={onEditIncome}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                </RevealItem>
+              ))
+            ) : (
+              <RevealItem>
+                <ul className="divide-y divide-border/40">
+                  {filtered.map((m) => (
+                    <MovementRow
+                      key={`${m.kind}-${m.id}`}
+                      movement={m}
+                      ownerQueryString={ownerQueryString}
+                      showDate
+                      onEditIncome={onEditIncome}
+                    />
+                  ))}
+                </ul>
+              </RevealItem>
+            )}
           </RevealGroup>
         </div>
       )}
-    </div>
+    </GlassCard>
   );
 };

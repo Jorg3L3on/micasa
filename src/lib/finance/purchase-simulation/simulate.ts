@@ -40,6 +40,8 @@ export type SimulationBaseline = {
   /** quincenaKey of every quincena that has a Fortnight row. */
   created_keys: string[];
   card_consumption: { walletId: number; name: string; amount: number }[];
+  /** Cash in efectivo and débito accounts today; the simulation starts from it. */
+  opening_balance: number;
 };
 
 export type PurchaseSimulationResult = {
@@ -65,6 +67,7 @@ export class SimulationInputError extends Error {
 }
 
 export const ASSUMPTIONS_ES = [
+  'Empiezas con el dinero que hoy hay en tus cuentas de efectivo y débito; cada quincena suma o resta lo que le queda y ese saldo pasa a la siguiente.',
   'Cada quincena, como en tu Panel: lo que entra menos lo que tienes que pagar y tus presupuestos. La de hoy cuenta solo lo que falta.',
   'Tarjetas: pagas el total de cada estado de cuenta; donde no hay estado, tu consumo habitual.',
   'No incluye cambios de sueldo ni pagos mínimos. No se guarda nada.',
@@ -172,6 +175,7 @@ export function simulatePurchase(
     baseline: baseline.flows,
     purchase: purchaseFlows(plan, name, until),
     createdKeys: new Set(baseline.created_keys),
+    openingBalance: baseline.opening_balance,
   });
   return {
     as_of: baseline.as_of,

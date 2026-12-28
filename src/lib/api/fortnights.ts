@@ -1,7 +1,7 @@
 'use client';
 
 import type { FinanceContextType } from '@/types/finance-context';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { clientFetchFromApi, clientReadFromApi } from '@/lib/api/client-fetch';
 
 export type CreateMonthFortnightsResult = {
   message: string;
@@ -25,10 +25,10 @@ export type CreatedMonth = { year: number; month: number };
 export async function getCreatedMonths(
   context?: FinanceContextType,
 ): Promise<CreatedMonth[]> {
-  return clientFetchFromApi<CreatedMonth[]>(
+  return clientReadFromApi<CreatedMonth[]>(
     '/api/fortnights/created-months',
-    undefined,
     context,
+    { reuse: true },
   );
 }
 

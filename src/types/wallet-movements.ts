@@ -46,17 +46,3 @@ export type WalletMovementsResponse = {
   movements: WalletMovement[];
   totals: { inflow: number; outflow: number; net: number };
 };
-
-export type WalletImportRow = {
-  date: string;
-  description: string;
-  amount: number;
-  category: string;
-  type: WalletMovementKind;
-};
-
-export type WalletImportResult = {
-  imported: number;
-  skipped: number;
-  errors: { line: number; message: string }[];
-};

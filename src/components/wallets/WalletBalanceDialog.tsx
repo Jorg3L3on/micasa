@@ -6,12 +6,16 @@ import type { FinanceContextType } from '@/types/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ToggleField } from '@/components/ui/toggle';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   AmountRow,
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
+  OverlayErrorBanner,
   OverlayHint,
+  OverlayWarning,
 } from '@/components/overlay/overlay-form';
 
 const DETAIL_BALANCE_INPUT_ID = 'wallet-detail-balance-input';
@@ -27,9 +31,10 @@ export type WalletBalanceDialogProps = {
   onSuccess: (newAmount: number) => void;
   /**
    * `credit`: saldo utilizado en TC / tienda (no crea movimientos).
-   * `funding` (default): efectivo / débito.
+   * `funding` (default): efectivo / débito; solo aquí el saldo puede ser negativo.
+   * `goal`: lo ahorrado en una meta.
    */
-  variant?: 'funding' | 'credit';
+  variant?: 'funding' | 'credit' | 'goal';
   /** Si la tarjeta tiene límite, no permitir deuda mayor al límite. */
   creditLimit?: number | null;
 };
@@ -49,26 +54,37 @@ export default function WalletBalanceDialog({
   variant = 'funding',
   creditLimit = null,
 }: WalletBalanceDialogProps) {
-  const [balanceInput, setBalanceInput] = useState('');
+  /** Null until there is a value to save. */
+  const [balanceInput, setBalanceInput] = useState<number | null>(null);
   const [savingBalance, setSavingBalance] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** Efectivo / débito: el saldo puede quedar debajo de cero. */
+  const [negative, setNegative] = useState(false);
+
+  const isCredit = variant === 'credit';
+  const canBeNegative = variant === 'funding';
+  /** Money in the user's favor on a card (or a goal below zero): no positive figure stands for it. */
+  const belowZero = currentAmount < 0 && !canBeNegative;
 
   useEffect(() => {
     if (!open) return;
-    setBalanceInput(String(currentAmount));
-  }, [open, currentAmount]);
+    setBalanceInput(belowZero ? null : Math.abs(currentAmount));
+    setNegative(currentAmount < 0);
+    setError(null);
+  }, [open, currentAmount, belowZero]);
 
-  const isCredit = variant === 'credit';
   const dialogTitle = isCredit ? 'Ajustar deuda' : 'Ajustar saldo';
   const dialogDescription = isCredit
     ? `${walletName} — deuda actual en libros: ${formatCurrency(currentAmount)}. No registra movimientos ni pagos: solo alinea el saldo utilizado con el emisor si difiere de compras y pagos cargados en MiCasa.`
     : `${walletName} — saldo actual en libros: ${formatCurrency(currentAmount)}.`;
   const amountLabel = isCredit ? 'Nueva deuda' : 'Nuevo saldo';
-  const parsedBalance = Number(balanceInput.replace(/[,\s]/g, '')) || 0;
 
   const handleSaveBalance = useCallback(async () => {
-    const parsed = Number(balanceInput.replace(/[,\s]/g, ''));
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      toast.error('Ingresa un saldo válido (no negativo)');
+    const magnitude = balanceInput;
+    const parsed =
+      magnitude != null && negative && canBeNegative ? -magnitude : magnitude;
+    if (parsed == null || !Number.isFinite(parsed)) {
+      setError('Escribe un monto válido.');
       return;
     }
 
@@ -78,12 +94,13 @@ export default function WalletBalanceDialog({
       Number.isFinite(creditLimit) &&
       parsed > creditLimit
     ) {
-      toast.error('La deuda no puede superar la línea de crédito');
+      setError('La deuda no puede superar la línea de crédito.');
       return;
     }
 
     try {
       setSavingBalance(true);
+      setError(null);
       await clientFetchFromApi(
         `/api/wallets?id=${walletId}`,
         {
@@ -95,21 +112,19 @@ export default function WalletBalanceDialog({
       toast.success(isCredit ? 'Deuda actualizada' : 'Saldo actualizado');
       onSuccess(parsed);
       onOpenChange(false);
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'No se pudo actualizar el saldo',
-      );
-      onOpenChange(false);
+    } catch (err) {
+      // The sheet stays open, so the typed amount is not lost.
+      setError(walletErrorMessage(err, 'No se pudo actualizar el saldo. Intenta de nuevo.'));
     } finally {
       setSavingBalance(false);
     }
   }, [
     balanceInput,
+    canBeNegative,
     context,
     creditLimit,
     isCredit,
+    negative,
     onOpenChange,
     onSuccess,
     walletId,
@@ -136,13 +151,46 @@ export default function WalletBalanceDialog({
           <AmountRow
             id={DETAIL_BALANCE_INPUT_ID}
             label={amountLabel}
-            value={parsedBalance}
-            onChange={(val) => setBalanceInput(val === 0 ? '' : String(val))}
+            value={balanceInput ?? 0}
+            onChange={(val) => {
+              setBalanceInput(val);
+              setError(null);
+            }}
             disabled={savingBalance}
             enterKeyHint="done"
             ariaLabel={isCredit ? 'Nueva deuda utilizada' : 'Nuevo saldo'}
           />
         </div>
+
+        {canBeNegative ? (
+          <div className={`${OVERLAY_GROUPED_CARD_CLASS} px-3 py-2`}>
+            <ToggleField
+              label="Saldo negativo"
+              helper="Actívalo si debes dinero en esta cuenta."
+              checked={negative}
+              disabled={savingBalance}
+              onCheckedChange={(next) => {
+                setNegative(next);
+                setError(null);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {belowZero ? (
+          <OverlayHint>
+            {isCredit
+              ? `Tienes ${formatCurrency(-currentAmount)} a favor en esta tarjeta. Escribe una deuda solo si quieres reemplazar ese saldo.`
+              : `Esta meta está ${formatCurrency(-currentAmount)} debajo de cero. Escribe lo que tienes ahorrado.`}
+          </OverlayHint>
+        ) : null}
+
+        {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
+        {balanceInput === 0 && currentAmount !== 0 ? (
+          <OverlayWarning>
+            {isCredit ? 'La deuda' : 'El saldo'} quedará en {formatCurrency(0)}.
+          </OverlayWarning>
+        ) : null}
 
         {isCredit ? (
           <OverlayHint>
@@ -154,7 +202,7 @@ export default function WalletBalanceDialog({
         <Button
           type="button"
           onClick={handleSaveBalance}
-          disabled={savingBalance}
+          disabled={savingBalance || balanceInput == null}
           className={OVERLAY_PRIMARY_BUTTON_CLASS}
         >
           {savingBalance ? 'Guardando…' : 'Guardar'}

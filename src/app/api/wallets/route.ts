@@ -11,6 +11,7 @@ import {
   updateWalletMetadataForOwner,
   deleteWalletIfUnusedForOwner,
 } from '@/lib/finance/wallet.service';
+import { DomainError } from '@/lib/finance/domain-error';
 import { AssigneeInvalidError } from '@/lib/server/house-members';
 
 export async function GET(request: NextRequest) {
@@ -109,6 +110,10 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
+    if (error instanceof DomainError && error.code === 'NEGATIVE_BALANCE_NOT_ALLOWED') {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
     if (
       error &&
       typeof error === 'object' &&
@@ -165,7 +170,9 @@ export async function DELETE(request: NextRequest) {
           return NextResponse.json(
             {
               error:
-                'La billetera tiene gastos o plantillas asociadas y no puede eliminarse',
+                error instanceof Error
+                  ? error.message
+                  : 'La billetera tiene registros asociados y no puede eliminarse',
             },
             { status: 409 },
           );
@@ -228,6 +235,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (error instanceof AssigneeInvalidError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    if (error instanceof DomainError && error.code === 'NEGATIVE_BALANCE_NOT_ALLOWED') {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 

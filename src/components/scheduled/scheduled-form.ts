@@ -18,7 +18,8 @@ import type { ScheduledRowModel } from './scheduled-rows';
  *
  * An expense picks, per quincena, "No aplica", "Sin día fijo" or a valid day
  * (1ª 1-14, 2ª 15-30). "No aplica" on both means it does not repeat and it
- * lands under Sin programar. `isRecurring` and `applies*` are derived from the
+ * lands under Sin programar. A new expense starts in the 1ª with no fixed day
+ * (MIC-24). `isRecurring` and `applies*` are derived from the
  * two selects. An income repeats in at least one quincena.
  */
 
@@ -72,7 +73,11 @@ export const cardCutoffHint = (
 // Form values
 // ---------------------------------------------------------------------------
 
-const nameSchema = z.string().trim().min(1, 'Escribe un nombre').max(255);
+/** Column size of the name and the origin. */
+export const TEXT_MAX_LENGTH = 255;
+const TOO_LONG = `No puede tener más de ${TEXT_MAX_LENGTH} caracteres`;
+
+const nameSchema = z.string().trim().min(1, 'Escribe un nombre').max(TEXT_MAX_LENGTH, TOO_LONG);
 const categorySchema = z.number().int().positive('Elige una categoría');
 /** Null = variable; the amount row turns an empty field into null. */
 const amountSchema = maxAmountSchema.nullable();
@@ -95,7 +100,7 @@ export const incomeFormSchema = z
     categoryId: categorySchema,
     amount: amountSchema,
     walletId: walletSchema,
-    source: z.string().max(255),
+    source: z.string().max(TEXT_MAX_LENGTH, TOO_LONG),
     first: z.boolean(),
     second: z.boolean(),
     active: z.boolean(),
@@ -182,7 +187,7 @@ export const expenseFormDefaults = (row: ScheduledRowModel | null): ExpenseFormV
       categoryId: 0,
       amount: null,
       walletId: null,
-      first: NOT_APPLICABLE,
+      first: NO_FIXED_DAY,
       second: NOT_APPLICABLE,
       isSubscription: false,
       active: true,

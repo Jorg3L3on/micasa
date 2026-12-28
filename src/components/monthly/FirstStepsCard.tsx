@@ -32,7 +32,7 @@ const ROW_CLASS = cn(
 const DoneRing = () => (
   <span
     aria-hidden
-    className="flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+    className="flex size-6 shrink-0 items-center justify-center rounded-full border border-status-success/45 bg-status-success-soft text-status-success"
   >
     <Check className="size-3" strokeWidth={3} />
   </span>
@@ -41,7 +41,7 @@ const DoneRing = () => (
 const TodoRing = () => (
   <span
     aria-hidden
-    className="size-6 shrink-0 rounded-full border-[1.5px] border-foreground/35"
+    className="size-6 shrink-0 rounded-full border border-foreground/35"
   />
 );
 
@@ -78,7 +78,7 @@ export const FirstStepsCard = ({
   return (
     <section
       aria-labelledby="first-steps-title"
-      className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'mb-5 space-y-3 p-3 sm:p-4')}
+      className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'space-y-3 p-3 sm:p-4')}
     >
       <SectionHeader
         id="first-steps-title"

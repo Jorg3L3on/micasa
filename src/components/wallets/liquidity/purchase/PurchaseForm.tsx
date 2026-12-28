@@ -2,13 +2,9 @@
 
 import { useId } from 'react';
 import { Minus, Plus, ShoppingBag } from 'lucide-react';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
-import { SegmentedControl } from '@/components/segmented-control';
-import { InCardTabs } from '@/components/wallets/liquidity/purchase/InCardTabs';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
+import { InCardTabs } from '@/components/glass/InCardTabs';
+import { WalletSelect } from '@/components/glass/WalletSelect';
 import {
   AmountRow,
   DateStepper,
@@ -20,16 +16,6 @@ import {
 import { SectionHeader } from '@/components/section-header';
 import { Button } from '@/components/ui/button';
 import { CurrencyInput } from '@/components/ui/currency-input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { MSI_MONTH_OPTIONS } from '@/lib/finance/purchase-simulation/constants';
 import type { PurchaseSimulationResult, SimulationWallet } from '@/lib/finance/purchase-simulation/simulate';
 import { formatMoney } from '@/lib/money';
@@ -37,9 +23,7 @@ import { cn } from '@/lib/utils';
 import { PURCHASE_COPY as C } from '@/components/wallets/liquidity/purchase/copy';
 import { roomiestCard, type PurchaseDraft, type PurchaseMode } from '@/components/wallets/liquidity/purchase/use-purchase-simulation';
 
-const CHIP = 'min-h-11 rounded-xl border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
-const chipClass = (on: boolean) =>
-  cn(CHIP, on ? 'border-primary bg-primary text-primary-foreground' : 'border-border/60 bg-white/[0.03] text-foreground hover:bg-white/[0.06]');
+const CHIP = 'min-h-11 border border-border/60 bg-foreground/[0.03] px-3 font-semibold text-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
 const NEW_CREDIT_TERMS = [12, 24, 36, 48, 60, 72];
 const CARD_CREDIT_TERMS = [3, 6, 12, 18, 24];
@@ -50,86 +34,12 @@ export const EXAMPLES: { label: string; patch: Partial<PurchaseDraft> }[] = [
   { label: 'Auto a crédito', patch: { name: 'Auto', total: 300000, mode: 'credito', lender: 'new', creditMonths: 48, rate: 13.9, down: null, extra: 2500 } },
 ];
 
-const walletInfo = (w: SimulationWallet) =>
-  w.isCard
-    ? [w.available != null ? `Disponible ${formatMoney(w.available)}` : null, w.cutoffDay ? `corte ${w.cutoffDay}` : 'sin día de corte', w.dueDay ? `pago ${w.dueDay}` : null]
-        .filter(Boolean)
-        .join(' · ')
-    : `Saldo ${formatMoney(w.balance ?? 0)}`;
-
-/** One select for every wallet choice: trigger shows the chosen one, the menu groups cards and cash/debit. */
-export const WalletSelect = ({
-  label,
-  wallets,
-  value,
-  onChange,
-  showInfo = true,
-  need = 0,
-}: {
-  label: string;
-  wallets: SimulationWallet[];
-  value: number | null;
-  onChange: (id: number) => void;
-  showInfo?: boolean;
-  /** Price the card has to hold: cards whose disponible is lower say "No alcanza". */
-  need?: number;
-}) => {
-  const id = useId();
-  const selected = wallets.find((w) => w.id === value) ?? null;
-  const cards = wallets.filter((w) => w.isCard);
-  const funding = wallets.filter((w) => !w.isCard);
-  const short = (w: SimulationWallet) => w.isCard && need > 0 && w.available != null && w.available < need;
-  const info = (w: SimulationWallet) =>
-    short(w) ? <span className="text-caption text-status-overdue">No alcanza · {walletInfo(w)}</span> : <span className="text-caption text-muted-foreground">{walletInfo(w)}</span>;
-  const item = (w: SimulationWallet) => (
-    <SelectItem key={w.id} value={String(w.id)} className="min-h-11 py-2">
-      <WalletProviderIcon providerIconKey={w.providerIconKey} className="size-6" showTooltipLabel={false} />
-      <span className="flex min-w-0 flex-col items-start">
-        <span className="truncate font-medium">{w.name}</span>
-        {info(w)}
-      </span>
-    </SelectItem>
-  );
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block px-1 text-xs font-medium text-muted-foreground">{label}</label>
-      <Select value={value != null ? String(value) : undefined} onValueChange={(v) => onChange(Number(v))}>
-        <SelectTrigger id={id} className="h-12 w-full rounded-xl border-border/60 bg-card px-3 data-[size=default]:h-12">
-          <SelectValue placeholder="Elige una billetera">
-            {selected ? (
-              <span className="flex min-w-0 items-center gap-2.5">
-                <WalletProviderIcon providerIconKey={selected.providerIconKey} className="size-6" showTooltipLabel={false} />
-                <span className="truncate text-sm font-semibold" title={selected.name}>{selected.name}</span>
-              </span>
-            ) : null}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent position="popper" className="max-h-80">
-          {cards.length > 0 ? (
-            <SelectGroup>
-              <SelectLabel>Tarjetas</SelectLabel>
-              {cards.map(item)}
-            </SelectGroup>
-          ) : null}
-          {funding.length > 0 ? (
-            <SelectGroup>
-              <SelectLabel>Efectivo y débito</SelectLabel>
-              {funding.map(item)}
-            </SelectGroup>
-          ) : null}
-        </SelectContent>
-      </Select>
-      {showInfo && selected ? <p className="mt-1.5 px-1">{info(selected)}</p> : null}
-    </div>
-  );
-};
-
 const MoneyRow = ({ label, value, onChange, trailing }: { label: string; value: number; onChange: (v: number) => void; trailing?: string }) => {
   const id = useId();
   return (
     <GroupedRow label={label} htmlFor={id} labelWidth="wide">
       <div className="flex items-center gap-2">
-        <CurrencyInput id={id} value={value} onChange={onChange} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
+        <CurrencyInput id={id} value={value} onChange={onChange} aria-label={label} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
         {trailing ? <span className="shrink-0 text-caption text-muted-foreground">{trailing}</span> : null}
       </div>
     </GroupedRow>
@@ -148,6 +58,7 @@ export type PurchaseFormProps = {
 
 export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onSeeImpact }: PurchaseFormProps) => {
   const nameId = useId();
+  const rateId = useId();
   const cards = wallets.filter((w) => w.isCard);
   const funding = wallets.filter((w) => !w.isCard);
   const selected = wallets.find((w) => w.id === draft.walletId) ?? null;
@@ -169,7 +80,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           <p className="mb-1.5 px-1 eyebrow text-muted-foreground">{C.examples}</p>
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLES.map((e) => (
-              <button key={e.label} type="button" onClick={() => onChange(e.patch)} className={cn(chipClass(false), 'min-h-9 rounded-full text-xs')}>
+              <button key={e.label} type="button" onClick={() => onChange(e.patch)} className={cn(CHIP, 'rounded-full text-xs')}>
                 {e.label}
               </button>
             ))}
@@ -181,29 +92,19 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
         <GroupedRow label={C.name} htmlFor={nameId}>
           <input id={nameId} value={draft.name} onChange={(e) => onChange({ name: e.target.value })} placeholder={C.namePlaceholder} maxLength={120} className={OVERLAY_ROW_INPUT_CLASS} />
         </GroupedRow>
-        <AmountRow label={C.total} value={draft.total || ''} onChange={(v) => onChange({ total: v })} ariaLabel="Precio total en pesos" grouped />
+        <AmountRow label={C.total} value={draft.total || ''} onChange={(v) => onChange({ total: v })} ariaLabel="Precio total en pesos" />
         <div className="px-3 py-1.5">
           <DateStepper label={C.date} value={draft.date} onChange={(date) => onChange({ date })} />
         </div>
       </div>
       {fieldError?.field === 'total' || fieldError?.field === 'date' ? <OverlayWarning>{fieldError.message}</OverlayWarning> : null}
 
-      <div>
-        <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{C.how}</p>
-        <SegmentedControl
-          value={draft.mode}
-          onValueChange={(mode) => onChange({ mode: mode as PurchaseMode, knownPayment: null })}
-          ariaLabel={C.how}
-          stretch
-          frameClassName={cn(MONTHLY_LIQUID_PANEL_CLASS, 'flex w-full min-w-0 items-center p-1 sm:p-1.5')}
-          wrapperClassName="min-w-0 flex-1"
-          listClassName="w-full"
-          triggerClassName="px-1.5 text-xs leading-tight sm:text-sm"
-          indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-          activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
-          options={modes.map((m) => ({ value: m.id, label: m.label, ariaLabel: m.ariaLabel }))}
-        />
-      </div>
+      <InCardTabs
+        label={C.how}
+        value={draft.mode}
+        options={modes.map((m) => ({ value: m.id, label: m.label, ariaLabel: m.ariaLabel }))}
+        onChange={(mode) => onChange({ mode, knownPayment: null })}
+      />
 
       {draft.mode !== 'credito' ? (
         <WalletSelect
@@ -226,19 +127,21 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
 
       {draft.mode === 'credito' ? (
         <div className="flex flex-col gap-3">
-          <InCardTabs
-            label={C.lender}
-            value={isNew ? 'new' : 'card'}
-            options={[
-              { value: 'new', label: C.lenderNewShort, ariaLabel: C.lenderNew },
-              ...(cards.length > 0 ? [{ value: 'card', label: C.lenderCard }] : []),
-            ]}
-            onChange={(v) => {
-              const card = roomiestCard(wallets);
-              if (v === 'new') onChange({ lender: 'new', creditMonths: 48, rate: 13.9 });
-              else if (card) onChange({ lender: card.id, creditMonths: 12, rate: card.aprAnnualPct ?? 40 });
-            }}
-          />
+          {cards.length > 0 ? (
+            <InCardTabs
+              label={C.lender}
+              value={isNew ? 'new' : 'card'}
+              options={[
+                { value: 'new', label: C.lenderNewShort, ariaLabel: C.lenderNew },
+                { value: 'card', label: C.lenderCard },
+              ]}
+              onChange={(v) => {
+                const card = roomiestCard(wallets);
+                if (v === 'new') onChange({ lender: 'new', creditMonths: 48, rate: 13.9 });
+                else if (card) onChange({ lender: card.id, creditMonths: 12, rate: card.aprAnnualPct ?? 40 });
+              }}
+            />
+          ) : null}
           {!isNew ? (
             <WalletSelect
               label={C.whichCard}
@@ -256,13 +159,14 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           />
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
             {draft.knownPayment == null ? (
-              <GroupedRow label={C.rate} labelWidth="wide">
+              <GroupedRow label={C.rate} htmlFor={rateId} labelWidth="wide">
                 <div className="flex items-center gap-2">
-                  <span className="flex-1 text-sm font-bold tabular-nums">{draft.rate.toFixed(1)} %</span>
-                  <Button type="button" variant="outline" size="icon" className="size-10 rounded-xl" aria-label={C.rateDown} onClick={() => onChange({ rate: Math.max(0, Math.round((draft.rate - 0.5) * 10) / 10) })}>
+                  <CurrencyInput id={rateId} hideSymbol value={draft.rate} onChange={(rate) => onChange({ rate })} aria-label={C.rate} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
+                  <span className="shrink-0 text-sm text-muted-foreground" aria-hidden>%</span>
+                  <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 rounded-xl" aria-label={C.rateDown} onClick={() => onChange({ rate: Math.max(0, Math.round((draft.rate - 0.5) * 10) / 10) })}>
                     <Minus className="size-4" aria-hidden />
                   </Button>
-                  <Button type="button" variant="outline" size="icon" className="size-10 rounded-xl" aria-label={C.rateUp} onClick={() => onChange({ rate: Math.round((draft.rate + 0.5) * 10) / 10 })}>
+                  <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 rounded-xl" aria-label={C.rateUp} onClick={() => onChange({ rate: Math.round((draft.rate + 0.5) * 10) / 10 })}>
                     <Plus className="size-4" aria-hidden />
                   </Button>
                 </div>
@@ -286,7 +190,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           <button
             type="button"
             onClick={() => onChange({ knownPayment: draft.knownPayment == null ? Math.round(result?.plan.regularPayment ?? 0) || 1000 : null })}
-            className="self-start px-1 text-xs font-semibold text-primary-text underline underline-offset-4"
+            className="min-h-11 self-start px-1 text-xs font-semibold text-primary-text underline underline-offset-4"
           >
             {draft.knownPayment == null ? C.knowPayment : C.useRate}
           </button>
@@ -302,7 +206,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
       {fieldError && fieldError.field !== 'total' && fieldError.field !== 'date' ? <OverlayWarning>{fieldError.message}</OverlayWarning> : null}
 
       {onSeeImpact ? (
-        <Button type="button" className="h-11 w-full rounded-xl md:hidden" onClick={onSeeImpact} disabled={!(draft.total > 0)}>
+        <Button type="button" className="h-11 w-full rounded-xl md:hidden" onClick={onSeeImpact} disabled={!(draft.total > 0) || fieldError != null}>
           {C.seeImpact}
         </Button>
       ) : null}

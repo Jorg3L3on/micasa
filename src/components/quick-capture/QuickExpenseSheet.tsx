@@ -14,25 +14,26 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ToggleField } from '@/components/ui/toggle';
-import { useFinanceContext } from '@/context/finance-context';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import {
   quickExpenseSchema,
   type QuickExpenseFormValues,
 } from '@/schemas/transaction.schema';
-import type { CategoryOption, PaymentMethodOption } from '@/types/catalog';
 import { formatMonthInPhrase, todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
-import { isGoalWalletType } from '@/domain/payment-method';
+import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { paidExpenseExceedsWalletBalance } from '@/lib/finance/expense-wallet-balance';
-import {
-  InsufficientWalletExpenseDialog,
-  InsufficientWalletExpenseNotice,
-} from '@/components/expenses/insufficient-wallet-expense';
+import { InsufficientWalletExpenseDialog } from '@/components/expenses/insufficient-wallet-expense';
 import { formatCurrency } from '@/lib/utils';
+import { walletOptionAmount } from '@/lib/ui/wallet-option-amount';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
+import {
+  CatalogErrorNotice,
+  CatalogRetryButton,
+  DraftNotice,
+  NoWalletNotice,
+} from '@/components/quick-capture/QuickFormNotices';
+import { useQuickCatalogs, useQuickDraft } from '@/components/quick-capture/use-quick-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   DateStepper,
@@ -78,13 +79,15 @@ export function QuickExpenseSheet({
   onSave,
   error,
 }: QuickExpenseSheetProps) {
-  const { context } = useFinanceContext();
-  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>(
-    [],
-  );
+  const {
+    loading,
+    failed,
+    retry,
+    categories,
+    wallets: expenseWallets,
+    withoutWallets,
+  } = useQuickCatalogs(open, '/api/categories', { includeCards: true });
 
   const form = useForm<QuickExpenseFormValues>({
     resolver: zodResolver(quickExpenseSchema) as never,
@@ -103,50 +106,7 @@ export function QuickExpenseSheet({
     [dateValue],
   );
 
-  const expenseWallets = useMemo(
-    () =>
-      paymentMethods.filter(
-        (pm) =>
-          !isGoalWalletType(pm.type) &&
-          (pm.type === 'CASH' || pm.type === 'DEBIT_CARD'),
-      ),
-    [paymentMethods],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    form.reset(emptyValues());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on open
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [categoriesData, paymentMethodsData] = await Promise.all([
-          clientFetchFromApi<CategoryOption[]>(
-            '/api/categories',
-            undefined,
-            context,
-          ),
-          getPaymentMethodOptions(context),
-        ]);
-        if (cancelled) return;
-        setCategories(categoriesData);
-        setPaymentMethods(paymentMethodsData);
-      } catch (err) {
-        console.error('Error fetching quick expense catalogs:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void fetchData();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, context]);
+  const draft = useQuickDraft(form, open, emptyValues);
 
   useEffect(() => {
     if (!open || loading) return;
@@ -156,12 +116,13 @@ export function QuickExpenseSheet({
     form.setValue('paymentMethodId', expenseWallets[0].id, {
       shouldValidate: true,
     });
-  }, [open, loading, expenseWallets, form]);
+  }, [open, loading, expenseWallets, form, draft.restored]);
 
   const selectedWallet = useMemo(
     () => expenseWallets.find((pm) => pm.id === Number(selectedWalletId)),
     [expenseWallets, selectedWalletId],
   );
+  const isCardSelected = isCreditOrStoreCardWalletType(selectedWallet?.type);
   const fundingBalance = Number(selectedWallet?.amount ?? 0);
   const exceedsFundingBalance =
     Boolean(applyWalletDelta) &&
@@ -184,16 +145,15 @@ export function QuickExpenseSheet({
         ...values,
         applyWalletDelta: exceedsFundingBalance ? false : values.applyWalletDelta,
       });
-      setConfirmWithoutDelta(false);
+      draft.markSaved();
+    } catch {
+      // The host shows it through `error`.
     } finally {
+      // Closed on a failure too, or it would cover the message.
+      setConfirmWithoutDelta(false);
       setSubmitting(false);
     }
   });
-
-  const walletHint =
-    expenseWallets.length === 0
-      ? 'Necesitas una billetera de efectivo o débito.'
-      : 'De aquí sale el gasto. Si hay varias, elige una; no se asigna sola.';
 
   return (
     <>
@@ -209,6 +169,8 @@ export function QuickExpenseSheet({
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <OverlayHint role="status">{preview}</OverlayHint>
 
+            {draft.restored ? <DraftNotice onStartOver={draft.startOver} /> : null}
+            {failed ? <CatalogErrorNotice /> : null}
             {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
             <div className={OVERLAY_GROUPED_CARD_CLASS}>
@@ -277,15 +239,20 @@ export function QuickExpenseSheet({
                       <Select
                         value={field.value ? String(field.value) : undefined}
                         onOpenChange={handleSelectOpenChange}
-                        onValueChange={(value) =>
-                          field.onChange(parseInt(value, 10))
-                        }
+                        onValueChange={(value) => {
+                          if (!value) return;
+                          const id = parseInt(value, 10);
+                          field.onChange(id);
+                          // A card is charged at the moment of buying, as in Agregar movimiento.
+                          const type = expenseWallets.find((pm) => pm.id === id)?.type;
+                          if (isCreditOrStoreCardWalletType(type)) form.setValue('isPaid', true);
+                        }}
                         disabled={loading || submitting}
                       >
                         <FormControl>
                           <SelectTrigger
                             className={OVERLAY_ROW_TRIGGER_CLASS}
-                            aria-label="Billetera de efectivo o débito"
+                            aria-label="Billetera o tarjeta"
                           >
                             <SelectValue placeholder="Selecciona">
                               {selected ? (
@@ -308,7 +275,7 @@ export function QuickExpenseSheet({
                                   iconClassName="h-5 w-5 rounded-md"
                                 />
                                 <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                                  {formatCurrency(pm.amount ?? 0)}
+                                  {walletOptionAmount(pm)}
                                 </span>
                               </span>
                             </SelectItem>
@@ -343,57 +310,58 @@ export function QuickExpenseSheet({
               />
             </div>
 
-            <OverlayHint>{walletHint}</OverlayHint>
-
-            {exceedsFundingBalance && selectedWallet ? (
-              <InsufficientWalletExpenseNotice
-                walletName={selectedWallet.name}
-                balance={fundingBalance}
-                amount={Number(selectedAmount || 0)}
-              />
-            ) : null}
+            {withoutWallets ? <NoWalletNotice /> : null}
 
             <ToggleField
               layout="row"
               className="px-3"
-              label="¿Ya se pagó?"
+              label={isCardSelected ? '¿Ya se cargó a la tarjeta?' : '¿Ya se pagó?'}
               helper={
-                isPaid
-                  ? 'Se descuenta de la billetera elegida'
-                  : 'Queda planificado en esa quincena; la billetera no se mueve hasta pagarlo'
+                isCardSelected
+                  ? isPaid
+                    ? 'Se registra como compra de la tarjeta en esa fecha'
+                    : 'Queda planificado en esa quincena; la deuda no cambia hasta marcarlo pagado'
+                  : isPaid
+                    ? 'Se registra como pagado en esa fecha'
+                    : 'Queda planificado en esa quincena; la billetera no se mueve hasta pagarlo'
               }
               checked={Boolean(isPaid)}
               onCheckedChange={(checked) => form.setValue('isPaid', checked)}
               disabled={loading || submitting}
-              aria-label="Gasto pagado"
             />
 
             {isPaid ? (
               <ToggleField
                 layout="row"
                 className="px-3"
-                label="Descontar de la billetera"
+                label={isCardSelected ? 'Sumar a la deuda de la tarjeta' : 'Descontar de la billetera'}
                 helper={
-                  applyWalletDelta
+                  isCardSelected
+                    ? applyWalletDelta
+                      ? 'Se sumará a lo que debes en la tarjeta. Apaga esto si la deuda ya incluye la compra.'
+                      : 'La deuda ya está al día: solo se registra el gasto.'
+                    : exceedsFundingBalance && selectedWallet
+                    ? `${selectedWallet.name} tiene ${formatCurrency(fundingBalance)}. El gasto supera el saldo, así que se registra sin descontarlo.`
+                    : applyWalletDelta
                     ? 'Se restará del saldo. Apaga esto si el saldo ya incluye el pago.'
                     : 'El saldo ya está al día: solo se registra el gasto.'
                 }
-                checked={Boolean(applyWalletDelta)}
+                checked={Boolean(applyWalletDelta) && !exceedsFundingBalance}
                 onCheckedChange={(checked) =>
                   form.setValue('applyWalletDelta', checked)
                 }
-                disabled={loading || submitting}
-                aria-label="Descontar de la billetera"
+                disabled={loading || submitting || exceedsFundingBalance}
               />
             ) : null}
 
             <Button
               type="submit"
-              disabled={submitting || loading}
+              disabled={submitting || loading || failed}
               className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
               {submitting ? 'Guardando…' : 'Guardar'}
             </Button>
+            {failed ? <CatalogRetryButton onRetry={retry} /> : null}
           </form>
         </Form>
       )}

@@ -1,28 +1,22 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { getCurrentMonthlyPanelHref } from '@/lib/fortnight-calendar';
+import { MicasaMark } from '@/components/brand/micasa-mark';
+import { PageState } from '@/components/glass/PageState';
 
 export const metadata: Metadata = {
   title: 'Página no encontrada',
 };
 
+/** `/` is the landing for a guest and the panel for a signed-in person. */
 export default function NotFound() {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardContent className="flex flex-col items-center justify-center gap-4 py-12 text-center">
-          <p className="text-2xl font-semibold tracking-tight">404</p>
-          <p className="text-muted-foreground">
-            No encontramos esta página. Puede que el enlace esté roto o que la
-            ruta ya no exista.
-          </p>
-          <Button asChild variant="outline">
-            <Link href={getCurrentMonthlyPanelHref()}>Volver al inicio</Link>
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
+    <main className="flex min-h-svh flex-col items-center justify-center gap-6 p-6">
+      <MicasaMark className="size-11" />
+      <PageState
+        kind="not-found"
+        title="No encontramos esta página"
+        description="Puede que el enlace esté roto o que la página ya no exista."
+        action={{ label: 'Volver al inicio', href: '/' }}
+      />
+    </main>
   );
 }

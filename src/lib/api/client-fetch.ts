@@ -1,6 +1,7 @@
 'use client';
 
 import type { FinanceContextType } from '@/types/finance-context';
+import { sharedRead, trackWrite } from '@/lib/api/data-version';
 import {
   NETWORK_ERROR_MESSAGE,
   isBrowserNetworkError,
@@ -17,8 +18,6 @@ type ApiErrorResponse = {
   /** Request field the error belongs to, when the route can pin it to one. */
   field?: string;
   index?: number | null;
-  hint?: string;
-  parse_warnings?: string[];
 };
 
 export type ClientApiError = Error & {
@@ -27,8 +26,6 @@ export type ClientApiError = Error & {
   code?: string;
   field?: string;
   index?: number | null;
-  hint?: string;
-  parse_warnings?: string[];
 };
 
 /**
@@ -113,6 +110,35 @@ export async function clientFetchFromApi<T>(
   options?: RequestInit,
   context?: FinanceContextType,
 ): Promise<T> {
+  const request = async (): Promise<T> =>
+    (await requestFromApi(endpoint, options, context)).json();
+  const isRead = !options?.method || options.method.toUpperCase() === 'GET';
+  return isRead ? request() : trackWrite(request);
+}
+
+/**
+ * GET for the screens people go back to. With `reuse` it may answer from
+ * memory for up to 30 s (see `data-version.ts`); without it always asks the
+ * server. Use `reuse` only when a screen opens, never for a refresh.
+ */
+export async function clientReadFromApi<T>(
+  endpoint: string,
+  context: FinanceContextType | undefined,
+  { reuse }: { reuse: boolean },
+): Promise<T> {
+  const body = await sharedRead(
+    `${endpoint}|${buildOwnerQuery(context)}`,
+    async () => (await requestFromApi(endpoint, undefined, context)).text(),
+    reuse,
+  );
+  return JSON.parse(body) as T;
+}
+
+async function requestFromApi(
+  endpoint: string,
+  options?: RequestInit,
+  context?: FinanceContextType,
+): Promise<Response> {
   let url = endpoint;
   const ownerParams = buildOwnerQuery(context);
   if (ownerParams.toString()) {
@@ -184,83 +210,5 @@ export async function clientFetchFromApi<T>(
     throw error;
   }
 
-  return res.json();
-}
-
-/**
- * POST multipart (e.g. file upload). Do not set Content-Type — the browser sets the boundary.
- */
-export async function clientFetchMultipartJson<T>(
-  endpoint: string,
-  formData: FormData,
-  context?: FinanceContextType,
-): Promise<T> {
-  let url = endpoint;
-  const ownerParams = buildOwnerQuery(context);
-  if (ownerParams.toString()) {
-    const separator = endpoint.includes('?') ? '&' : '?';
-    url = `${endpoint}${separator}${ownerParams.toString()}`;
-  }
-
-  const baseUrl = getClientApiBaseUrl();
-  let res: Response;
-  try {
-    res = await fetch(`${baseUrl}${url}`, {
-      method: 'POST',
-      body: formData,
-      credentials: 'include',
-    });
-  } catch (error) {
-    if (isBrowserNetworkError(error)) {
-      throw new Error(NETWORK_ERROR_MESSAGE);
-    }
-    throw error;
-  }
-
-  if (!res.ok) {
-    let failureReason = `No se pudo completar la solicitud (${endpoint})`;
-    if (res.status === 413) {
-      failureReason =
-        'El archivo supera el límite de tamaño del servidor o del proxy (p. ej. nginx, Vercel). Prueba en local, sube un CSV más pequeño o aumenta client_max_body_size / el límite de tu proveedor.';
-    }
-    let errorDetails: ApiErrorDetail[] | undefined;
-    let hint: string | undefined;
-    let parseWarnings: string[] | undefined;
-    try {
-      const error = (await res.json()) as ApiErrorResponse;
-      if (error.error) {
-        failureReason = isBrowserNetworkError(new Error(error.error))
-          ? NETWORK_ERROR_MESSAGE
-          : error.error;
-      }
-      if (typeof error.hint === 'string' && error.hint.trim()) {
-        hint = error.hint.trim();
-      }
-      if (Array.isArray(error.parse_warnings) && error.parse_warnings.length > 0) {
-        parseWarnings = error.parse_warnings;
-      }
-      if (error.details && Array.isArray(error.details)) {
-        errorDetails = error.details;
-        if (errorDetails && errorDetails.length > 0) {
-          failureReason = error.details
-            .map((detail) =>
-              typeof detail === 'string'
-                ? detail
-                : (detail.message ?? 'Error en los datos enviados'),
-            )
-            .join(', ');
-        }
-      }
-    } catch {
-      // keep default message (incl. 413 hint when JSON body is empty)
-    }
-    const error = new Error(failureReason) as ClientApiError;
-    error.status = res.status;
-    error.details = errorDetails;
-    if (hint) error.hint = hint;
-    if (parseWarnings) error.parse_warnings = parseWarnings;
-    throw error;
-  }
-
-  return res.json();
+  return res;
 }

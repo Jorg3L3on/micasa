@@ -65,7 +65,7 @@ export const AuthFieldHint = ({
     id={id}
     className={cn(
       'mt-1.5 flex items-center gap-1.5 text-caption',
-      tone === 'error' && 'text-status-expense',
+      tone === 'error' && 'text-status-overdue',
       tone === 'success' && 'text-status-success',
       tone === 'muted' && 'text-muted-foreground',
     )}

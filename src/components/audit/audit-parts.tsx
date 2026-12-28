@@ -1,10 +1,10 @@
 'use client';
 
 import { Bot, Database, LifeBuoy } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { GlassInset } from '@/components/glass/GlassInset';
+import { StatusChip } from '@/components/glass/StatusChip';
+import { Skeleton } from '@/components/ui/skeleton';
 import { SOURCE_LABELS } from '@/lib/audit/labels';
-import { STATUS_BADGE_CLASS, STATUS_NEUTRAL_BADGE_CLASS } from '@/lib/status-tone';
-import { cn } from '@/lib/utils';
 import type { AuditActorDto, AuditChangeDto } from '@/types/audit';
 
 /** Who, as people read it: the name, or "Fuera de la app" / "Sistema". */
@@ -14,42 +14,54 @@ export const auditActorName = (actor: AuditActorDto): string => {
   return actor.source === 'SYSTEM' ? 'Sistema' : 'Alguien';
 };
 
-/** Origin badge; plain app edits by a person carry none. */
+/** Origin chip; plain app edits by a person carry none. */
 export function AuditSourceBadge({ actor, className }: { actor: AuditActorDto; className?: string }) {
   if (actor.missingActor) {
     return (
-      <Badge variant="outline" className={cn(STATUS_BADGE_CLASS.pending, 'gap-1', className)}>
-        <Database className="h-3 w-3" aria-hidden />
+      <StatusChip tone="pending" icon={Database} className={className}>
         Fuera de la app
-      </Badge>
+      </StatusChip>
     );
   }
   if (actor.source === 'AGENT') {
     return (
-      <Badge variant="outline" className={cn(STATUS_BADGE_CLASS.info, 'gap-1', className)} title={actor.tool ?? undefined}>
-        <Bot className="h-3 w-3" aria-hidden />
-        {actor.agent ? `Agente · ${actor.agent}` : SOURCE_LABELS.AGENT}
-      </Badge>
+      <StatusChip tone="info" icon={Bot} className={className}>
+        {actor.agent ? `Asistente · ${actor.agent}` : 'Asistente'}
+      </StatusChip>
     );
   }
   if (actor.source === 'ADMIN') {
     return (
-      <Badge variant="outline" className={cn(STATUS_NEUTRAL_BADGE_CLASS, 'gap-1', className)}>
-        <LifeBuoy className="h-3 w-3" aria-hidden />
+      <StatusChip tone="neutral" icon={LifeBuoy} className={className}>
         {SOURCE_LABELS.ADMIN}
-      </Badge>
+      </StatusChip>
     );
   }
   // A nameless system write already reads "Sistema"; only label named ones.
   if (actor.source === 'SYSTEM' && actor.name) {
     return (
-      <Badge variant="outline" className={cn(STATUS_NEUTRAL_BADGE_CLASS, className)}>
+      <StatusChip tone="neutral" className={className}>
         {SOURCE_LABELS.SYSTEM}
-      </Badge>
+      </StatusChip>
     );
   }
   return null;
 }
+
+/** Rows still to come: a round avatar and two lines, like the real ones. */
+export const AuditRowsSkeleton = ({ label, rows = 5 }: { label: string; rows?: number }) => (
+  <div aria-busy="true" aria-label={label} className="divide-y divide-border/40">
+    {Array.from({ length: rows }).map((_, index) => (
+      <div key={index} className="flex min-h-14 items-center gap-3 px-1">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <Skeleton className="h-3 w-3/5 rounded-full" />
+          <Skeleton className="h-2.5 w-1/4 rounded-full" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
 
 /** Campo / Antes / Después. Stacks per field so it never scrolls sideways. */
 export function AuditChangeTable({ changes }: { changes: AuditChangeDto[] }) {
@@ -57,7 +69,7 @@ export function AuditChangeTable({ changes }: { changes: AuditChangeDto[] }) {
     return <p className="px-1 text-caption text-muted-foreground">Sin campos visibles en este cambio.</p>;
   }
   return (
-    <dl className="divide-y divide-border/60 rounded-xl border border-border/60 bg-card">
+    <GlassInset as="dl" className="divide-y divide-border/40 overflow-hidden p-0">
       {changes.map((change) => (
         <div key={change.field} className="grid gap-1 px-3 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3">
           <dt className="text-caption font-medium text-muted-foreground sm:pt-0.5">{change.label}</dt>
@@ -77,6 +89,6 @@ export function AuditChangeTable({ changes }: { changes: AuditChangeDto[] }) {
           </dd>
         </div>
       ))}
-    </dl>
+    </GlassInset>
   );
 }

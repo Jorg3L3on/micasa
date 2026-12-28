@@ -10,7 +10,8 @@ const NAV = [
 ] as const;
 
 /**
- * Floating glass pill. Section links hide under 900px, Iniciar sesión under 520px.
+ * Floating glass pill. Section links hide under 900px; up to 520px
+ * "Iniciar sesión" shortens to "Entrar".
  * The slot is a zero-height sticky box, so the pill floats over the hero.
  */
 export const LandingHeader = () => {
@@ -32,7 +33,8 @@ export const LandingHeader = () => {
 
         <div className="mc-header-actions">
           <Link href="/login" className="mc-login">
-            Iniciar sesión
+            <span className="mc-login-full">Iniciar sesión</span>
+            <span className="mc-login-short">Entrar</span>
           </Link>
           <Link href="/register" className="mc-cta">
             Crear cuenta

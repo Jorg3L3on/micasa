@@ -1,0 +1,147 @@
+/** @vitest-environment jsdom */
+
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HouseTransferDetailDto } from '@/types/house-transfer';
+
+const mocks = vi.hoisted(() => ({
+  context: { context: { type: 'user', id: 1 } },
+  get: vi.fn(),
+  correct: vi.fn(),
+  undo: vi.fn(),
+  receive: vi.fn(),
+  wallets: vi.fn(),
+}));
+vi.mock('@/context/finance-context', () => ({ useFinanceContext: () => mocks.context }));
+vi.mock('@/lib/api/wallets', () => ({ getPaymentMethodOptions: mocks.wallets }));
+vi.mock('@/lib/api/house-transfers', () => ({
+  getHouseTransfer: mocks.get,
+  correctHouseTransfer: mocks.correct,
+  undoHouseTransfer: mocks.undo,
+  receiveHouseTransfer: mocks.receive,
+}));
+
+import { HouseTransferDialogs } from '@/components/transfers/HouseTransferDialogs';
+import {
+  transferBalanceChanges,
+  undoTransferCopy,
+} from '@/components/transfers/house-transfer-copy';
+
+const transfer: HouseTransferDetailDto = {
+  id: 4, amount: 300, date: '2026-12-18', note: 'Renta', userName: 'Ana', houseId: 9,
+  houseName: 'Casa', version: 'v1', canChange: true, canReceive: false, lockedReason: null,
+  personal: { walletName: 'BBVA', balance: 700 },
+  house: { walletName: 'Banco', balance: 100 },
+};
+const pending = { ...transfer, canReceive: true, house: null };
+
+describe('transfer copy', () => {
+  it('says how much each wallet moves, also below zero', () => {
+    expect(undoTransferCopy(transfer)).toBe(
+      'Se borran tu gasto y el ingreso de Casa. BBVA recibe $300.00: pasa de $700.00 a $1,000.00. Banco pierde $300.00: pasa de $100.00 a -$200.00. No se puede recuperar.',
+    );
+  });
+
+  it('says which balance stays when the money never moved', () => {
+    expect(transferBalanceChanges({ ...pending, personal: null }, 0)).toEqual([
+      expect.stringMatching(/^Tu saldo no cambia/),
+      expect.stringMatching(/^El saldo de la casa no cambia/),
+    ]);
+    expect(transferBalanceChanges(transfer, 300)).toEqual([]);
+  });
+});
+
+describe('HouseTransferDialogs', () => {
+  const onChanged = vi.fn();
+  const Harness = () => {
+    const [open, setOpen] = useState(true);
+    return (
+      <HouseTransferDialogs
+        transferId={4}
+        open={open}
+        onClose={() => setOpen(false)}
+        onChanged={onChanged}
+      />
+    );
+  };
+  const press = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.get.mockResolvedValue(transfer);
+    mocks.wallets.mockResolvedValue([
+      { id: 5, name: 'Caja', type: 'CASH', amount: 50 },
+      { id: 6, name: 'Viaje', type: 'GOAL', amount: 10 },
+    ]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('undoes only after confirming, with the version it showed', async () => {
+    mocks.undo.mockResolvedValue(undefined);
+    render(<Harness />);
+    await press('Deshacer');
+    await screen.findByRole('dialog', { name: 'Deshacer transferencia' });
+    expect(screen.getAllByText(/BBVA recibe \$300\.00/)).not.toHaveLength(0);
+    expect(mocks.undo).not.toHaveBeenCalled();
+    await press('Deshacer');
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(mocks.undo).toHaveBeenCalledWith(4, 'v1', mocks.context.context);
+  });
+
+  it('stays open with the reason when the server refuses', async () => {
+    mocks.undo.mockRejectedValue(new Error('La transferencia cambió.'));
+    render(<Harness />);
+    await press('Deshacer');
+    await screen.findByRole('dialog', { name: 'Deshacer transferencia' });
+    await press('Deshacer');
+    expect(await screen.findByText('La transferencia cambió.')).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('corrects only what changed', async () => {
+    mocks.correct.mockResolvedValue(undefined);
+    render(<Harness />);
+    await press('Corregir');
+    fireEvent.change(await screen.findByPlaceholderText('Ej. renta, súper'), { target: { value: 'Luz' } });
+    await press('Guardar');
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(mocks.correct).toHaveBeenCalledWith(4, { version: 'v1', note: 'Luz' }, mocks.context.context);
+  });
+
+  it('receives in a wallet of the house, goals left out', async () => {
+    mocks.get.mockResolvedValue(pending);
+    mocks.receive.mockResolvedValue(undefined);
+    render(<Harness />);
+    await press('Recibir en la casa');
+    // The only cash or debit wallet is already chosen.
+    expect(await screen.findByText(/Caja pasa de \$50\.00 a \$350\.00/)).toBeTruthy();
+    expect(mocks.wallets).toHaveBeenCalledWith({ type: 'house', id: 9 });
+    await press('Recibir');
+    await waitFor(() => expect(mocks.receive).toHaveBeenCalledWith(4, 5, mocks.context.context));
+  });
+
+  it('offers nothing to who did not make it, and says why', async () => {
+    mocks.get.mockResolvedValue({ ...transfer, canChange: false, personal: null, lockedReason: 'La hizo Ana.' });
+    render(<Harness />);
+    expect(await screen.findByText('La hizo Ana.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Corregir' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull();
+  });
+
+  it('can retry when it does not load', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('Sin conexión.'));
+    render(<Harness />);
+    await screen.findByText('Sin conexión.');
+    await press('Reintentar');
+    expect(await screen.findByRole('button', { name: 'Corregir' })).toBeTruthy();
+  });
+});

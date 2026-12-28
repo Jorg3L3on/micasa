@@ -56,6 +56,7 @@ import { resolveWalletAssignee } from '@/lib/server/wallets/resolve-wallet-assig
 import { parseWalletProviderIconKey } from '@/lib/wallet-provider-icons';
 import type { WalletListItem } from '@/types/catalog';
 import { DomainError } from '@/lib/finance/domain-error';
+import { findWalletUsage, walletInUseMessage } from '@/lib/finance/wallet-usage';
 
 const ASSIGNEE_INCLUDE = {
   assignee: { select: { id: true, name: true } },
@@ -342,6 +343,19 @@ export async function createWalletForOwner(
   });
 }
 
+/** Efectivo y débito pueden quedar en negativo; metas y deuda de tarjeta no. */
+export function assertWalletBalanceAllowed(
+  type: PaymentMethodType,
+  amount: number,
+) {
+  if (amount < 0 && !isFundingWalletType(type)) {
+    throw new DomainError(
+      'NEGATIVE_BALANCE_NOT_ALLOWED',
+      'Solo efectivo y débito pueden tener saldo negativo.',
+    );
+  }
+}
+
 export async function updateWalletMetadataForOwner(
   id: number,
   data: UpdateWalletInput,
@@ -378,6 +392,13 @@ export async function updateWalletMetadataForOwner(
   }
 
   const effectiveType = (data.type ?? existing.type) as PaymentMethodType;
+  const storedAmount = Number(existing.amount);
+  const nextAmount = data.amount ?? storedAmount;
+  // A balance that was already there (a card with money in favor) never blocks
+  // other edits: only a new amount or a new type can leave a disallowed balance.
+  if (nextAmount !== storedAmount || effectiveType !== existing.type) {
+    assertWalletBalanceAllowed(effectiveType, nextAmount);
+  }
   const {
     goal_amount: goalAmountPatch,
     goal_due_date: goalDueDatePatch,
@@ -477,15 +498,9 @@ export async function deleteWalletIfUnusedForOwner(
   if (!existing) {
     throw new DomainError('P2025', 'Wallet not found');
   }
-  const relatedExpense = await prisma.expense.findFirst({
-    where: { wallet_id: id },
-  });
-  const relatedExpenseTemplate = await prisma.expenseTemplate.findFirst({
-    where: { wallet_id: id },
-  });
-
-  if (relatedExpense || relatedExpenseTemplate) {
-    throw new DomainError('WALLET_IN_USE', 'La billetera tiene gastos o plantillas asociadas y no puede eliminarse');
+  const usage = await findWalletUsage(id);
+  if (usage.length > 0) {
+    throw new DomainError('WALLET_IN_USE', walletInUseMessage('La billetera', usage));
   }
 
   await prisma.wallet.delete({ where: { id } });

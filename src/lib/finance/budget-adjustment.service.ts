@@ -8,6 +8,7 @@ import {
 } from '@/lib/fortnight-calendar';
 import { DomainError } from '@/lib/finance/domain-error';
 import { splitTotalAcrossAllocations } from '@/lib/finance/budget-fortnight-effective';
+import { getMonthlyBudgetPanel } from '@/lib/finance/monthly-budget-panel.service';
 import type { BudgetFortnightAdjustmentInput } from '@/schemas/budget.schema';
 
 /**
@@ -50,6 +51,44 @@ async function findOwnedBudget(budgetId: number, ownerFilter: OwnerFilter) {
   return budget;
 }
 
+type AdjustedAllocation = { wallet_id: number | null; category_id: number; amount: number };
+
+/** What Panel shows of a budget in a quincena, if anything. */
+async function findPanelBudget(
+  budgetId: number,
+  ownerFilter: OwnerFilter,
+  ref: CalendarFortnightRef,
+) {
+  const panel = await getMonthlyBudgetPanel(ownerFilter, ref.year, ref.month);
+  const scope = ref.period === 'FIRST' ? panel.first : panel.second;
+  return scope.budgets.find((budget) => budget.budgetId === budgetId);
+}
+
+/**
+ * The categories a new total is split across. In the quincena in progress a week
+ * or day that closed keeps the categories it had, and those count too.
+ */
+async function loadQuincenaShares(
+  budget: Awaited<ReturnType<typeof findOwnedBudget>>,
+  ownerFilter: OwnerFilter,
+  ref: CalendarFortnightRef,
+  isCurrent: boolean,
+): Promise<AdjustedAllocation[]> {
+  const shares = budget.allocations.map((a) => ({
+    wallet_id: a.wallet_id,
+    category_id: a.category_id,
+    amount: Number(a.amount),
+  }));
+  if (!isCurrent || (budget.frequency !== 'WEEKLY' && budget.frequency !== 'DAILY')) return shares;
+  const rows = (await findPanelBudget(budget.id, ownerFilter, ref))?.categories ?? [];
+  if (rows.length === 0) return shares;
+  return rows.map((row) => ({
+    wallet_id: row.walletId,
+    category_id: row.categoryId,
+    amount: row.templateBudgeted,
+  }));
+}
+
 export async function setBudgetFortnightAdjustment(
   budgetId: number,
   ownerFilter: OwnerFilter,
@@ -65,8 +104,8 @@ export async function setBudgetFortnightAdjustment(
 
   const budget = await findOwnedBudget(budgetId, ownerFilter);
   const isCurrent = sameRef(ref, getCurrentCalendarFortnightRef(asOf));
-  // A deactivated recurrent budget still runs the quincena that covers today.
-  if (!budget.active && !(budget.recurrent && isCurrent)) {
+  // A paused budget can still have periods in the quincena in progress.
+  if (!budget.active && !(isCurrent && (await findPanelBudget(budgetId, ownerFilter, ref)))) {
     throw new DomainError(
       'BUDGET_INACTIVE',
       'El presupuesto está desactivado para esa quincena.',
@@ -74,20 +113,15 @@ export async function setBudgetFortnightAdjustment(
     );
   }
 
-  const allocations =
-    input.kind === 'PAUSE'
-      ? []
-      : (() => {
-          const parts = splitTotalAcrossAllocations(
-            input.total ?? 0,
-            budget.allocations.map((a) => Number(a.amount)),
-          );
-          return budget.allocations.map((a, i) => ({
-            wallet_id: a.wallet_id,
-            category_id: a.category_id,
-            amount: parts[i] ?? 0,
-          }));
-        })();
+  let allocations: AdjustedAllocation[] = [];
+  if (input.kind !== 'PAUSE') {
+    const shares = await loadQuincenaShares(budget, ownerFilter, ref, isCurrent);
+    const parts = splitTotalAcrossAllocations(
+      input.total ?? 0,
+      shares.map((share) => share.amount),
+    );
+    allocations = shares.map((share, i) => ({ ...share, amount: parts[i] ?? 0 }));
+  }
 
   return prisma.$transaction(async (tx) => {
     await tx.budgetFortnightAdjustment.deleteMany({

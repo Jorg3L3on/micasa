@@ -3,6 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBaseline, TEST_WALLETS } from '@/components/wallets/liquidity/purchase/test-fixtures';
+import { listQuincenas, quincenaKey } from '@/lib/finance/purchase-simulation/series';
+import { flowsClosingAt } from '@/lib/finance/purchase-simulation/test-flows';
 import { defaultBaselineUntil } from '@/lib/finance/purchase-simulation/simulate';
 
 const { clientFetchFromApi, financeContext, isMobile } = vi.hoisted(() => ({
@@ -131,6 +133,72 @@ describe('Simular compra tab', () => {
     const first = within(table).getAllByRole('button', { pressed: false })[0];
     fireEvent.click(first);
     expect(within(q).getByRole('heading', { level: 3 }).textContent).not.toBe(before);
+  });
+
+  it('opens the detail under the tapped row of the table (05-25)', async () => {
+    render(<PurchaseSimulatorTab />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    const table = await screen.findByRole('region', { name: PURCHASE_COPY.tableTitle.quincena });
+    expect(within(table).queryByRole('heading', { level: 3 })).toBeNull();
+    fireEvent.click(within(table).getAllByRole('button', { pressed: false })[0]!);
+    expect(within(table).getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0);
+  });
+
+  it('says the same everywhere when a quincena spends more than it earns but the accounts cover it', async () => {
+    clientFetchFromApi.mockImplementation(async () => {
+      const until = defaultBaselineUntil(today);
+      return {
+        wallets: TEST_WALLETS,
+        // 2ª de noviembre spends 5,000 more than it earns and never gets it back.
+        baseline: { ...fakeBaseline(today, until), flows: flowsClosingAt(today, until, Object.fromEntries(
+          listQuincenas(today, until).map((ref) => [quincenaKey(ref), 3000]),
+        )) },
+      };
+    });
+    render(<PurchaseSimulatorTab />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: PURCHASE_COPY.modeContado }));
+    fireEvent.click(screen.getByRole('tab', { name: PURCHASE_COPY.modeContado }));
+    typeTotal('500');
+    await settle();
+    expect(await screen.findByText('Sí te alcanza')).toBeTruthy();
+    expect(screen.getByText(/te quedarían \$2,500\.00 en tus cuentas/)).toBeTruthy();
+    const q = screen.getByRole('region', { name: PURCHASE_COPY.quincenaTitle });
+    fireEvent.click(within(q).getAllByRole('button', { name: /noviembre|nov/ })[0]!);
+    fireEvent.click(within(q).getByRole('button', { name: PURCHASE_COPY.showDetail }));
+    expect(within(q).getByText('Te quedarían en tus cuentas')).toBeTruthy();
+    expect(within(q).getByText(/Solo esta quincena: -.?\$5,/)).toBeTruthy();
+    expect(screen.queryByText(/faltarían/)).toBeNull();
+    expect(within(q).queryByRole('button', { name: /faltarían/ })).toBeNull();
+  });
+
+  it('with a wrong price keeps the old result marked and "Ver el impacto" off (05-2)', async () => {
+    isMobile.current = true;
+    render(<PurchaseSimulatorTab />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    const button = screen.getByRole('button', { name: PURCHASE_COPY.seeImpact }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    typeTotal('9999999999');
+    await settle();
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(PURCHASE_COPY.previousResult)).toBeTruthy();
+  });
+
+  it('reads balances again in place when Análisis refreshes, keeping the form and the result', async () => {
+    const view = render(<PurchaseSimulatorTab refreshToken={0} />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    await screen.findByText(/aprieta/);
+    view.rerender(<PurchaseSimulatorTab refreshToken={1} />);
+    expect(screen.queryByText(/aprieta/)).toBeTruthy();
+    await settle();
+    expect(loads()).toHaveLength(2);
+    expect(screen.queryByText(/aprieta/)).toBeTruthy();
   });
 
   it('clears the simulation with a notice when the context changes', async () => {

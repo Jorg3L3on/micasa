@@ -46,11 +46,11 @@ describe('listTransactionsPage', () => {
     expect(params).toContain(`%'; drop table "expense"; -- 50\\%\\_\\\\%`);
   });
 
-  it('skips the query when nothing can match (incomes have no category)', async () => {
-    await expect(
-      listTransactionsPage(house, parse({ type: 'income', category: 'Comida' })),
-    ).resolves.toEqual({ rows: [], total: 0 });
-    expect(queryRaw).not.toHaveBeenCalled();
+  it('filters incomes by their category, or by the one of their template', async () => {
+    await listTransactionsPage(house, parse({ type: 'income', category: 'Nómina' }));
+    const { sql, params } = sent();
+    expect(sql).toMatch(/FROM "Income" i JOIN "Category" c ON c\.id = coalesce\(i\.category_id,/);
+    expect(params).toContain('Nómina');
   });
 
   it('keeps the total when the offset is past the end', async () => {

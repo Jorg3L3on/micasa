@@ -35,6 +35,11 @@ const db = vi.hoisted(() => {
     'creditCardPayment',
     'creditCardScheduledPayment',
     'transfer',
+    'walletTransfer',
+    'budgetFortnightAdjustmentAllocation',
+    'creditCardStatementImport',
+    'creditCardPaymentPlan',
+    'creditCardInstallmentPlan',
   ] as const;
 
   const RELATIONS: Record<string, Record<string, Rel>> = {
@@ -966,6 +971,28 @@ describe('delete', () => {
     expect(result.body).toMatchObject({ code: 'NOT_FOUND' });
     expect(byId('loan', 5)).toBeDefined();
     expect(table('loanPayment')).toHaveLength(1);
+  });
+
+  it('wallet: one in use names what blocks it and is kept; unused, it is deleted', async () => {
+    seedCashWallet(3000);
+    seed('income', { id: 60, ...HOUSE_FILTER, amount: 100, wallet_id: CASH_WALLET_ID });
+
+    const refused = await deleteTool('wallet', CASH_WALLET_ID);
+
+    expect(refused.isError).toBe(true);
+    expect(refused.body).toEqual({
+      error:
+        'La billetera no puede eliminarse porque tiene ingresos. Desactívala desde Editar si ya no la usas.',
+      code: 'VALIDATION',
+    });
+    expect(byId('wallet', CASH_WALLET_ID)).toBeDefined();
+    expect(byId('income', 60)!.wallet_id).toBe(CASH_WALLET_ID);
+
+    db.rows.income = [];
+    const deleted = await deleteTool('wallet', CASH_WALLET_ID);
+
+    expect(deleted.body).toEqual({ deleted: true, kind: 'wallet', id: CASH_WALLET_ID });
+    expect(byId('wallet', CASH_WALLET_ID)).toBeUndefined();
   });
 
   it('scheduled_payment: a pending one is deleted', async () => {

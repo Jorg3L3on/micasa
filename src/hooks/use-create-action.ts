@@ -7,7 +7,8 @@ import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 
 export type CreateAction = {
   label: string;
-  onClick: () => void;
+  /** Without it the "+" opens the menu Gasto / Ingreso. */
+  onClick?: () => void;
   icon?: ReactNode;
 };
 
@@ -17,14 +18,10 @@ export type CreateAction = {
 export const useCreateAction = (): CreateAction | null => {
   const { primaryAction } = useToolbarActions();
   const quickCapture = useOptionalQuickCapture();
-  const openQuickCapture = quickCapture?.open;
+  const hasQuickCapture = quickCapture != null;
 
   return useMemo(() => {
     if (primaryAction) return primaryAction;
-    if (!openQuickCapture) return null;
-    return {
-      label: PAGE_CREATE_ACTION.expenseOrIncome.label,
-      onClick: openQuickCapture,
-    };
-  }, [primaryAction, openQuickCapture]);
+    return hasQuickCapture ? { label: PAGE_CREATE_ACTION.expenseOrIncome.label } : null;
+  }, [primaryAction, hasQuickCapture]);
 };

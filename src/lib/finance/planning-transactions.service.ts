@@ -2,6 +2,7 @@ import { formatCalendarDate } from '@/lib/calendar-dates';
 import type { Prisma } from '@/generated/prisma/client';
 import prisma from '@/lib/prisma';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import type { TransactionRow } from '@/types/catalog';
 import { whereExcludeCreditInstallments } from '@/lib/finance/expense-planning-scope';
 import { parseFortnightPeriod } from '@/lib/finance/report-helpers';
@@ -183,11 +184,6 @@ export const listPlanningTransactions = async (
           !linkedLoanPaymentExpenses.has(expense.id)),
     )
     .map((expense) => {
-      const dateValue = expense.payment_date || expense.created_at;
-      const dateStr =
-        dateValue instanceof Date
-          ? formatCalendarDate(dateValue)
-          : formatCalendarDate(new Date(dateValue));
       const paidAt =
         expense.is_paid && expense.payment_date != null
           ? formatCalendarDate(
@@ -198,7 +194,7 @@ export const listPlanningTransactions = async (
           : null;
       return {
         id: expense.id,
-        date: dateStr,
+        date: formatCalendarDate(expenseEffectiveDate(expense)),
         description: expense.description,
         amount: decimalToNumber(expense.amount),
         category: expense.category?.name ?? '',
@@ -242,14 +238,19 @@ export const listPlanningTransactions = async (
     where: incomeWhere,
     orderBy: { received_at: 'desc' },
     include: {
+      category: { select: { name: true, icon: true } },
       wallet: { select: { name: true } },
       income_template: {
-        select: { wallet: { select: { name: true } } },
+        select: {
+          category: { select: { name: true, icon: true } },
+          wallet: { select: { name: true } },
+        },
       },
     },
   });
 
   const incomeTransactions: TransactionRow[] = incomes.map((income) => {
+    const category = income.category ?? income.income_template?.category;
     const dateValue = income.received_at || income.created_at;
     const dateStr =
       dateValue instanceof Date
@@ -260,8 +261,8 @@ export const listPlanningTransactions = async (
       date: dateStr,
       description: income.source ?? 'Ingreso',
       amount: decimalToNumber(income.amount),
-      category: '',
-      categoryIcon: null,
+      category: category?.name ?? '',
+      categoryIcon: category?.icon ?? null,
       paymentMethod:
         income.wallet?.name ??
         income.income_template?.wallet?.name ??

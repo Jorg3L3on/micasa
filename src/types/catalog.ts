@@ -218,7 +218,7 @@ export type BudgetPeriodItem = {
   allocated_amount: number;
   /** Template amount; differs from allocated_amount when this quincena is adjusted. */
   template_amount?: number;
-  /** One-quincena adjustment (MIC-I19), current BIWEEKLY period only. */
+  /** One-quincena adjustment (MIC-I19), only on a period that is a whole quincena. */
   adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null } | null;
   spent_amount: number;
   remaining_amount: number;
@@ -233,17 +233,7 @@ export type BudgetHistoryGroup = {
   name: string;
   frequency: string;
   allocated_amount: number;
-  periods: Array<{
-    period_id: number;
-    name: string;
-    frequency: string;
-    start_date: string;
-    end_date: string;
-    allocated_amount: number;
-    spent_amount: number;
-    remaining_amount: number;
-    allocations: BudgetAllocationItem[];
-  }>;
+  periods: BudgetPeriodItem[];
 };
 
 export type WalletListItem = {
@@ -304,37 +294,6 @@ export type CreditCardStatementImportListItem = {
   parse_warnings: string[];
 };
 
-export type StatementImportPreviewMovement = {
-  kind: 'charge' | 'payment' | 'msi_installment';
-  description: string;
-  amount: number;
-  payment_date: string;
-  installment_current?: number;
-  installment_total?: number;
-};
-
-/** POST /api/credit-cards/:id/statement-imports/preview */
-export type CreditCardStatementImportPreviewResponse = {
-  provider: string;
-  account_number: string | null;
-  payment_due_date: string | null;
-  total_due: number | null;
-  minimum_payment: number | null;
-  movements: StatementImportPreviewMovement[];
-  warnings: string[];
-};
-
-/** POST /api/credit-cards/:id/statement-imports */
-export type MercadoPagoStatementImportResponse = {
-  import_id: number;
-  expenses_created: number;
-  payments_created: number;
-  scheduled_created: number;
-  duplicates_skipped: number;
-  lines_skipped: number;
-  warnings: string[];
-};
-
 export type PlannerCardPaymentStatusUi =
   import('@/lib/finance/card-statement-obligation').PlannerCardPaymentStatusUi;
 
@@ -358,8 +317,12 @@ export type DuePaymentItem = {
   /** Pagos registrados en esta quincena (via gasto vinculado). */
   paymentsAppliedToFortnight?: number;
   statementDueDate: string;
-  /** Fecha de vencimiento del corte (desde servidor). */
+  /** Fecha a mostrar: la del corte, o la de su primera cuota con fecha. */
   visibleDueDate?: string;
+  /** Día de la primera cuota pendiente del corte, si no es posterior a sus cargos. */
+  cuotaDueDate?: string;
+  /** Cuotas de planes MSI de este corte aún pendientes. Ya van en el monto. */
+  installmentPlanDue?: number;
   /** Monto objetivo de la quincena (plan o pago del corte). */
   targetAmount?: number;
   /** Deuda total de la tarjeta (utilización). No es el pago del corte. */
@@ -455,6 +418,12 @@ export type LiquidityProjectionObligationItem = {
   last_statement_balance: number;
   payments_applied_to_statement: number;
   next_due_payment: number;
+  /** Part of `next_due_payment` that is cuotas, not registered charges. */
+  cuotas_due?: number;
+  /** Part of `cuotas_due` that also has its own debt track (MSI purchases and plans). */
+  tracked_cuotas_due?: number;
+  /** Pending installment plan cuotas of the statement, inside its amount. */
+  plan_cuotas_due?: number;
   /** Issuer minimum. Statement minimum wins; else the persisted capture. Null if neither. */
   minimum_payment?: number | null;
   /** Annual APR as a fraction. Null when the card has no stored rate. */
@@ -694,6 +663,10 @@ export type CreditCardStatementResponse = {
   current_cycle_end: string;
   outstanding_balance: number;
   last_statement_balance: number;
+  /** Cuotas MSI de este corte que nadie registró como gasto. */
+  projected_installments_total?: number;
+  /** Cuotas del calendario y de planes MSI de este corte, antes de pagos. */
+  dated_installments_total?: number;
   imported_statement_total: number | null;
   payments_since_last_cutoff: number;
   payments_applied_to_statement: number;
@@ -701,6 +674,8 @@ export type CreditCardStatementResponse = {
   next_due_payment_source?: 'scheduled_calendar' | null;
   /** Single period obligation. `amount: null` is the corte gap, not $0. */
   period_obligation?: import('@/lib/finance/card-period-obligation').CardPeriodObligation;
+  /** Today's statement when nothing is left to pay on it, whatever cycle is shown. */
+  settled_statement?: import('@/lib/finance/credit-card-upcoming-payments-chart').SettledCardStatement | null;
   /** User declared this statement cycle is $0. Distinct from a missing corte. */
   declared_zero?: boolean;
   minimum_payment: number | null;

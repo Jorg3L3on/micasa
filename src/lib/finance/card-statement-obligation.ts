@@ -118,11 +118,15 @@ export type ComputeNextDuePaymentInput = {
   dueDay: number;
   cutoffDay: number;
   projectedStatementInstallmentsTotal?: number;
+  /** Payment calendar and installment plan cuotas of this statement, before payments. */
+  datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
   currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
   currentCycleEndYmd?: string;
   allowOutstandingBalanceFallback?: boolean;
+  /** The statement is older than today's one (`isPastStatementWindow`). */
+  isPastCycle?: boolean;
 };
 
 export type BuildCardStatementObligationInput = {
@@ -137,6 +141,7 @@ export type BuildCardStatementObligationInput = {
   importedTotalDue: number | null;
   outstandingBalance: number;
   projectedStatementInstallmentsTotal?: number;
+  datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
   currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
@@ -148,6 +153,8 @@ export type BuildCardStatementObligationInput = {
   persistedMinimumPayment?: number | null;
   /** Calendar YYYY-MM-DD for overdue check; defaults to today in Mexico City. */
   todayYmd?: string;
+  /** The statement is older than today's one (`isPastStatementWindow`). */
+  isPastCycle?: boolean;
 };
 
 export type StatementPayoffResolution = {
@@ -169,11 +176,13 @@ export const resolveStatementPayoff = ({
   dueDay,
   cutoffDay,
   projectedStatementInstallmentsTotal = 0,
+  datedInstallmentsTotal = 0,
   currentCyclePurchasesTotal = 0,
   currentCyclePaymentsTotal = 0,
   asOfYmd,
   currentCycleEndYmd,
   allowOutstandingBalanceFallback = true,
+  isPastCycle = false,
 }: ComputeNextDuePaymentInput): StatementPayoffResolution => {
   const projectedInstallments = Math.max(projectedStatementInstallmentsTotal, 0);
   const statementBalance = lastStatementBalance + projectedInstallments;
@@ -197,11 +206,31 @@ export const resolveStatementPayoff = ({
     };
   }
 
+  // Dated cuotas are never among the charges, so they always add to them.
+  if (datedInstallmentsTotal > 0) {
+    const charges =
+      statementBalance > 0
+        ? statementBalance
+        : !isPastCycle && projectedOpenCycleDue > 0
+          ? currentCyclePurchasesTotal
+          : 0;
+    const due = charges + datedInstallmentsTotal - paymentsAppliedToStatement;
+    return {
+      amount: Math.max(Math.round(due * 100) / 100, 0),
+      source: 'scheduled_calendar',
+    };
+  }
+
   if (statementBalance > 0) {
     return {
       amount: ledgerDue,
       source: lastStatementBalance > 0 ? 'ledger' : 'projection',
     };
+  }
+
+  // Its next cycle closed too: those purchases have their own statement and due date.
+  if (isPastCycle) {
+    return { amount: 0, source: 'none' };
   }
 
   if (projectedOpenCycleDue > 0) {
@@ -244,7 +273,8 @@ const resolvePreviousOrSameCutoff = (asOf: Date, cutoffDay: number) => {
     clampDayToMonth(asOfYear, asOfMonth, cutoffDay),
   );
 
-  if (asOf >= currentMonthCutoff) {
+  // By civil day: a purchase stored at 06:00 UTC on the cutoff is on the cutoff.
+  if (formatCalendarDate(asOf) >= formatCalendarDate(currentMonthCutoff)) {
     return currentMonthCutoff;
   }
 
@@ -309,6 +339,12 @@ export const resolveCreditCardStatementWindow = (
   };
 };
 
+/** True when a later statement has already closed, counting today's cutoff. */
+export const isPastStatementWindow = (
+  window: CreditCardStatementWindow,
+  todayYmd: string = todayCalendarDate(),
+): boolean => toDateOnlyString(window.currentCycleEnd) <= todayYmd;
+
 export const toCardStatementCycle = (
   window: CreditCardStatementWindow,
 ): CardStatementCycle => ({
@@ -325,9 +361,11 @@ export const toCardStatementCycle = (
  * Priority:
  * 1. Imported "pago para no generar intereses", minus payments already applied.
  * 2. Ledger statement balance (posted charges, including a projected MSI cuota
- *    that belongs to this statement) minus payments.
- * 3. Open-cycle purchases when the due day precedes the cutoff.
- * 4. Otherwise null. Unknown is not $0. Period readers use `getCardPeriodObligation`.
+ *    that belongs to this statement) minus payments. Calendar and plan cuotas
+ *    of the statement are added to it, or stand alone without charges.
+ * 3. A past cycle without charges is 0.
+ * 4. Open-cycle purchases when the due day precedes the cutoff.
+ * 5. Otherwise null. Unknown is not $0. Period readers use `getCardPeriodObligation`.
  *
  * `outstandingBalance` is deuda total. It feeds utilization and the "wallet
  * paid off" check, and is never the period payment — even when
@@ -522,12 +560,14 @@ export const buildCardStatementObligation = (
     cutoffDay: input.cutoffDay,
     projectedStatementInstallmentsTotal:
       input.projectedStatementInstallmentsTotal ?? 0,
+    datedInstallmentsTotal: input.datedInstallmentsTotal ?? 0,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal ?? 0,
     currentCyclePaymentsTotal: input.currentCyclePaymentsTotal ?? 0,
     asOfYmd: input.asOfYmd ?? todayCalendarDate(),
     currentCycleEndYmd,
     allowOutstandingBalanceFallback:
       input.allowOutstandingBalanceFallback ?? true,
+    isPastCycle: input.isPastCycle,
   });
   const statementPayoff = payoff.amount;
   const remainingStatementDue = statementPayoff ?? 0;
@@ -577,58 +617,5 @@ export const buildCardStatementObligation = (
     obligationAmountSource,
     status,
     isEstimate,
-  };
-};
-
-export type ScheduledCalendarDue = {
-  amount: number;
-  dueDate: string;
-};
-
-/**
- * When a user-defined payment calendar exists, prefer the nearest uncovered row
- * over a zero statement due, or whichever obligation is due sooner.
- */
-export const mergeScheduledCalendarWithStatementDue = ({
-  statementDue,
-  statementDueDateYmd,
-  scheduled,
-}: {
-  statementDue: number;
-  statementDueDateYmd: string;
-  scheduled: ScheduledCalendarDue | null;
-}): {
-  amount: number;
-  dueDateYmd: string;
-  usedScheduledCalendar: boolean;
-} => {
-  if (!scheduled) {
-    return {
-      amount: statementDue,
-      dueDateYmd: statementDueDateYmd,
-      usedScheduledCalendar: false,
-    };
-  }
-
-  if (statementDue <= 0) {
-    return {
-      amount: scheduled.amount,
-      dueDateYmd: scheduled.dueDate,
-      usedScheduledCalendar: true,
-    };
-  }
-
-  if (scheduled.dueDate < statementDueDateYmd) {
-    return {
-      amount: scheduled.amount,
-      dueDateYmd: scheduled.dueDate,
-      usedScheduledCalendar: true,
-    };
-  }
-
-  return {
-    amount: statementDue,
-    dueDateYmd: statementDueDateYmd,
-    usedScheduledCalendar: false,
   };
 };

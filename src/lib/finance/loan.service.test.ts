@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   findFirstWallet,
@@ -86,6 +86,7 @@ import {
   aggregateLoanPaymentsForFortnights,
   createLoanForOwner,
   deleteLoanForOwner,
+  listLoanPaymentsDueInPlannerMonth,
   listLoanPaymentsForPlannerMonth,
   sumPlannerLoanDueForFortnight,
   updateLoanForOwner,
@@ -293,6 +294,18 @@ describe('updateLoanForOwner', () => {
     expect(loan.incomeTemplateName).toBe('Nómina');
   });
 
+  it('corrects how much was lent without touching the installments', async () => {
+    findFirstLoan.mockResolvedValueOnce({ id: 5, status: 'ACTIVE', payment_source: 'WALLET' });
+    updateLoan.mockResolvedValueOnce({ ...baseLoanRecord, principal_amount: '2800.5' });
+
+    const loan = await updateLoanForOwner(5, ownerFilter, { principalAmount: 2800.5 });
+
+    expect(updateLoan).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 5 }, data: { principal_amount: '2800.5' } }),
+    );
+    expect(loan.principalAmount).toBe(2800.5);
+  });
+
   it('enforces owner context before updating a loan', async () => {
     findFirstLoan.mockResolvedValueOnce(null);
 
@@ -338,9 +351,104 @@ describe('updateLoanForOwner', () => {
   });
 });
 
+describe('late loan payments in the planner', () => {
+  const row = (id: number, due: string, patch: Record<string, unknown> = {}, source = 'WALLET') => ({
+    id,
+    loan_id: 5,
+    sequence: id,
+    due_date: parseCalendarDate(due),
+    amount: '100',
+    status: 'SCHEDULED',
+    paid_at: null,
+    source_wallet_id: 10,
+    source_wallet: { name: 'BBVA' },
+    linked_expense: null,
+    note: null,
+    ...patch,
+    loan: {
+      id: 5,
+      name: 'Moto',
+      lender: 'Banco',
+      type: 'PERSONAL',
+      payment_source: source,
+      linked_wallet_id: null,
+      linked_wallet: null,
+      income_template: null,
+    },
+  });
+  const rows = [
+    row(1, '2026-05-10'),
+    row(2, '2026-06-03'),
+    row(3, '2026-06-08', { status: 'PAID', paid_at: parseCalendarDate('2026-06-08') }),
+    row(4, '2026-06-09', {}, 'PAYROLL_DEDUCTION'),
+    row(5, '2026-06-18'),
+    row(6, '2026-07-03'),
+  ];
+  const ids = (items: Array<{ id: number }>) => items.map((item) => item.id);
+
+  beforeEach(() => {
+    // Second quincena of june: the 10 may and 3 june cuotas are late.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-20T18:00:00Z') });
+    findManyLoanPayment.mockReset().mockImplementation(async ({ where }) => {
+      const range = where.OR ?? [where];
+      return rows.filter((item) =>
+        range.some(
+          ({ due_date, status }: { due_date: { gte?: Date; lte?: Date; lt?: Date }; status?: unknown }) =>
+            (typeof status !== 'string' || item.status === status) &&
+            (due_date.lt
+              ? item.due_date < due_date.lt
+              : item.due_date >= due_date.gte! &&
+                item.due_date.toISOString().slice(0, 10) <= due_date.lte!.toISOString().slice(0, 10)),
+        ),
+      );
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('waits in the quincena of today, and nowhere else', async () => {
+    const june = await listLoanPaymentsForPlannerMonth(ownerFilter, 2026, 6);
+    expect(ids(june.second)).toEqual([1, 2, 5]);
+    // The paid one and the payroll one stay on their day.
+    expect(ids(june.first)).toEqual([3, 4]);
+    const may = await listLoanPaymentsForPlannerMonth(ownerFilter, 2026, 5);
+    expect(ids([...may.first, ...may.second])).toEqual([]);
+    const july = await listLoanPaymentsForPlannerMonth(ownerFilter, 2026, 7);
+    expect(ids([...july.first, ...july.second])).toEqual([6]);
+  });
+
+  it('counts in what the quincena still has to pay', async () => {
+    expect((await sumPlannerLoanDueForFortnight(ownerFilter, 2026, 6, 'SECOND')).wallet).toEqual({
+      total: 300,
+      count: 1,
+    });
+    expect((await sumPlannerLoanDueForFortnight(ownerFilter, 2026, 6, 'FIRST')).wallet.total).toBe(0);
+  });
+
+  it('gives the alerts the same total as the Panel', async () => {
+    const second = {
+      id: 1,
+      start_date: parseCalendarDate('2026-06-15'),
+      end_date: parseCalendarDate('2026-06-29'),
+    };
+    expect((await aggregateLoanPaymentsForFortnights(ownerFilter, [second])).pendingTotal).toBe(300);
+  });
+
+  it('keeps the list by due date as it was', async () => {
+    const june = await listLoanPaymentsDueInPlannerMonth(ownerFilter, 2026, 6);
+    expect(ids(june.first)).toEqual([2, 3, 4]);
+    expect(ids(june.second)).toEqual([5]);
+  });
+});
+
 describe('sumPlannerLoanDueForFortnight', () => {
   beforeEach(() => {
-    findManyLoanPayment.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-05T18:00:00Z') });
+    findManyLoanPayment.mockReset().mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('splits scheduled wallet and payroll installments for the fortnight', async () => {
@@ -451,7 +559,11 @@ describe('sumPlannerLoanDueForFortnight', () => {
 
 describe('listLoanPaymentsForPlannerMonth', () => {
   beforeEach(() => {
-    findManyLoanPayment.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-05T18:00:00Z') });
+    findManyLoanPayment.mockReset().mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('excludes paused and cancelled loans from planning visibility', async () => {
@@ -530,7 +642,11 @@ describe('listLoanPaymentsForPlannerMonth', () => {
 
 describe('aggregateLoanPaymentsForFortnights', () => {
   beforeEach(() => {
-    findManyLoanPayment.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-05T18:00:00Z') });
+    findManyLoanPayment.mockReset().mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   const currentFortnight = [
@@ -802,6 +918,21 @@ describe('updateLoanPaymentForOwner', () => {
     tx.category.create.mockReset();
 
     transaction.mockImplementation((fn) => fn(tx));
+  });
+
+  it('refuses to change one installment of a payment made to the lender', async () => {
+    txFindFirstLoanPayment.mockResolvedValueOnce({
+      ...scheduledWalletPayment,
+      status: 'PAID',
+      lender_payment_id: 40,
+    });
+
+    await expect(
+      updateLoanPaymentForOwner(22, ownerFilter, { action: 'MARK_SCHEDULED' }),
+    ).rejects.toThrow('es parte de un pago');
+
+    expect(txUpdateWallet).not.toHaveBeenCalled();
+    expect(txUpdateLoanPayment).not.toHaveBeenCalled();
   });
 
   it('marks wallet-paid payments paid with an explicit action and generated expense', async () => {
@@ -1279,6 +1410,26 @@ describe('batchUpdateLoanPaymentsForOwner', () => {
       }),
     ).rejects.toThrow('Saldo insuficiente');
 
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('checks the balance of each wallet when every loan pays from its own', async () => {
+    findManyLoanPayment.mockResolvedValueOnce([
+      scheduledWalletPayment,
+      { ...secondScheduledPayment, source_wallet_id: 12 },
+    ]);
+    findFirstWallet
+      .mockResolvedValueOnce({ id: 10, name: 'BBVA', amount: '5000', type: 'DEBIT_CARD' })
+      .mockResolvedValueOnce({ id: 12, name: 'Efectivo', amount: '1', type: 'CASH' });
+
+    await expect(
+      batchUpdateLoanPaymentsForOwner(ownerFilter, {
+        paymentIds: [22, 23],
+        action: 'MARK_PAID',
+      }),
+    ).rejects.toThrow('Saldo insuficiente');
+
+    expect(findFirstWallet).toHaveBeenCalledTimes(2);
     expect(transaction).not.toHaveBeenCalled();
   });
 });

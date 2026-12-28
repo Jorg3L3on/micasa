@@ -9,25 +9,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MONTHLY_ICON_PILL_CLASS } from '@/components/monthly/monthly-panel-shell';
+import { formatMonthShort, formatMonthTitle } from '@/lib/calendar-dates';
+import {
+  GLASS_TAB_INDICATOR_CLASS,
+  MONTHLY_ICON_PILL_CLASS,
+} from '@/components/monthly/monthly-panel-shell';
 import { parseOwnerQuery } from '@/lib/api/client-fetch';
 import { getCreatedMonths } from '@/lib/api/fortnights';
 import { cn } from '@/lib/utils';
 
-const MONTH_SHORT_ES = [
-  'Ene',
-  'Feb',
-  'Mar',
-  'Abr',
-  'May',
-  'Jun',
-  'Jul',
-  'Ago',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dic',
-] as const;
+const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 type MonthlyMonthPickerProps = {
   year: number;
@@ -80,11 +71,11 @@ export const MonthlyMonthPicker = ({
       });
   };
 
-  const handleSelectMonth = (selectedMonth: number) => {
-    const mm = String(selectedMonth).padStart(2, '0');
+  const goToMonth = (targetYear: number, targetMonth: number) => {
+    const mm = String(targetMonth).padStart(2, '0');
     setOpen(false);
-    if (selectedMonth === month && pickerYear === year) return;
-    router.push(`/monthly/${pickerYear}/${mm}${ownerQuery}`);
+    if (targetMonth === month && targetYear === year) return;
+    router.push(`/monthly/${targetYear}/${mm}${ownerQuery}`);
   };
 
   return (
@@ -136,7 +127,7 @@ export const MonthlyMonthPicker = ({
         <div className="mb-2 flex items-center justify-between gap-1 px-0.5">
           <button
             type="button"
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-11 items-center justify-center rounded-lg sm:size-9 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Año anterior"
             onClick={() => setPickerYear((y) => y - 1)}
           >
@@ -145,7 +136,7 @@ export const MonthlyMonthPicker = ({
           <span className="text-sm font-semibold tabular-nums">{pickerYear}</span>
           <button
             type="button"
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-11 items-center justify-center rounded-lg sm:size-9 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Año siguiente"
             onClick={() => setPickerYear((y) => y + 1)}
           >
@@ -161,8 +152,8 @@ export const MonthlyMonthPicker = ({
           aria-label="Meses"
           aria-busy={loadingMonths}
         >
-          {MONTH_SHORT_ES.map((label, index) => {
-            const selectedMonth = index + 1;
+          {MONTHS.map((selectedMonth) => {
+            const label = formatMonthTitle(selectedMonth);
             const isViewed = pickerYear === year && selectedMonth === month;
             const isCalendarCurrent =
               pickerYear === currentYear && selectedMonth === currentMonth;
@@ -180,27 +171,22 @@ export const MonthlyMonthPicker = ({
                     : `${label} ${pickerYear}: sin planeación`
                 }
                 className={cn(
-                  'relative justify-center rounded-md px-2 py-2 text-xs font-semibold',
-                  isViewed &&
-                    'bg-primary text-primary-foreground focus:bg-primary focus:text-primary-foreground',
+                  'relative justify-center px-2 text-sm font-medium',
+                  isViewed && cn(GLASS_TAB_INDICATOR_CLASS, 'font-semibold text-foreground'),
                   !isViewed &&
                     isCalendarCurrent &&
                     'border border-status-income/40 text-status-income',
                 )}
                 onSelect={(event) => {
                   event.preventDefault();
-                  handleSelectMonth(selectedMonth);
+                  goToMonth(pickerYear, selectedMonth);
                 }}
               >
-                {label}
+                <span aria-hidden>{formatMonthShort(selectedMonth)}</span>
+                <span className="sr-only">{label}</span>
                 {hasFortnights ? (
                   <span
-                    className={cn(
-                      'absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full',
-                      isViewed
-                        ? 'bg-primary-foreground/80'
-                        : 'bg-status-income',
-                    )}
+                    className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-status-income"
                     aria-hidden
                   />
                 ) : null}
@@ -221,6 +207,14 @@ export const MonthlyMonthPicker = ({
             />
             Con quincenas
           </p>
+        ) : null}
+        {year !== currentYear || month !== currentMonth ? (
+          <DropdownMenuItem
+            className="mt-1 justify-center font-semibold"
+            onSelect={() => goToMonth(currentYear, currentMonth)}
+          >
+            Ir al mes actual
+          </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

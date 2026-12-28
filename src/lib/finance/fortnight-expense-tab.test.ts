@@ -6,7 +6,6 @@ import {
   presentFortnightExpenseTab,
   shouldShowCashFlowFooter,
   sumCashFlowFooterTotal,
-  visibleFortnightExpenseDateKeys,
   type FortnightPlannerMoneyTotals,
 } from '@/lib/finance/fortnight-expense-tab';
 import type { TransactionRow } from '@/types/catalog';
@@ -183,9 +182,6 @@ describe('filterFortnightExpenseTabRows', () => {
     expect(filterFortnightExpenseTabRows(onlySettled)).toEqual([]);
     expect(countUnpaidFortnightExpenses(onlySettled)).toBe(0);
     expect(shouldShowCashFlowFooter(0)).toBe(false);
-    expect(
-      visibleFortnightExpenseDateKeys(onlySettled, (item) => item.date),
-    ).toEqual([]);
 
     const view = presentFortnightExpenseTab({
       rows: [expense, settledWallet, userNote],
@@ -204,9 +200,6 @@ describe('filterFortnightExpenseTabRows', () => {
     const visible = filterFortnightExpenseTabRows(onlyPayments);
 
     expect(visible).toEqual([]);
-    expect(
-      visibleFortnightExpenseDateKeys(onlyPayments, (item) => item.date),
-    ).toEqual([]);
     expect(shouldShowCashFlowFooter(visible.length)).toBe(false);
 
     const cardOnlyDate = row({
@@ -224,10 +217,7 @@ describe('filterFortnightExpenseTabRows', () => {
     });
 
     expect(
-      visibleFortnightExpenseDateKeys(
-        [cardOnlyDate, expenseOnOtherDate, walletLoan],
-        (item) => item.date,
-      ),
+      filterFortnightExpenseTabRows([cardOnlyDate, expenseOnOtherDate, walletLoan]).map((item) => item.date),
     ).toEqual(['2026-09-14']);
     expect(shouldShowCashFlowFooter(1)).toBe(true);
   });

@@ -1,18 +1,13 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
-import {
-  CalendarClock,
-  ChevronDown,
-  CreditCard,
-  Landmark,
-  Receipt,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { useId, useMemo, useState } from 'react';
+import { CalendarClock, ChevronDown, CreditCard, Receipt, ShoppingBag } from 'lucide-react';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { StatusChip, type ChipTone } from '@/components/glass/StatusChip';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SegmentedControl, type SegmentedOption } from '@/components/segmented-control';
 import { DETAIL_TAB_BAR_PROPS } from '@/components/credit-cards/credit-card-segmented-tabs';
+import { formatDisplayDayMonth } from '@/lib/calendar-dates';
 import { canAdvanceToNextCreditCardCycle } from '@/lib/finance/credit-card-cycle-types';
 import { getProviderCardStyle } from '@/lib/provider-card-style';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
@@ -25,6 +20,10 @@ import type {
   CreditCardStatementPurchaseItem,
   CreditCardStatementResponse,
 } from '@/types/catalog';
+
+/** "21 dic – 20 ene 2027": the year is said once, on the closing day. */
+const formatCycleRange = (start: string, end: string) =>
+  `${formatDisplayDayMonth(start)} – ${formatDate(end)}`;
 
 export const CreditCardDetailTabsList = ({
   options,
@@ -44,40 +43,37 @@ const CATEGORY_BAR_COLORS = [
   'bg-chart-3',
   'bg-chart-4',
   'bg-chart-5',
-  'bg-status-expense',
 ] as const;
 
-export const CreditCardHeroZone = ({ children }: { children: ReactNode }) => (
-  <div className="relative -mx-4 px-4 pb-2 sm:-mx-0 sm:pb-3">
-    <div className="relative space-y-4">{children}</div>
-  </div>
-);
+/** Categories with their own row; the others add up in "Otras". */
+const CATEGORY_ROWS = 4;
 
 type CycleSpendingBarProps = {
   items: CreditCardStatementPurchaseItem[];
   total: number;
-  cycleLabel?: string;
 };
 
-export const CreditCardCycleSpendingBar = ({
-  items,
-  total,
-  cycleLabel = 'Compras del ciclo',
-}: CycleSpendingBarProps) => {
-  const segments = useMemo(() => {
+export const CreditCardCycleSpendingBar = ({ items, total }: CycleSpendingBarProps) => {
+  const { segments, categoryCount } = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of items) {
       map.set(item.category, (map.get(item.category) ?? 0) + Number(item.amount));
     }
-    return Array.from(map.entries())
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 6)
-      .map(([category, amount], index) => ({
+    const sorted = Array.from(map.entries()).sort(([, a], [, b]) => b - a);
+    // "Otras" only when it gathers at least two categories.
+    const own = sorted.length > CATEGORY_ROWS + 1 ? CATEGORY_ROWS : sorted.length;
+    const rest = sorted.slice(own).reduce((sum, [, amount]) => sum + amount, 0);
+    const rows = sorted.slice(0, own);
+    if (sorted.length > own) rows.push(['Otras', rest]);
+    return {
+      categoryCount: sorted.length,
+      segments: rows.map(([category, amount], index) => ({
         category,
         amount,
         color: CATEGORY_BAR_COLORS[index % CATEGORY_BAR_COLORS.length],
         pct: total > 0 ? (amount / total) * 100 : 0,
-      }));
+      })),
+    };
   }, [items, total]);
 
   if (total <= 0 && items.length === 0) {
@@ -85,58 +81,37 @@ export const CreditCardCycleSpendingBar = ({
   }
 
   return (
-    <div
-      className="rounded-2xl border border-border/50 bg-card/60 px-4 py-3 backdrop-blur-sm dark:bg-card/40"
-      role="region"
-      aria-label={cycleLabel}
+    <GlassCard
+      icon={ShoppingBag}
+      title="Compras del ciclo"
+      subtitle={
+        categoryCount > 0
+          ? `${categoryCount} categoría${categoryCount === 1 ? '' : 's'}`
+          : undefined
+      }
+      actions={<Money value={total} tone="neutral" className="pt-0.5 text-base font-bold" />}
     >
-      <div className="mb-2 flex items-end justify-between gap-2">
-        <div>
-          <p className="eyebrow text-muted-foreground">
-            {cycleLabel}
-          </p>
-          <p className="font-sans text-xl font-bold tabular-nums tracking-tight">
-            {formatCurrency(total)}
-          </p>
-        </div>
-        {segments.length > 0 ? (
-          <p className="text-caption text-muted-foreground">
-            {segments.length} categoría{segments.length === 1 ? '' : 's'}
-          </p>
-        ) : null}
+      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/50" aria-hidden>
+        {segments.map(({ category, pct, color }) => (
+          <div
+            key={category}
+            className={cn('h-full', color)}
+            style={{ width: `${Math.max(pct, 2)}%` }}
+          />
+        ))}
       </div>
-
-      {segments.length > 0 ? (
-        <>
-          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/50">
-            {segments.map(({ category, pct, color }) => (
-              <div
-                key={category}
-                className={cn('h-full first:rounded-l-full last:rounded-r-full', color)}
-                style={{ width: `${Math.max(pct, 2)}%` }}
-                title={`${category}: ${pct.toFixed(0)}%`}
-              />
-            ))}
-          </div>
-          <ul className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
-            {segments.slice(0, 4).map(({ category, amount, color }) => (
-              <li
-                key={category}
-                className="flex items-center gap-1.5 text-caption text-muted-foreground"
-              >
-                <span className={cn('inline-block h-1.5 w-1.5 rounded-full', color)} />
-                <span className="max-w-[5.5rem] truncate" title={category}>
-                  {category}
-                </span>
-                <Money value={amount} size="caption" tone="neutral" />
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p className="text-xs text-muted-foreground">Sin compras en este ciclo.</p>
-      )}
-    </div>
+      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+        {segments.map(({ category, amount, color }) => (
+          <li key={category} className="flex min-w-0 items-center gap-2 text-xs">
+            <span className={cn('size-2 shrink-0 rounded-full', color)} aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={category}>
+              {category}
+            </span>
+            <Money value={amount} tone="neutral" className="text-xs" />
+          </li>
+        ))}
+      </ul>
+    </GlassCard>
   );
 };
 
@@ -253,12 +228,15 @@ export const CreditCardVisualHero = ({
               <div className="space-y-1">
                 <div className="flex items-baseline justify-between gap-x-2 text-caption leading-snug opacity-70">
                   <span className="shrink-0 whitespace-normal">Utilización</span>
-                  <span className="font-sans tabular-nums">{utilizationPct}%</span>
+                  <span className="font-sans tabular-nums">
+                    {utilizationPct > 100 ? 'Excedido · ' : ''}
+                    {utilizationPct}%
+                  </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
                   <div
                     className="h-full rounded-full bg-white/85 transition-all"
-                    style={{ width: `${utilizationPct}%` }}
+                    style={{ width: `${Math.min(100, utilizationPct)}%` }}
                   />
                 </div>
               </div>
@@ -277,6 +255,39 @@ type DuePaymentStripProps = {
   onClearDeclaration?: () => void;
 };
 
+/** Days before the due date when the chip turns to "pending". */
+const DUE_SOON_DAYS = 5;
+
+const dueStatus = (
+  statement: CreditCardStatementResponse,
+  daysUntilDue: number,
+): { tone: ChipTone; chip: string; note: string } => {
+  const date = formatDate(statement.statement_due_date);
+  if (statement.period_obligation?.confidence === 'missing') {
+    return { tone: 'pending', chip: 'Sin capturar', note: `Falta el pago del corte · vence ${date}` };
+  }
+  if (statement.declared_zero === true) {
+    return { tone: 'success', chip: 'Sin cargo', note: 'Este ciclo es $0' };
+  }
+  if (statement.next_due_payment <= 0) {
+    return { tone: 'success', chip: 'Al corriente', note: 'Sin pago pendiente' };
+  }
+  if (daysUntilDue < 0) {
+    const days = Math.abs(daysUntilDue);
+    return {
+      tone: 'overdue',
+      chip: 'Vencido',
+      note: `Venció el ${date}, hace ${days} día${days === 1 ? '' : 's'}`,
+    };
+  }
+  if (daysUntilDue === 0) return { tone: 'pending', chip: 'Vence hoy', note: `Vence ${date}` };
+  return {
+    tone: daysUntilDue <= DUE_SOON_DAYS ? 'pending' : 'neutral',
+    chip: `En ${daysUntilDue} día${daysUntilDue === 1 ? '' : 's'}`,
+    note: `Vence ${date}`,
+  };
+};
+
 export const CreditCardDuePaymentStrip = ({
   statement,
   daysUntilDue,
@@ -284,100 +295,47 @@ export const CreditCardDuePaymentStrip = ({
   onClearDeclaration,
 }: DuePaymentStripProps) => {
   const isMissingCorte = statement.period_obligation?.confidence === 'missing';
-  const isDeclaredZero = statement.declared_zero === true && !isMissingCorte;
-  const hasPendingDue = !isMissingCorte && !isDeclaredZero && statement.next_due_payment > 0;
-
-  const dueLabel = isMissingCorte
-    ? 'Falta el pago del corte'
-    : isDeclaredZero
-      ? 'Este ciclo es $0'
-      : !hasPendingDue
-    ? 'Sin pago pendiente'
-    : daysUntilDue < 0
-      ? `Vencido hace ${Math.abs(daysUntilDue)} d`
-      : daysUntilDue === 0
-        ? 'Vence hoy'
-        : `Vence en ${daysUntilDue} d`;
+  const { tone, chip, note } = dueStatus(statement, daysUntilDue);
+  const action = isMissingCorte
+    ? onCapture
+      ? { label: 'Capturar', onClick: onCapture }
+      : null
+    : statement.declared_zero === true && onClearDeclaration
+      ? { label: 'Quitar declaración', onClick: onClearDeclaration }
+      : null;
 
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 backdrop-blur-sm',
-        isMissingCorte
-          ? 'border-status-pending/35 bg-card/50'
-          : !hasPendingDue
-          ? 'border-border/50 bg-card/50 dark:bg-card/30'
-          : daysUntilDue < 0
-            ? 'border-destructive/35 bg-destructive/5'
-            : daysUntilDue <= 5
-              ? 'border-status-pending/35 bg-status-pending/5'
-              : 'border-border/50 bg-card/50 dark:bg-card/30',
-      )}
-      role="status"
-      aria-label="Toca pagar este corte"
+    <GlassCard
+      icon={CalendarClock}
+      title="Toca pagar este corte"
+      subtitle="No es la deuda total ni el saldo del plan."
+      actions={<StatusChip tone={tone}>{chip}</StatusChip>}
     >
-      <div className="min-w-0">
-        <p className="eyebrow text-muted-foreground">
-          Toca pagar este corte
-        </p>
-        <p className="font-sans text-lg font-bold tabular-nums leading-tight">
-          {isMissingCorte ? '—' : formatCurrency(statement.next_due_payment)}
-        </p>
-        <p className="text-caption text-muted-foreground">
-          No es la deuda total ni el saldo del plan.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
-        {isMissingCorte && onCapture ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-8 px-2 text-xs font-medium text-status-pending hover:text-status-pending"
-            onClick={onCapture}
-            aria-label="Capturar pago del corte"
-          >
-            Capturar
-          </Button>
-        ) : null}
-        {isDeclaredZero && onClearDeclaration ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-8 px-2 text-xs font-medium text-primary-text"
-            onClick={onClearDeclaration}
-            aria-label="Quitar la declaración de $0"
-          >
-            Quitar declaración
-          </Button>
-        ) : null}
-        <Badge
-          variant="outline"
-          className={cn(
-            'gap-1 text-caption font-medium',
-            isMissingCorte
-              ? 'border-status-pending-border bg-status-pending-soft text-status-pending'
-              : !hasPendingDue
-              ? 'border-status-success-border bg-status-success-soft text-status-success'
-              : daysUntilDue < 0
-                ? 'border-status-overdue-border bg-status-overdue-soft text-status-overdue'
-                : daysUntilDue <= 5
-                  ? 'border-status-pending-border bg-status-pending-soft text-status-pending'
-                  : 'border-border/60 text-muted-foreground',
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          {isMissingCorte ? (
+            <p className="text-2xl font-bold text-foreground" aria-label="Sin capturar">
+              —
+            </p>
+          ) : (
+            <Money value={statement.next_due_payment} size="hero" tone="neutral" />
           )}
-        >
-          <CalendarClock className="h-3 w-3" aria-hidden data-icon="inline-start" />
-          {dueLabel}
-        </Badge>
-        <span className="text-caption text-muted-foreground">
-          {formatDate(statement.statement_due_date)}
-        </span>
+          <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
+        </div>
+        {action ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 max-w-full rounded-xl px-4"
+            onClick={action.onClick}
+          >
+            {action.label}
+          </Button>
+        ) : null}
       </div>
-    </div>
+    </GlassCard>
   );
 };
-
-/** @deprecated Use CreditCardDuePaymentStrip */
-export const CreditCardNextPaymentHero = CreditCardDuePaymentStrip;
 
 type CycleSummaryProps = {
   statement: CreditCardStatementResponse;
@@ -385,7 +343,6 @@ type CycleSummaryProps = {
   onPreviousCycle: () => void;
   onNextCycle: () => void;
   onResetToToday: () => void;
-  formatCycleRange: (start: string, end: string) => string;
 };
 
 export const CreditCardCycleSummary = ({
@@ -394,7 +351,6 @@ export const CreditCardCycleSummary = ({
   onPreviousCycle,
   onNextCycle,
   onResetToToday,
-  formatCycleRange,
 }: CycleSummaryProps) => {
   return (
     <div role="region" aria-label="Navegación de ciclo">
@@ -419,142 +375,80 @@ export const CreditCardCycleSummary = ({
 
 type StatementSummaryCardProps = {
   statement: CreditCardStatementResponse;
-  daysUntilDue: number;
-  collapsible?: boolean;
 };
 
-export const CreditCardStatementSummaryCard = ({
-  statement,
-  daysUntilDue,
-  collapsible = false,
-}: StatementSummaryCardProps) => {
+/** "Detalle del corte": folds under its header, one hairline row per figure. */
+export const CreditCardStatementSummaryCard = ({ statement }: StatementSummaryCardProps) => {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
   const isMissingCorte = statement.period_obligation?.confidence === 'missing';
-  const hasPendingDue = !isMissingCorte && statement.next_due_payment > 0;
 
-  const body = (
-    <Card className="gap-2 overflow-hidden border-border/60 pt-4 pb-0">
-      <CardHeader className="flex flex-row items-center gap-3 space-y-0 px-4 pb-0">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-info-soft text-status-info">
-          <Receipt className="h-4 w-4" aria-hidden data-icon="inline-start" />
-        </span>
-        <div>
-          <CardTitle className="text-sm font-semibold leading-none">
-            Estado de cuenta
-          </CardTitle>
-          <p className="mt-1 text-caption text-muted-foreground">
-            Corte y saldos del periodo
-          </p>
-        </div>
-      </CardHeader>
-      <CardContent className="divide-y divide-border/40 p-0 pb-0">
-        <div className="flex items-center justify-between px-4 py-2.5 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <Receipt className="h-3 w-3 text-status-info" data-icon="inline-start" />
-            Periodo
-          </span>
-          <span className="text-right font-medium">
-            {formatDate(statement.statement_start)} – {formatDate(statement.statement_end)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between px-4 py-2.5 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <Landmark className="h-3 w-3 text-status-info" data-icon="inline-start" />
-            {statement.imported_statement_total != null
-              ? 'Total importado'
-              : 'Saldo del corte'}
-          </span>
-          <Money
-            value={statement.imported_statement_total ?? statement.last_statement_balance}
-            tone="neutral"
-            className="text-xs font-medium"
-          />
-        </div>
-        <div className="flex items-center justify-between px-4 py-2.5 text-xs">
-          <span className="text-muted-foreground">Pagos desde corte</span>
-          <Money
-            value={statement.payments_since_last_cutoff}
-            tone="neutral"
-            className="text-xs font-medium"
-          />
-        </div>
-        <div className="flex items-center justify-between px-4 py-2.5 text-xs">
-          <span className="text-muted-foreground">Pagos aplicados</span>
-          <Money
-            value={statement.payments_applied_to_statement}
-            tone="neutral"
-            className="text-xs font-medium"
-          />
-        </div>
-        <div
-          className={cn(
-            'flex items-center justify-between px-4 py-3 text-sm font-semibold',
-            isMissingCorte
-              ? 'text-status-pending'
-              : !hasPendingDue
-              ? 'bg-muted/30 text-foreground'
-              : daysUntilDue < 0
-                ? 'bg-destructive/8 text-destructive'
-                : daysUntilDue <= 5
-                  ? 'bg-status-pending/8 text-status-pending'
-                  : 'bg-muted/30',
-          )}
-        >
-          <span>Toca pagar este corte</span>
-          <span className="font-sans tabular-nums">
-            {isMissingCorte ? '—' : formatCurrency(statement.next_due_payment)}
-          </span>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  // Cuotas that are not among the charges. An imported total has them inside.
+  const cuotas =
+    statement.imported_statement_total != null
+      ? 0
+      : (statement.projected_installments_total ?? 0) + (statement.dated_installments_total ?? 0);
 
-  if (!collapsible) {
-    return body;
-  }
+  const rows: { label: string; value: number | null; strong?: boolean }[] = [
+    {
+      label:
+        statement.imported_statement_total != null ? 'Total importado' : 'Saldo del corte',
+      value: statement.imported_statement_total ?? statement.last_statement_balance,
+    },
+    ...(cuotas > 0 ? [{ label: 'Cuotas de este corte', value: cuotas }] : []),
+    { label: 'Pagos desde corte', value: statement.payments_since_last_cutoff },
+    { label: 'Pagos aplicados', value: statement.payments_applied_to_statement },
+    {
+      label: 'Toca pagar este corte',
+      value: isMissingCorte ? null : statement.next_due_payment,
+      strong: true,
+    },
+  ];
 
   return (
-    <details className="group rounded-2xl border border-border/60 bg-card/50 open:pb-0">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold outline-none marker:content-none focus-visible:ring-2 focus-visible:ring-primary/45 [&::-webkit-details-marker]:hidden">
-        Detalle del corte
-        <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-          {formatDate(statement.statement_start)} – {formatDate(statement.statement_end)}
-        </span>
+    <GlassCard
+      className="relative"
+      icon={Receipt}
+      title={
+        // The pseudo-element makes the whole header the target.
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen((value) => !value)}
+          className="rounded-sm text-left outline-none before:absolute before:inset-x-0 before:top-0 before:h-16 before:rounded-2xl focus-visible:before:ring-2 focus-visible:before:ring-ring/50"
+        >
+          Detalle del corte
+        </button>
+      }
+      subtitle={formatCycleRange(statement.statement_start, statement.statement_end)}
+      actions={
         <ChevronDown
-          className="ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-base) group-open:rotate-180 motion-reduce:transition-none"
+          className={cn(
+            'mt-1.5 size-4 text-muted-foreground transition-transform duration-(--motion-base) motion-reduce:transition-none',
+            open && 'rotate-180',
+          )}
           aria-hidden
         />
-      </summary>
-      <div className="border-t border-border/50 px-1 pb-1 pt-0">{body}</div>
-    </details>
+      }
+    >
+      {open ? (
+        <dl id={bodyId} className="divide-y divide-border/40">
+          {rows.map(({ label, value, strong }) => (
+            <div
+              key={label}
+              className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"
+            >
+              <dt className={strong ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
+                {label}
+              </dt>
+              <dd>
+                {value == null ? '—' : <Money value={value} tone="neutral" />}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </GlassCard>
   );
 };
-
-type ActivitySectionCardProps = {
-  title: string;
-  subtitle?: string;
-  icon: ReactNode;
-  badge?: ReactNode;
-  children: ReactNode;
-};
-
-export const CreditCardActivitySectionCard = ({
-  title,
-  subtitle,
-  icon,
-  badge,
-  children,
-}: ActivitySectionCardProps) => (
-  <Card className="overflow-hidden border-border/60">
-    <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
-      {icon}
-      <div className="min-w-0 flex-1">
-        <CardTitle className="text-sm font-semibold">{title}</CardTitle>
-        {subtitle ? (
-          <p className="mt-0.5 text-caption text-muted-foreground">{subtitle}</p>
-        ) : null}
-      </div>
-      {badge}
-    </CardHeader>
-    <CardContent>{children}</CardContent>
-  </Card>
-);

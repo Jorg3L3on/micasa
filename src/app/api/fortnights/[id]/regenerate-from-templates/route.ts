@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
-import {
-  expandExpenseTemplatesForFortnight,
-  expandIncomeTemplatesForFortnight,
-} from '@/lib/finance/template.service';
+import { DomainError } from '@/lib/finance/domain-error';
+import { regenerateFortnightFromTemplatesForOwner } from '@/lib/finance/fortnight.service';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
 
 export async function POST(
@@ -14,7 +11,6 @@ export async function POST(
   try {
     return await withOwnerContext(request, async (context) => {
       setAuditLabel('Regenerar quincena desde plantillas');
-      const { ownerFilter } = context;
 
       const { id } = await params;
 
@@ -25,60 +21,28 @@ export async function POST(
         );
       }
 
-      const fortnightId = Number(id);
-
-      const fortnight = await prisma.fortnight.findFirst({
-        where: { id: fortnightId, ...ownerFilter },
-        select: {
-          id: true,
-          period: true,
-        },
-      });
-
-      if (!fortnight) {
-        return NextResponse.json(
-          { error: 'Fortnight not found' },
-          { status: 404 },
-        );
-      }
-
-      await prisma.$transaction(async (tx) => {
-        await tx.expense.deleteMany({
-          where: {
-            fortnight_id: fortnightId,
-            expense_template_id: { not: null },
-          },
-        });
-
-        await tx.income.deleteMany({
-          where: {
-            fortnight_id: fortnightId,
-            income_template_id: { not: null },
-          },
-        });
-      });
-
-      const expenseResult = await expandExpenseTemplatesForFortnight(
-        fortnightId,
-        fortnight.period as 'FIRST' | 'SECOND',
-      );
-
-      const incomeResult = await expandIncomeTemplatesForFortnight(
-        fortnightId,
-        fortnight.period as 'FIRST' | 'SECOND',
+      const result = await regenerateFortnightFromTemplatesForOwner(
+        Number(id),
+        context.ownerFilter,
       );
 
       return NextResponse.json(
         {
-          message: 'Quincena regenerada desde plantillas',
-          fortnightId,
-          expensesCreated: expenseResult,
-          incomeCreated: incomeResult,
+          message: result.message,
+          fortnightId: result.fortnight_id,
+          expensesCreated: result.expenses_created,
+          incomeCreated: result.income_created,
         },
         { status: 200 },
       );
     });
   } catch (error) {
+    if (error instanceof DomainError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
     console.error('Error regenerating fortnight from templates:', error);
     return NextResponse.json(
       { error: 'Failed to regenerate fortnight from templates' },
@@ -86,4 +50,3 @@ export async function POST(
     );
   }
 }
-

@@ -28,6 +28,7 @@ vi.mock('@/lib/finance/planning-transactions.service', () => ({ listPlanningTran
 vi.mock('@/lib/prisma', () => ({ default: prismaMock }));
 
 import { GET } from './route';
+import { listQuincenas } from '@/lib/finance/purchase-simulation/series';
 import { preparePurchase, simulatePurchase } from '@/lib/finance/purchase-simulation/simulate';
 
 const ownerFilter = { user_id: 1, house_id: null };
@@ -82,6 +83,44 @@ describe('GET /api/wallets/purchase-simulation', () => {
     const { wallets, baseline } = await (await get()).json();
     expect(() => preparePurchase({ total: 0, date: today, mode: 'msi', wallet_id: 7, months: 12 }, wallets, baseline.as_of)).toThrow(expect.objectContaining({ field: 'total' }));
     expect(() => preparePurchase({ total: 6000, date: today, mode: 'msi', wallet_id: 99, months: 12 }, wallets, baseline.as_of)).toThrow(expect.objectContaining({ field: 'wallet_id' }));
+  });
+
+  it('leaves savings goals out: they are not a card nor money to spend (05-1)', async () => {
+    prismaMock.wallet.findMany.mockResolvedValue([
+      ...wallets,
+      { ...wallets[0], id: 9, name: 'Viaje', type: 'GOAL', amount: 12000 },
+    ]);
+    const body = await (await get()).json();
+    expect(body.wallets.map((w: { id: number; isCard: boolean }) => [w.id, w.isCard])).toEqual([[3, false], [7, true]]);
+  });
+
+  it('starts from the cash of the accounts in liquidity: no cards, goals nor excluded accounts', async () => {
+    prismaMock.wallet.findMany.mockResolvedValue([
+      ...wallets,
+      { ...wallets[0], id: 4, name: 'Efectivo', type: 'CASH', amount: -500.25 },
+      { ...wallets[0], id: 5, name: 'Fuera de liquidez', amount: 7000, include_in_liquidity: false },
+      { ...wallets[0], id: 9, name: 'Viaje', type: 'GOAL', amount: 12000 },
+    ]);
+    const { baseline } = await (await get()).json();
+    expect(baseline.opening_balance).toBe(44499.75);
+  });
+
+  it('never counts an income twice: one credited ahead of its quincena is already in the balance', async () => {
+    const ref = listQuincenas(today, `${Number(today.slice(0, 4)) + 1}-12-15`)[2];
+    prismaMock.fortnight.findMany.mockResolvedValue([{ id: 101, ...ref }]);
+    prismaMock.income.findMany.mockResolvedValue([{ id: 2 }]);
+    getReportSummary.mockResolvedValue({
+      incomeItems: [
+        { id: 1, amount: 15000, templateName: 'Por recibir', source: null },
+        { id: 2, amount: 6000, templateName: 'Ya recibido', source: null },
+      ],
+      planningPayrollLoanDeduction: { total: 0, count: 0 },
+    });
+    listPlanningTransactions.mockResolvedValue([]);
+    const body = await post({ total: 6000, date: today, mode: 'msi', wallet_id: 7, months: 12 });
+    const row = body.series[2];
+    expect(row.incomes.map((i) => i.name)).toEqual(['Por recibir']);
+    expect(row.saldoSin).toBe(Math.round((body.series[1].saldoSin + row.sinCompra) * 100) / 100);
   });
 
   it('scopes every read by the owner filter and never writes', async () => {

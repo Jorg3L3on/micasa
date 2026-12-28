@@ -4,6 +4,7 @@ import type { CreateBudgetInput, AllocationInput, Step1Values } from '@/schemas/
 import {
   generatePeriodsOnCreate,
   refreshFuturePeriodSnapshots,
+  saveClosedPeriods,
   syncBudgetPeriodsAfterTemplateUpdate,
   deleteFuturePeriods,
 } from '@/lib/finance/budget-period.service';
@@ -306,6 +307,8 @@ export async function updateBudget(
 
   const recurrent = data.frequency === 'CUSTOM' ? false : (data.recurrent ?? true);
 
+  await saveClosedPeriods(ownerFilter, budget);
+
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.budget.update({
       where: { id: budgetId },
@@ -387,6 +390,7 @@ export async function setBudgetActive(
   }
 
   if (!active) {
+    await saveClosedPeriods(ownerFilter, budget);
     const updated = await prisma.budget.update({
       where: { id: budgetId },
       data: { active: false },
@@ -463,6 +467,7 @@ export async function updateBudgetAllocations(
   assertExactAllocationTotal(Number(budget.total_amount), normalized);
   await assertNoAllocationOverlap(ownerFilter, normalized);
   await assertOwnerScopedReferences(ownerFilter, normalized);
+  await saveClosedPeriods(ownerFilter, budget);
 
   const updated = await prisma.$transaction(async (tx) => {
     await tx.budgetAllocation.deleteMany({ where: { budget_id: budgetId } });
@@ -487,6 +492,7 @@ export async function deleteBudget(budgetId: number, ownerFilter: OwnerFilter) {
   if (!budget) {
     throw new DomainError('P2025', 'Presupuesto no encontrado');
   }
+  await saveClosedPeriods(ownerFilter, budget);
   await prisma.budget.update({
     where: { id: budgetId },
     data: { active: false },

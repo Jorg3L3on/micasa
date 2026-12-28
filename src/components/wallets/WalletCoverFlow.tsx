@@ -42,6 +42,12 @@ const HIDDEN_DISTANCE = 3;
 const SETTLE_SPRING = { type: 'spring', stiffness: 170, damping: 30, mass: 1.3 } as const;
 const REDUCED_SETTLE = { type: 'tween', duration: 0.12, ease: 'easeOut' } as const;
 
+/** Pill on a face: overdue for a negative or over-limit wallet, pending for the rest. */
+export const attentionPillToneClass = ({ reason }: WalletAttentionItem): string =>
+  reason === 'over-limit' || reason === 'negative-balance'
+    ? 'border-status-overdue-border text-status-overdue'
+    : 'border-status-pending-border text-status-pending';
+
 type FlowCardProps = {
   wallet: WalletListItem;
   index: number;
@@ -107,7 +113,7 @@ const FlowCard = ({
       aria-hidden={isFront ? undefined : true}
       {...longPress}
       onClick={onClick}
-      className="absolute left-1/2 top-2 w-[var(--flow-w)] will-change-transform [-webkit-touch-callout:none]"
+      className="absolute left-1/2 top-2 w-[var(--flow-w)] select-none will-change-transform [-webkit-touch-callout:none]"
       style={{ transform, opacity, zIndex, visibility, pointerEvents }}
     >
       <motion.div
@@ -132,10 +138,7 @@ const FlowCard = ({
         <span
           className={cn(
             'pointer-events-none absolute -top-2 right-4 rounded-full border bg-card px-2.5 py-0.5 text-caption font-medium shadow-sm',
-            attention.reason === 'over-limit' ||
-              attention.reason === 'negative-balance'
-              ? 'border-status-overdue-border text-status-overdue'
-              : 'border-status-pending-border text-status-pending',
+            attentionPillToneClass(attention),
           )}
         >
           {attentionCaption(attention)}
@@ -386,8 +389,9 @@ export const WalletCoverFlow = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
+        // The mask fades neighbours and the shadow at both ends instead of cutting them straight.
         className={cn(
-          'relative mx-auto h-[calc(var(--flow-w)/1.586+2.5rem)] md:h-[calc(var(--flow-w)/1.586+4.5rem)] w-full touch-pan-y select-none overflow-hidden rounded-face outline-none [--flow-w:clamp(300px,90cqw,600px)] [perspective:1100px] focus-visible:ring-2 focus-visible:ring-ring',
+          'relative h-[calc(var(--flow-w)/1.586+2.5rem)] w-full [mask-image:linear-gradient(to_right,transparent,black_5%,black_95%,transparent)] touch-pan-y select-none overflow-hidden outline-none [--flow-w:clamp(300px,90cqw,600px)] [perspective:1100px] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           dragging ? 'cursor-grabbing' : 'cursor-grab',
         )}
       >

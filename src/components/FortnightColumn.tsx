@@ -21,11 +21,7 @@ import FortnightCardPaymentsPanel from '@/components/planner/FortnightCardPaymen
 import { periodObligationPrefillAmount } from '@/lib/finance/card-period-obligation';
 import { panelSnapshotFromDueItem } from '@/lib/finance/card-period-surfaces';
 import FortnightLoanPaymentsPanel from '@/components/planner/FortnightLoanPaymentsPanel';
-import {
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  AURA_TAB_INDICATOR_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +40,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Banknote,
+  CalendarPlus,
   CreditCard,
   HandCoins,
   Receipt,
@@ -71,12 +68,15 @@ import {
 import { createCreditCardPayment } from '@/lib/api/credit-cards';
 import { cardChargeErrorMessage } from '@/components/credit-cards/over-debt-reason';
 import { createExpenseTemplate } from '@/lib/api/expense-templates';
-import { createWalletIncome, updateIncomeAmount } from '@/lib/api/incomes';
+import type { IncomeDialogStep } from '@/components/incomes/IncomeDialogs';
+import { createWalletIncome } from '@/lib/api/incomes';
 import {
   createExpenseTransaction,
   updateFortnightOverrideAmount,
 } from '@/lib/api/transactions';
 import { getPaymentMethodOptions } from '@/lib/api/wallets';
+import { useMonthlyPanelPreferences } from '@/components/monthly/MonthlyPanelPreferences';
+import { useCreatePlanningMonth } from '@/components/planner/use-create-planning-month';
 import { ReceivePayrollButton } from '@/components/ReceivePayrollButton';
 import type {
   DuePaymentItem,
@@ -97,6 +97,7 @@ import { getPendingLiquidityLineItems } from '@/lib/finance/pending-liquidity-it
 
 // Form dialogs (zod, react-hook-form, schemas) load on first open, not with the Panel.
 const EditFortnightAmountDialog = dynamic(() => import('@/components/EditFortnightAmountDialog'), { ssr: false });
+const IncomeDialogs = dynamic(() => import('@/components/incomes/IncomeDialogs').then((m) => m.IncomeDialogs), { ssr: false });
 const ConfirmDeleteDialog = dynamic(() => import('@/components/ConfirmDeleteDialog'), { ssr: false });
 const AddTransactionDialog = dynamic(() => import('@/components/transactions/AddTransactionDialog'), { ssr: false });
 const CreditCardPaymentDialog = dynamic(() => import('@/components/credit-cards/CreditCardPaymentDialog'), { ssr: false });
@@ -119,6 +120,7 @@ type IncomeItemBySource = {
   templateSuggestedAmount: number | null;
   templateCategoryId: number | null;
   templateWalletId: number | null;
+  templateSource: string | null;
   walletId: number | null;
 };
 
@@ -202,10 +204,9 @@ export default function FortnightColumn({
     useState<DuePaymentItem[]>(initialCardDueItems);
   const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
   const [overrideError, setOverrideError] = useState<string | null>(null);
-  const [editingIncome, setEditingIncome] = useState<{
+  const [incomeDialog, setIncomeDialog] = useState<{
     id: number;
-    amount: number;
-    label: string;
+    step: IncomeDialogStep | null;
   } | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -379,6 +380,7 @@ export default function FortnightColumn({
       if (!fortnightId || fortnightId <= 0) {
         toast.error(
           'No se pudo regenerar la quincena. Recarga la página o vuelve al plan mensual.',
+          { id: loadingToastId },
         );
         return;
       }
@@ -398,12 +400,12 @@ export default function FortnightColumn({
       const createdExpenses = result.expensesCreated.count;
       const createdIncomes = result.incomeCreated.count;
       if (createdExpenses === 0 && createdIncomes === 0) {
-        toast('Regeneración completada: no se encontraron plantillas aplicables.', {
+        toast('No hay movimientos de plantillas por agregar.', {
           id: loadingToastId,
         });
       } else {
         toast.success(
-          `Quincena regenerada: ${createdExpenses} gasto(s) y ${createdIncomes} ingreso(s).`,
+          `Quincena regenerada: ${createdExpenses} ${createdExpenses === 1 ? 'gasto' : 'gastos'} y ${createdIncomes} ${createdIncomes === 1 ? 'ingreso' : 'ingresos'}.`,
           { id: loadingToastId },
         );
       }
@@ -428,6 +430,13 @@ export default function FortnightColumn({
     () => <RefreshCw className="h-4 w-4 shrink-0" aria-hidden />,
     [],
   );
+  const createMonthOverflowIcon = useMemo(
+    () => <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />,
+    [],
+  );
+  const { nextMonthToCreate } = useMonthlyPanelPreferences();
+  const { create: createNextMonth, submitting: isCreatingMonth } =
+    useCreatePlanningMonth(nextMonthToCreate);
   const handleOpenPayroll = useCallback(() => {
     setPayrollDialogOpen(true);
   }, []);
@@ -457,6 +466,19 @@ export default function FortnightColumn({
         icon: regenerateOverflowIcon,
         disabled: !canAct || isRefreshing || isRegenerating,
       },
+      // In the 2nd quincena the period bar already shows it as a button.
+      ...(nextMonthToCreate && period === 'FIRST'
+        ? [
+            {
+              key: 'create-next-month',
+              label: `Crear ${nextMonthToCreate.label.toLowerCase()}`,
+              description: 'Sus dos quincenas, con lo programado',
+              onClick: () => void createNextMonth(),
+              icon: createMonthOverflowIcon,
+              disabled: isCreatingMonth,
+            },
+          ]
+        : []),
     ];
   }, [
     fortnightId,
@@ -464,8 +486,13 @@ export default function FortnightColumn({
     handleOpenRegenerateConfirm,
     payrollOverflowIcon,
     regenerateOverflowIcon,
+    createMonthOverflowIcon,
     isRefreshing,
     isRegenerating,
+    nextMonthToCreate,
+    createNextMonth,
+    isCreatingMonth,
+    period,
   ]);
   useRegisterToolbarOverflow(fortnightOverflowItems);
 
@@ -487,7 +514,6 @@ export default function FortnightColumn({
           plannerPaymentCard.walletId,
           {
             ...data,
-            create_fortnight_expense: true,
             fortnight_id: fortnightId,
           },
           context,
@@ -510,18 +536,20 @@ export default function FortnightColumn({
   );
 
   const handleExpenseUpdate = useCallback(
-    async (expenseId: number, isPaid: boolean) => {
+    async (
+      expenseId: number,
+      isPaid: boolean,
+      patch?: Partial<TransactionRow> | null,
+    ) => {
       // Update local state optimistically
+      const changes = patch ?? {
+        is_paid: isPaid,
+        paid_at: isPaid ? todayCalendarDate() : null,
+      };
       setTransactions((prev) =>
-        prev.map((t) =>
-          t.id === expenseId
-            ? {
-                ...t,
-                is_paid: isPaid,
-                paid_at: isPaid ? todayCalendarDate() : null,
-              }
-            : t,
-        ),
+        patch === null
+          ? prev.filter((t) => t.id !== expenseId)
+          : prev.map((t) => (t.id === expenseId ? { ...t, ...changes } : t)),
       );
 
       // Refresh summary to recalculate totals
@@ -533,28 +561,18 @@ export default function FortnightColumn({
   const handleOverrideAmount = async (data: OverrideAmountFormValues) => {
     try {
       setOverrideError(null);
-      if (editingIncome != null) {
-        await updateIncomeAmount(editingIncome.id, data.amount, context, {
-          planned: true,
-        });
-        await refreshData();
-        setOverrideDialogOpen(false);
-        toast.success(`${editingIncome.label} actualizado solo para esta quincena.`);
-        setEditingIncome(null);
-      } else {
-        await updateFortnightOverrideAmount(
-          fortnightId,
-          {
-            amount: data.amount,
-            year,
-            month,
-          },
-          context,
-        );
-        await refreshData();
-        setOverrideDialogOpen(false);
-        toast.success('Ingresos actualizados para esta quincena.');
-      }
+      await updateFortnightOverrideAmount(
+        fortnightId,
+        {
+          amount: data.amount,
+          year,
+          month,
+        },
+        context,
+      );
+      await refreshData();
+      setOverrideDialogOpen(false);
+      toast.success('Ingresos actualizados para esta quincena.');
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Error al guardar el monto';
@@ -564,17 +582,6 @@ export default function FortnightColumn({
   };
 
   const handleOpenOverrideDialog = () => {
-    setEditingIncome(null);
-    setOverrideError(null);
-    setOverrideDialogOpen(true);
-  };
-
-  const handleOpenEditIncomeSource = (
-    incomeId: number,
-    amount: number,
-    label: string,
-  ) => {
-    setEditingIncome({ id: incomeId, amount, label });
     setOverrideError(null);
     setOverrideDialogOpen(true);
   };
@@ -947,7 +954,12 @@ export default function FortnightColumn({
                       </Button>
                     </DropdownMenuTrigger>
                   </TooltipTrigger>
-                  <TooltipContent side="top" sideOffset={4}>
+                  {/* Touch would open it together with the menu and cover it. */}
+                  <TooltipContent
+                    side="top"
+                    sideOffset={4}
+                    className="hidden [@media(hover:hover)]:block"
+                  >
                     Ordenar ·{' '}
                     {plannerListSortDisplayLabel(listSortMode, listSortDir)}
                   </TooltipContent>
@@ -973,22 +985,20 @@ export default function FortnightColumn({
                         className="gap-2"
                         onSelect={() => handleListSortClick(mode)}
                       >
+                        {PLANNER_LIST_SORT_FIELD_LABELS[mode]}
                         {isActive ? (
                           listSortDir === 'desc' ? (
                             <ArrowDown
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground"
                               aria-hidden
                             />
                           ) : (
                             <ArrowUp
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground"
                               aria-hidden
                             />
                           )
-                        ) : (
-                          <span className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden />
-                        )}
-                        {PLANNER_LIST_SORT_FIELD_LABELS[mode]}
+                        ) : null}
                       </DropdownMenuItem>
                     );
                   })}
@@ -1006,7 +1016,7 @@ export default function FortnightColumn({
 
   return (
     <>
-      <div className="flex flex-col space-y-3 sm:space-y-4">
+      <div className="space-y-5">
         <SummaryBlock
           tenemos={tenemos}
           libre={libre}
@@ -1055,7 +1065,7 @@ export default function FortnightColumn({
             },
           )}
           onEditIncome={handleOpenOverrideDialog}
-          onEditIncomeSource={handleOpenEditIncomeSource}
+          onEditIncomeSource={(id) => setIncomeDialog({ id, step: 'edit' })}
         />
 
         <section
@@ -1070,6 +1080,8 @@ export default function FortnightColumn({
           title="Gastos de la quincena"
           subtitle={listSubtitle}
           actions={activeTabHasRows ? listSortMenu : undefined}
+          // Same height with and without the menu, so the tabs never jump.
+          className="min-h-11"
         />
         <SegmentedControl
           value={columnTab}
@@ -1080,8 +1092,7 @@ export default function FortnightColumn({
           frameClassName="flex min-w-0 items-center"
           wrapperClassName="min-w-0 w-full flex-1"
           listClassName="min-w-full"
-          indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-          activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
+          triggerClassName="px-1.5 text-xs min-[360px]:text-sm sm:px-3"
           overflowControls="fade"
           options={[
             {
@@ -1132,7 +1143,6 @@ export default function FortnightColumn({
                 expenses={sortedTransactions}
                 cashFlowRows={expenseTab.cashFlowRows}
                 onExpenseUpdate={handleExpenseUpdate}
-                totalIncome={tenemos}
                 year={year}
                 month={month}
                 period={period}
@@ -1223,16 +1233,19 @@ export default function FortnightColumn({
         open={overrideDialogOpen}
         onOpenChange={(open) => {
           setOverrideDialogOpen(open);
-          if (!open) {
-            setEditingIncome(null);
-          }
           setOverrideError(null);
         }}
         onSave={handleOverrideAmount}
-        defaultAmount={editingIncome?.amount ?? tenemos}
+        defaultAmount={tenemos}
         fortnightLabel={label}
-        sourceName={editingIncome?.label}
         error={overrideError && overrideDialogOpen ? overrideError : null}
+      /> : null}
+
+      {incomeDialog ? <IncomeDialogs
+        incomeId={incomeDialog.id}
+        step={incomeDialog.step}
+        onStepChange={(step) => setIncomeDialog({ id: incomeDialog.id, step })}
+        onChanged={() => void refreshData()}
       /> : null}
 
       {/* Add Expense Dialog */}

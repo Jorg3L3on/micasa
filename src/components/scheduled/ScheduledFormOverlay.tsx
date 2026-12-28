@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils';
 import type { CategoryOption, WalletListItem } from '@/types/catalog';
 import type { FinanceContextType } from '@/types/finance-context';
 import { ScheduledDetailBody } from './ScheduledDetailOverlay';
-import { ACTIVE_HELPER, DETAIL_TITLE } from './scheduled-detail';
+import { activeHelper, DETAIL_TITLE } from './scheduled-detail';
 import {
   AMOUNT_HINT,
   cardCutoffHint,
@@ -58,6 +58,7 @@ import {
   isIncomeWalletType,
   SCHEDULE_HINT,
   submitLabel,
+  TEXT_MAX_LENGTH,
   type ExpenseFormValues,
   type IncomeFormValues,
 } from './scheduled-form';
@@ -305,18 +306,17 @@ const ScheduledFormBody = ({
           data-testid="scheduled-form"
           noValidate
         >
-          {banner}
           <AmountCard form={expenseForm} label="Monto" />
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
             <NameRow form={expenseForm} disabled={disabled} placeholder="Ej. Internet, renta" />
             <CategoryRow form={expenseForm} categories={options.categories} disabled={disabled} />
             <WalletRow
-            form={expenseForm}
-            label="Paga con"
-            wallets={wallets}
-            disabled={disabled}
-            loading={options.loading}
-          />
+              form={expenseForm}
+              label="Paga con"
+              wallets={wallets}
+              disabled={disabled}
+              loading={options.loading}
+            />
           </div>
           <CutoffHint form={expenseForm} wallets={wallets} />
 
@@ -353,13 +353,14 @@ const ScheduledFormBody = ({
               <ToggleField
                 className="px-3"
                 label="Activo"
-                helper={ACTIVE_HELPER}
+                helper={activeHelper(field.value)}
                 checked={field.value}
                 onCheckedChange={field.onChange}
                 disabled={disabled}
               />
             )}
           />
+          {banner}
           {primary}
         </form>
       </Form>
@@ -375,7 +376,6 @@ const ScheduledFormBody = ({
         data-testid="scheduled-form"
         noValidate
       >
-        {banner}
         <AmountCard form={incomeForm} label="Monto por quincena" />
         <div className={OVERLAY_GROUPED_CARD_CLASS}>
           <NameRow form={incomeForm} disabled={disabled} placeholder="Ej. Sueldo, renta" />
@@ -395,6 +395,7 @@ const ScheduledFormBody = ({
                 <FormControl>
                   <Input
                     placeholder="Ej. empresa (opcional)"
+                    maxLength={TEXT_MAX_LENGTH}
                     autoComplete="off"
                     disabled={disabled}
                     className={OVERLAY_ROW_INPUT_CLASS}
@@ -451,13 +452,14 @@ const ScheduledFormBody = ({
             <ToggleField
               className="px-3"
               label="Activo"
-              helper={ACTIVE_HELPER}
+              helper={activeHelper(field.value)}
               checked={field.value}
               onCheckedChange={field.onChange}
               disabled={disabled}
             />
           )}
         />
+        {banner}
         {primary}
       </form>
     </Form>
@@ -508,6 +510,7 @@ const NameRow = ({ form, disabled, placeholder }: RowProps & { placeholder: stri
           <FormControl>
             <Input
               placeholder={placeholder}
+              maxLength={TEXT_MAX_LENGTH}
               autoCapitalize="sentences"
               autoComplete="off"
               enterKeyHint="done"

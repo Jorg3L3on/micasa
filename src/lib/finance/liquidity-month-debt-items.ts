@@ -38,6 +38,8 @@ export type MonthDebtItem = {
 type ObligationLike = {
   source: string;
   next_due_payment: number;
+  /** Cuotas inside `next_due_payment` that have their own track. */
+  tracked_cuotas_due?: number;
   wallet_id: number;
   wallet_name: string;
   loan_id?: number;
@@ -185,13 +187,14 @@ export const buildMonthDebtItems = (
     const key = monthKeyFromYmd(milestone.due_date);
     for (const obligation of milestone.obligations) {
       if (obligation.source !== 'credit_card_statement') continue;
+      const amount = obligation.next_due_payment - (obligation.tracked_cuotas_due ?? 0);
       push(key, {
         id: `card-${obligation.wallet_id}-${milestone.due_date}`,
         kind: 'card',
         title: obligation.wallet_name,
         subtitle: 'Adeudo de tarjeta',
-        amount: obligation.next_due_payment,
-        payment_amount: obligation.next_due_payment,
+        amount,
+        payment_amount: amount,
         wallet_icon_key: walletIconKeyFor(obligation.wallet_id),
       });
     }

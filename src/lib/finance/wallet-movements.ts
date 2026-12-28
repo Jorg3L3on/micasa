@@ -2,7 +2,10 @@ import {
   endOfCalendarDay,
   formatCalendarDate,
   startOfCalendarDay,
+  wallClockDay,
+  wallClockDayRange,
 } from '@/lib/calendar-dates';
+import { expenseEffectiveDate, whereExpenseEffectiveBetween } from '@/lib/finance/expense-effective-date';
 import { formatCardPaymentDescription } from '@/lib/finance/planning-credit-card-payments';
 import prisma from '@/lib/prisma';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
@@ -67,7 +70,7 @@ export const mapCardPaymentToWalletMovement = (
   walletId: number,
 ): WalletMovement | null => {
   const amount = toNumber(payment.amount);
-  const date = toISODate(payment.paid_at);
+  const date = wallClockDay(payment.paid_at);
 
   if (payment.source_wallet_id === walletId) {
     return {
@@ -198,15 +201,7 @@ export async function listWalletMovements(
       where: {
         ...ownerFilter,
         wallet_id: walletId,
-        OR: [
-          { payment_date: { gte: fromDate, lte: toDate } },
-          {
-            AND: [
-              { payment_date: null },
-              { created_at: { gte: fromDate, lte: toDate } },
-            ],
-          },
-        ],
+        ...whereExpenseEffectiveBetween(fromDate, toDate),
       },
       include: {
         category: { select: { name: true, icon: true } },
@@ -230,7 +225,7 @@ export async function listWalletMovements(
           { source_wallet_id: walletId },
           { credit_card_wallet_id: walletId },
         ],
-        paid_at: { gte: fromDate, lte: toDate },
+        paid_at: wallClockDayRange(fromDate, toDate),
       },
       include: {
         credit_card_wallet: { select: { name: true } },
@@ -271,7 +266,7 @@ export async function listWalletMovements(
     items.push({
       id: e.id,
       kind: 'expense',
-      date: toISODate(e.payment_date ?? e.created_at),
+      date: formatCalendarDate(expenseEffectiveDate(e)),
       description: e.description,
       amount: toNumber(e.amount),
       direction: 'out',

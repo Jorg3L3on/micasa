@@ -66,10 +66,10 @@ export default function PrivacyPage() {
           y datos de hogar/casa que tú o miembros autorizados registran.
         </li>
         <li>
-          <strong className="text-foreground">Archivos que subes:</strong>{' '}
-          estados de cuenta (por ejemplo PDF/CSV de emisores soportados), junto
-          con el texto o líneas que el sistema extrae de esos archivos para
-          prestarte el servicio.
+          <strong className="text-foreground">Archivos que subiste:</strong>{' '}
+          estados de cuenta en PDF que hayas importado cuando la app lo permitía
+          (ya no se pueden subir), junto con los movimientos que se extrajeron
+          de ellos.
         </li>
         <li>
           <strong className="text-foreground">Contexto de hogar:</strong> si
@@ -104,7 +104,8 @@ export default function PrivacyPage() {
           etc.).
         </li>
         <li>
-          Procesar importaciones de estados de cuenta que tú subes.
+          Conservar los estados de cuenta que importaste antes, para que puedas
+          descargarlos o revertirlos.
         </li>
         <li>
           Permitir la colaboración en hogares compartidos según roles

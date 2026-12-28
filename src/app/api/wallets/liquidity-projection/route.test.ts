@@ -55,10 +55,4 @@ describe('GET /api/wallets/liquidity-projection', () => {
     expect(getLiquidityPanel).toHaveBeenCalledWith(expect.objectContaining({ ownerFilter }));
     expect(getLiquidityProjection).not.toHaveBeenCalled();
   });
-
-  it('keeps the CSV export on the full projection', async () => {
-    const res = await get('?view=panel&format=csv');
-    expect(res.headers.get('content-type')).toContain('text/csv');
-    expect(getLiquidityPanel).not.toHaveBeenCalled();
-  });
 });

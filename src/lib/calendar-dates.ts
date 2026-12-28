@@ -103,7 +103,7 @@ export function formatDateOnly(date: Date): string {
  */
 export function parseDateOnly(ymd: string): Date {
   if (!isValidCalendarDateString(ymd)) {
-    throw new Error(`Invalid calendar date: ${ymd}`);
+    throw new Error(`Fecha no válida: ${ymd}`);
   }
   const [year, month, day] = ymd.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day));
@@ -122,7 +122,7 @@ export function formatStoredDateOnly(value: Date | string): string {
 /** Parse YYYY-MM-DD → UTC noon on that civil day (stable for UTC−6 display). */
 export function parseCalendarDate(ymd: string): Date {
   if (!isValidCalendarDateString(ymd)) {
-    throw new Error(`Invalid calendar date: ${ymd}`);
+    throw new Error(`Fecha no válida: ${ymd}`);
   }
   return new Date(`${ymd}T12:00:00.000Z`);
 }
@@ -233,6 +233,37 @@ export function startOfCalendarDay(ymd: string): Date {
 export function endOfCalendarDay(ymd: string): Date {
   return zonedLocalTimeToUtc(ymd, 23, 59, 59, 999);
 }
+
+/** Inclusive instants for a Prisma or SQL filter, or {@link isInDateRange}. */
+export type InclusiveDateRange = { gte: Date; lte: Date };
+
+/**
+ * Whole civil days `start`..`end` in Mexico City, whatever hour the bounds
+ * carry. Use it to compare `payment_date` with a card cycle: rows are stored at
+ * 06:00 or 12:00 UTC of their day, and cycle bounds at 12:00 UTC.
+ */
+export const calendarDayRange = (start: Date, end: Date): InclusiveDateRange => ({
+  gte: startOfCalendarDay(formatCalendarDate(start)),
+  lte: endOfCalendarDay(formatCalendarDate(end)),
+});
+
+/**
+ * Same days for columns written through `toDatabaseTimestamp` (`paid_at`):
+ * their UTC parts are the Mexico City wall clock, so the day runs 00:00–23:59 UTC.
+ */
+export const wallClockDayRange = (start: Date, end: Date): InclusiveDateRange => ({
+  gte: parseDateOnly(formatCalendarDate(start)),
+  lte: new Date(parseDateOnly(formatCalendarDate(end)).getTime() + 86_400_000 - 1),
+});
+
+/**
+ * Civil day of one of those columns. An imported card payment is stored at
+ * 00:00, so {@link formatCalendarDate} would show it on the day before.
+ */
+export const wallClockDay = (stored: Date): string => formatDateOnly(stored);
+
+export const isInDateRange = (value: Date, range: InclusiveDateRange): boolean =>
+  value.getTime() >= range.gte.getTime() && value.getTime() <= range.lte.getTime();
 
 const formatWithDisplayFormatter = (
   dateString: string | Date,

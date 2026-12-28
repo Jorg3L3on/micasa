@@ -192,7 +192,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `upsert_budget` | Crea o actualiza presupuesto | Sin `budget_id` siempre crea (requiere `name` y `amount`); con `budget_id` actualiza: `name`/`amount` opcionales y `allocations[]` reemplaza las asignaciones. La suma debe igualar `amount`. |
 | `create_template` / `update_template` | Plantillas | `kind: expense\|income`. Billetera opcional en ambas (en ingresos, solo efectivo/débito). |
 | `create_month` | Crear mes / expandir plantillas | Idempotente. |
-| `regenerate_from_templates` | Regenerar quincena desde plantillas | `fortnight_id` o calendario. `confirm: true`. |
+| `regenerate_from_templates` | Agrega a la quincena los movimientos de plantillas que falten | `fortnight_id` o calendario. `confirm: true`. No borra ni modifica los existentes. |
 | `add_card_payment` | Pago de tarjeta | `mode`: `external` (default) o `wallet` (descuenta billetera MiCasa). Si el monto supera la deuda, `bank_charge.reason`: `INTEREST`, `LATE_FEE` u `OTHER`. |
 | `upsert_installment_plan` | Crea (sin `plan_id`) o actualiza un plan MSI | Al actualizar, `paid_installments` es obligatorio. |
 | `create_scheduled_payment` | Cuota programada suelta en calendario de tarjeta | |
@@ -200,7 +200,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `create_loan` / `update_loan` | Préstamos | |
 | `add_loan_payment` | Marca cuotas | `MARK_PAID` (descuenta wallet), `MARK_PAID_EXTERNAL`, `SKIP`; lote con `payment_ids`. |
 | `pay_lender` | Paga la ventana de un prestamista | Pago parcial o abono a capital según `amount`. |
-| `delete` | Elimina un registro | `kind`: expense, income, category, budget, expense_template, income_template, loan, scheduled_payment. `confirm: true`. |
+| `delete` | Elimina un registro | `kind`: expense, income, category, budget, expense_template, income_template, loan, scheduled_payment, wallet (solo sin registros asociados; el error dice cuáles tiene). `confirm: true`. |
 
 ### Tools retiradas en v3 (reemplazo)
 
@@ -247,7 +247,7 @@ Estas reglas alinean las tools de lectura con Panel financiero y Liquidez:
 
 - **Por tarjeta y fecha:** `period_total` = suma de cuotas MSI del mes + resto revolving al corte (no el doble del estado de cuenta completo).
 - **Cuotas MSI (`CreditCardInstallmentPlan`):** **siempre** aparecen como renglones `msi` cuando su `dueDate` cae en el mes o rango.
-- **Resto revolving:** renglón `revolving` aparte cuando hay pago programado/calendario (`scheduled_calendar`) o cuando el monto del corte (`ledger`/`import`/`projection`) excede la suma de MSI del plan en esa misma fecha. Ej.: corte \$1 500 con MSI \$500 → `msi` \$500 + `revolving` \$1 000; resto PIF \$180 + MSI \$650 → ambos renglones.
+- **Resto revolving:** renglón `revolving` aparte cuando el monto del corte excede las cuotas de planes MSI de ese mismo corte. El monto es el del Panel: cargos + cuotas MSI sin registrar + cuotas del calendario + cuotas de planes (un total importado ya las trae). Ej.: corte \$1 500 con MSI \$500 → `msi` \$500 + `revolving` \$1 000; corte \$830 (PIF \$180 + plan \$650) → `msi` \$650 + `revolving` \$180.
 - **Revolving más allá de la quincena actual/siguiente:** si el planner no tiene fila (sin estado de cuenta ni scheduled), se complementa con obligaciones `credit_card_statement` de `getLiquidityProjection` (mismo horizonte ~180 días que Liquidez).
 - **No duplicar:** no apilar el `next_due_payment` íntegro del estado de cuenta **y** las cuotas MSI que ya están dentro de ese total.
 - **Préstamos:** toda cuota `SCHEDULED` con `dueDate` en el mes (vía `listLoanPaymentsForPlannerMonth`).
@@ -269,9 +269,9 @@ Estas reglas alinean las tools de lectura con Panel financiero y Liquidez:
 
 - Incluye **`purchase`**, **`payment`**, **`scheduled_payment`** (cuota programada suelta) e **`installment`** (cuota de plan MSI) cuya fecha cae en `from`/`to` o en el ciclo actual (`use_current_cycle`).
 
-### Import de estados de cuenta (fuera de MCP)
+### Estados de cuenta importados
 
-La UI importa PDF/CSV vía **multipart/form-data** (`POST /api/credit-cards/:id/statement-imports` y `/preview`). No hay API JSON limpia (URL, filas parseadas o asset id) reutilizable por agentes sin subir el archivo. **No hay tool MCP de import** — sigue en la app web. Si en el futuro se expone un endpoint JSON, se podrá añadir una tool.
+La app ya no importa estados de cuenta ni movimientos por archivo, y **no hay tool MCP de import**. Lo importado antes se sigue leyendo igual; descargar el PDF guardado o revertir una importación se hace en la página de la tarjeta.
 
 ## Límites de uso
 

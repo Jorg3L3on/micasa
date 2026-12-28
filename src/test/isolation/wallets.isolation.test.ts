@@ -46,7 +46,6 @@ vi.mock('@/lib/finance/wallet.service', async (importOriginal) => {
 
 import { GET } from '@/app/api/wallets/[id]/route';
 import { GET as getMovements } from '@/app/api/wallets/[id]/movements/route';
-import { POST as importCsv } from '@/app/api/wallets/[id]/import/route';
 import { PUT, DELETE } from '@/app/api/wallets/route';
 
 const foreignWallet = {
@@ -111,18 +110,6 @@ describe('isolation: wallets', () => {
 
     expect(response.status).toBe(404);
     await assertIsolationDenied(response.clone(), 'SECRET_WALLET_A');
-  });
-
-  it('POST /api/wallets/[id]/import → 404 for User A wallet', async () => {
-    const response = await importCsv(
-      requestFor(`/api/wallets/${RESOURCE_ID}/import`, {
-        method: 'POST',
-        body: { csv: 'date,description,amount,category,type\n' },
-      }) as Parameters<typeof importCsv>[0],
-      { params: paramsOf(RESOURCE_ID) },
-    );
-
-    expect(response.status).toBe(404);
   });
 
   it('PUT /api/wallets?id= → 404 and passes User B ownerFilter', async () => {

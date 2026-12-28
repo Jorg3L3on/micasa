@@ -1,6 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -23,8 +24,13 @@ type DetailPeriodNavProps = {
 };
 
 const ARROW_CLASS = 'size-11 shrink-0 rounded-full sm:size-9';
+const BOX_CLASS = 'min-h-14 flex-1 px-3 py-2 text-center';
 
-/** Month or statement cycle stepper shared by the wallet and card detail pages. */
+/**
+ * Month or statement cycle stepper shared by the wallet and card detail pages.
+ * Away from the current period the box itself goes back to it, so nothing
+ * changes size between periods.
+ */
 export const DetailPeriodNav = ({
   eyebrow,
   label,
@@ -36,54 +42,63 @@ export const DetailPeriodNav = ({
   onPrevious,
   onNext,
   onReset,
-}: DetailPeriodNavProps) => (
-  <div className="flex items-center gap-2">
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={ARROW_CLASS}
-          onClick={onPrevious}
-          aria-label={previousLabel}
+}: DetailPeriodNavProps) => {
+  const period = (
+    <span className="block truncate text-sm font-semibold tabular-nums" title={label}>
+      {label}
+    </span>
+  );
+
+  return (
+    <div className="flex items-center gap-2">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={ARROW_CLASS}
+            onClick={onPrevious}
+            aria-label={previousLabel}
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{previousLabel}</TooltipContent>
+      </Tooltip>
+      {showReset ? (
+        <GlassInset
+          as="button"
+          onClick={onReset}
+          aria-label={`${label}. ${resetLabel}`}
+          className={BOX_CLASS}
         >
-          <ChevronLeft className="h-4 w-4" data-icon="inline-start" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{previousLabel}</TooltipContent>
-    </Tooltip>
-    <div className="min-w-0 flex-1 rounded-2xl border border-border/50 bg-muted/20 px-3 py-2 text-center dark:bg-muted/10">
-      <p className="eyebrow text-muted-foreground">{eyebrow}</p>
-      <p className="truncate text-xs font-semibold tabular-nums sm:text-sm" title={label}>
-        {label}
-      </p>
+          <span className="flex items-center justify-center gap-1 text-caption font-medium text-primary-text">
+            <RotateCcw className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">{resetLabel}</span>
+          </span>
+          {period}
+        </GlassInset>
+      ) : (
+        <GlassInset className={BOX_CLASS}>
+          <p className="eyebrow text-muted-foreground">{eyebrow}</p>
+          {period}
+        </GlassInset>
+      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={ARROW_CLASS}
+            onClick={onNext}
+            disabled={!canGoNext}
+            aria-label={nextLabel}
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{nextLabel}</TooltipContent>
+      </Tooltip>
     </div>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={ARROW_CLASS}
-          onClick={onNext}
-          disabled={!canGoNext}
-          aria-label={nextLabel}
-        >
-          <ChevronRight className="h-4 w-4" data-icon="inline-end" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{nextLabel}</TooltipContent>
-    </Tooltip>
-    {showReset ? (
-      <Button
-        variant="outline"
-        size="sm"
-        className="min-h-11 shrink-0 rounded-full px-2.5 text-caption sm:min-h-9"
-        onClick={onReset}
-        aria-label={resetLabel}
-      >
-        <RotateCcw className="mr-1 h-3 w-3" aria-hidden data-icon="inline-start" />
-        Hoy
-      </Button>
-    ) : null}
-  </div>
-);
+  );
+};

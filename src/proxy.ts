@@ -95,7 +95,15 @@ const proxy = auth(async (req) => {
     return Response.redirect(new URL('/login', req.nextUrl));
   }
 
-  if (isLoggedIn && (pathname === '/login' || pathname === '/register')) {
+  // Right after signup the primeros pasos may be unfinished: go there first.
+  // That page sends a finished account on to its panel.
+  if (isLoggedIn && pathname === '/register') {
+    const target = new URL('/onboarding', req.nextUrl);
+    target.search = homeOwnerQuery(ownerHint, req.auth?.user?.id).toString();
+    return Response.redirect(target);
+  }
+
+  if (isLoggedIn && pathname === '/login') {
     return Response.redirect(
       new URL(
         getAppHomeHref(homeOwnerQuery(ownerHint, req.auth?.user?.id)),

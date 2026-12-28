@@ -8,7 +8,9 @@ import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -29,7 +31,9 @@ import {
   OverlayErrorBanner,
   OverlayHint,
   OverlaySectionLabel,
+  OverlayWarning,
 } from '@/components/overlay/overlay-form';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import type { FinanceContextType } from '@/types/finance-context';
 
 export type WalletTransferOption = {
@@ -46,18 +50,58 @@ export type WalletTransferDialogProps = {
   wallets: WalletTransferOption[];
   /** Pre-select source wallet when opened from a card/detail. */
   defaultFromWalletId?: number | null;
+  /** Pre-select the destination (e.g. "Ahorrar" on a goal). */
+  defaultToWalletId?: number | null;
   context: FinanceContextType;
   onSuccess: () => Promise<void> | void;
 };
 
 const DIALOG_DESCRIPTION =
-  'Mueve saldo entre efectivo y débito del mismo contexto. No crea ingresos ni gastos en el panel.';
+  'Mueve saldo entre tus billeteras y metas. No crea ingresos ni gastos en el panel.';
+
+const WALLET_TRIGGER_CLASS = 'data-[size=default]:h-auto data-[size=default]:min-h-11';
+
+/** Chosen wallet inside a row: the name gives way, the balance never does. */
+const WalletLine = ({ wallet }: { wallet: WalletTransferOption }) => (
+  <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+    <span className="max-w-full truncate text-sm font-medium" title={wallet.name}>
+      {wallet.name}
+    </span>
+    <span className="text-caption tabular-nums text-muted-foreground">
+      {formatCurrency(wallet.amount)}
+    </span>
+  </span>
+);
+
+/** Menu of both selects: wallets first, goals in their own group. */
+const WalletOptions = ({ wallets }: { wallets: WalletTransferOption[] }) => {
+  const groups = [
+    { label: 'Efectivo y débito', items: wallets.filter((w) => !isGoalWalletType(w.type)) },
+    { label: 'Metas', items: wallets.filter((w) => isGoalWalletType(w.type)) },
+  ].filter((group) => group.items.length > 0);
+
+  return (
+    <SelectContent>
+      {groups.map((group) => (
+        <SelectGroup key={group.label}>
+          <SelectLabel>{group.label}</SelectLabel>
+          {group.items.map((w) => (
+            <SelectItem key={w.id} value={String(w.id)} className="min-h-11 py-2">
+              <WalletLine wallet={w} />
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      ))}
+    </SelectContent>
+  );
+};
 
 const WalletTransferDialog = ({
   open,
   onOpenChange,
   wallets,
   defaultFromWalletId = null,
+  defaultToWalletId = null,
   context,
   onSuccess,
 }: WalletTransferDialogProps) => {
@@ -75,6 +119,7 @@ const WalletTransferDialog = ({
   const [addFee, setAddFee] = useState(false);
   const [feeAmount, setFeeAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [confirmNegativeOpen, setConfirmNegativeOpen] = useState(false);
 
   useEffect(() => {
@@ -85,19 +130,27 @@ const WalletTransferDialog = ({
     setAddFee(false);
     setFeeAmount('');
     setConfirmNegativeOpen(false);
+    setError(null);
 
     const preferredFrom =
       defaultFromWalletId != null &&
       fundingWallets.some((w) => w.id === defaultFromWalletId)
         ? defaultFromWalletId
-        : fundingWallets[0]?.id;
+        : fundingWallets.find(
+            (w) => w.id !== defaultToWalletId && !isGoalWalletType(w.type),
+          )?.id ?? fundingWallets.find((w) => w.id !== defaultToWalletId)?.id;
     setFromWalletId(preferredFrom != null ? String(preferredFrom) : '');
-
-    const toCandidate = fundingWallets.find((w) => w.id !== preferredFrom);
-    setToWalletId(toCandidate != null ? String(toCandidate.id) : '');
-  }, [open, defaultFromWalletId, fundingWallets]);
+    // The destination is only preset when the caller names it (Ahorrar on a goal).
+    setToWalletId(
+      defaultToWalletId != null &&
+        fundingWallets.some((w) => w.id === defaultToWalletId)
+        ? String(defaultToWalletId)
+        : '',
+    );
+  }, [open, defaultFromWalletId, defaultToWalletId, fundingWallets]);
 
   const fromWallet = fundingWallets.find((w) => String(w.id) === fromWalletId);
+  const toWallet = fundingWallets.find((w) => String(w.id) === toWalletId);
   const toOptions = fundingWallets.filter((w) => String(w.id) !== fromWalletId);
   const fromLocked = defaultFromWalletId != null;
 
@@ -110,36 +163,19 @@ const WalletTransferDialog = ({
   const fromIsGoal = fromWallet != null && isGoalWalletType(fromWallet.type);
   const goalExceedsSaved = fromIsGoal && wouldGoNegative;
 
-  const submitTransfer = async () => {
-    if (!fromWalletId || !toWalletId) {
-      toast.error('Selecciona billetera origen y destino');
-      return;
-    }
-    if (fromWalletId === toWalletId) {
-      toast.error('Origen y destino deben ser distintas');
-      return;
-    }
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      toast.error('Ingresa un monto válido');
-      return;
-    }
-    if (addFee && (!Number.isFinite(parsedFee) || parsedFee < 0)) {
-      toast.error('Ingresa una comisión válida');
-      return;
-    }
-    if (goalExceedsSaved && fromWallet) {
-      toast.error(
-        `En una meta no puedes transferir más de lo ahorrado (${formatCurrency(fromWallet.amount)})`,
-      );
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      toast.error('Fecha inválida');
-      return;
-    }
+  const validate = (): string | null => {
+    if (parsedAmount <= 0) return 'Escribe el monto a transferir.';
+    if (!fromWallet) return 'Elige de qué billetera sale el dinero.';
+    if (!toWallet) return 'Elige a qué billetera llega el dinero.';
+    if (addFee && parsedFee <= 0) return 'Escribe la comisión o quítala.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Elige una fecha válida.';
+    return null;
+  };
 
+  const submitTransfer = async () => {
     try {
       setSubmitting(true);
+      setError(null);
       await createWalletTransfer(
         {
           from_wallet_id: Number(fromWalletId),
@@ -156,9 +192,7 @@ const WalletTransferDialog = ({
       onOpenChange(false);
       await onSuccess();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'No se pudo transferir',
-      );
+      setError(walletErrorMessage(err, 'No se pudo transferir. Intenta de nuevo.'));
     } finally {
       setSubmitting(false);
       setConfirmNegativeOpen(false);
@@ -166,12 +200,9 @@ const WalletTransferDialog = ({
   };
 
   const handleSubmitClick = () => {
-    if (goalExceedsSaved && fromWallet) {
-      toast.error(
-        `En una meta no puedes transferir más de lo ahorrado (${formatCurrency(fromWallet.amount)})`,
-      );
-      return;
-    }
+    const problem = validate();
+    setError(problem);
+    if (problem || goalExceedsSaved) return;
     if (wouldGoNegative) {
       setConfirmNegativeOpen(true);
       return;
@@ -180,6 +211,7 @@ const WalletTransferDialog = ({
   };
 
   const canTransfer = fundingWallets.length >= 2;
+  const savingInto = wallets.find((w) => w.id === defaultToWalletId);
 
   const renderFormBody = (
     handleSelectOpenChange: (nextOpen: boolean) => void,
@@ -187,8 +219,9 @@ const WalletTransferDialog = ({
     <div className="flex flex-col gap-3">
       {!canTransfer ? (
         <OverlayHint>
-          Necesitas al menos dos billeteras de efectivo o débito activas para
-          transferir.
+          {savingInto
+            ? `Para ahorrar en ${savingInto.name} necesitas otra cuenta de donde sacar el dinero. Agrega o activa una billetera de efectivo o débito.`
+            : 'Necesitas al menos dos billeteras activas de efectivo o débito, o una meta, para transferir.'}
         </OverlayHint>
       ) : (
         <>
@@ -196,51 +229,39 @@ const WalletTransferDialog = ({
             <AmountRow
               id="wallet-transfer-amount"
               value={parsedAmount}
-              onChange={(val) => setAmount(val === 0 ? '' : String(val))}
+              onChange={(val) => {
+                setAmount(val === 0 ? '' : String(val));
+                setError(null);
+              }}
               disabled={submitting}
               ariaLabel="Monto a transferir"
             />
 
             <GroupedRow label="Desde">
               {fromLocked && fromWallet ? (
-                <Input
-                  value={`${fromWallet.name} · ${formatCurrency(fromWallet.amount)}`}
-                  disabled
-                  readOnly
-                  aria-label="Billetera origen"
-                  className={cn(
-                    OVERLAY_ROW_INPUT_CLASS,
-                    'disabled:cursor-default disabled:opacity-100',
-                  )}
-                />
+                <div className="flex min-h-11 items-center">
+                  <WalletLine wallet={fromWallet} />
+                </div>
               ) : (
                 <Select
                   value={fromWalletId}
                   onOpenChange={handleSelectOpenChange}
                   onValueChange={(value) => {
                     setFromWalletId(value);
-                    if (toWalletId === value) {
-                      const next = fundingWallets.find(
-                        (w) => String(w.id) !== value,
-                      );
-                      setToWalletId(next != null ? String(next.id) : '');
-                    }
+                    setError(null);
+                    if (toWalletId === value) setToWalletId('');
                   }}
                   disabled={submitting}
                 >
                   <SelectTrigger
                     aria-label="Billetera origen"
-                    className={OVERLAY_ROW_TRIGGER_CLASS}
+                    className={cn(OVERLAY_ROW_TRIGGER_CLASS, WALLET_TRIGGER_CLASS)}
                   >
-                    <SelectValue placeholder="Selecciona" />
+                    <SelectValue placeholder="Elige una billetera">
+                      {fromWallet ? <WalletLine wallet={fromWallet} /> : null}
+                    </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
-                    {fundingWallets.map((w) => (
-                      <SelectItem key={w.id} value={String(w.id)}>
-                        {w.name} · {formatCurrency(w.amount)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
+                  <WalletOptions wallets={fundingWallets} />
                 </Select>
               )}
             </GroupedRow>
@@ -249,22 +270,21 @@ const WalletTransferDialog = ({
               <Select
                 value={toWalletId}
                 onOpenChange={handleSelectOpenChange}
-                onValueChange={setToWalletId}
+                onValueChange={(value) => {
+                  setToWalletId(value);
+                  setError(null);
+                }}
                 disabled={submitting}
               >
                 <SelectTrigger
                   aria-label="Billetera destino"
-                  className={OVERLAY_ROW_TRIGGER_CLASS}
+                  className={cn(OVERLAY_ROW_TRIGGER_CLASS, WALLET_TRIGGER_CLASS)}
                 >
-                  <SelectValue placeholder="Selecciona" />
+                  <SelectValue placeholder="Elige una billetera">
+                    {toWallet ? <WalletLine wallet={toWallet} /> : null}
+                  </SelectValue>
                 </SelectTrigger>
-                <SelectContent>
-                  {toOptions.map((w) => (
-                    <SelectItem key={w.id} value={String(w.id)}>
-                      {w.name} · {formatCurrency(w.amount)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
+                <WalletOptions wallets={toOptions} />
               </Select>
             </GroupedRow>
 
@@ -286,6 +306,13 @@ const WalletTransferDialog = ({
             </GroupedRow>
           </div>
 
+          {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
+          {wouldGoNegative && !fromIsGoal && fromWallet ? (
+            <OverlayWarning>
+              {fromWallet.name} tiene {formatCurrency(fromWallet.amount)} y quedará en{' '}
+              {formatCurrency(fromWallet.amount - sourceDebit)}.
+            </OverlayWarning>
+          ) : null}
           {goalExceedsSaved ? (
             <OverlayErrorBanner>
               El monto no puede ser mayor al ahorro de la meta.
@@ -346,10 +373,10 @@ const WalletTransferDialog = ({
       <Button
         type="button"
         onClick={handleSubmitClick}
-        disabled={submitting || !canTransfer}
+        disabled={submitting || !canTransfer || goalExceedsSaved}
         className={OVERLAY_PRIMARY_BUTTON_CLASS}
       >
-        {submitting ? 'Transferiendo…' : 'Transferir'}
+        {submitting ? 'Transfiriendo…' : 'Transferir'}
       </Button>
     </div>
   );

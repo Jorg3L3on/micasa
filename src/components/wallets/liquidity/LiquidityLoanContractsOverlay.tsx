@@ -12,6 +12,8 @@ import {
   OverlaySectionLabel,
 } from '@/components/overlay/overlay-form';
 import { Button } from '@/components/ui/button';
+import { useFinanceContext } from '@/context/finance-context';
+import { buildOwnerQuery } from '@/lib/api/client-fetch';
 import { formatDisplayDate, formatMonthPhrase } from '@/lib/calendar-dates';
 import { formatShortMonthLabel } from '@/components/wallets/liquidity/liquidity-personalization';
 import { formatCurrency } from '@/lib/utils';
@@ -85,6 +87,12 @@ export const LiquidityLoanContractsOverlay = ({
   monthKey,
   onOpenChange,
 }: LiquidityLoanContractsOverlayProps) => {
+  const { context } = useFinanceContext();
+  const loansHref = (loanId?: number) => {
+    const params = buildOwnerQuery(context);
+    if (loanId != null) params.set('loanId', String(loanId));
+    return `/loans?${params.toString()}`;
+  };
   const contracts = item?.contracts ?? [];
   const monthPhrase = monthPhraseFromKey(monthKey);
   const lender = item?.lender_name ?? item?.title ?? '';
@@ -118,7 +126,7 @@ export const LiquidityLoanContractsOverlay = ({
             {contracts.map((contract) => (
               <li key={contract.loan_id}>
                 <Link
-                  href={`/loans?loanId=${contract.loan_id}`}
+                  href={loansHref(contract.loan_id)}
                   className="block transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
                   aria-label={`Abrir ${contract.name} en Préstamos`}
                 >
@@ -130,7 +138,7 @@ export const LiquidityLoanContractsOverlay = ({
           <OverlayHint>Toca un contrato para abrirlo en Préstamos.</OverlayHint>
 
           <Button asChild variant="outline" className={OVERLAY_PRIMARY_BUTTON_CLASS}>
-            <Link href="/loans">Ver todos en Préstamos</Link>
+            <Link href={loansHref()}>Ver todos en Préstamos</Link>
           </Button>
         </div>
       ) : null}

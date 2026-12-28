@@ -24,6 +24,7 @@ vi.mock('@/lib/finance/loan.service', () => ({
   listLoansByOwner,
 }));
 
+import { coerceToCalendarDate, coerceToCalendarDayStart } from '@/lib/calendar-dates';
 import { getLiquidityDebtBreakdown } from '@/lib/finance/liquidity-debt-breakdown.service';
 
 const ownerFilter = { user_id: 1, house_id: null } as const;
@@ -132,9 +133,38 @@ describe('getLiquidityDebtBreakdown', () => {
     expect(tarjetaDigital?.restoTotal).toBe(3800);
     expect((tarjetaDigital?.plazosTotal ?? 0) + (tarjetaDigital?.restoTotal ?? 0)).toBe(tarjetaDigital?.debt);
     expect(tarjetaDigital?.blocks.map((block) => block.key)).toEqual(['plazos', 'resto']);
-    expect(tarjetaDigital?.preview).toContain('2 plazos');
+    expect(tarjetaDigital?.preview).toContain('2 compras a meses');
 
     const paid = breakdown.accounts.find((account) => account.id === 'wallet-8');
     expect(paid).toMatchObject({ debt: 0, preview: '', blocks: [] });
+  });
+
+  it.each([
+    ['06:00 UTC', coerceToCalendarDayStart],
+    ['12:00 UTC', coerceToCalendarDate],
+  ])('lists purchases on the first and last day of the cycle (stored at %s)', async (_hour, store) => {
+    findManyWallet.mockResolvedValue([
+      { id: 7, name: 'Tarjeta', amount: 1000, cutoff_day: 15, due_day: 20 },
+    ]);
+    findManyExpense.mockResolvedValue(
+      ['2026-03-15', '2026-03-16', '2026-04-15', '2026-04-16'].map((ymd, index) => ({
+        id: index + 1,
+        wallet_id: 7,
+        description: ymd,
+        amount: 10,
+        payment_date: store(ymd),
+        created_at: store(ymd),
+        credit_installment_current: null,
+        credit_installment_total: null,
+      })),
+    );
+    findManyCreditCardInstallmentPlan.mockResolvedValue([]);
+    listLoansByOwner.mockResolvedValue([]);
+
+    const text = JSON.stringify(await getLiquidityDebtBreakdown(ownerFilter, asOf));
+    expect(text).toContain('"title":"2026-03-16"');
+    expect(text).toContain('"title":"2026-04-15"');
+    expect(text).not.toContain('"title":"2026-03-15"');
+    expect(text).not.toContain('"title":"2026-04-16"');
   });
 });

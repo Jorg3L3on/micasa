@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   getDuePaymentsForPlannerMonth,
   listInstallmentPlanPaymentsForPlannerMonth,
-  listLoanPaymentsForPlannerMonth,
+  listLoanPaymentsDueInPlannerMonth,
   getLiquidityProjection,
 } = vi.hoisted(() => ({
   getDuePaymentsForPlannerMonth: vi.fn(),
   listInstallmentPlanPaymentsForPlannerMonth: vi.fn(),
-  listLoanPaymentsForPlannerMonth: vi.fn(),
+  listLoanPaymentsDueInPlannerMonth: vi.fn(),
   getLiquidityProjection: vi.fn(),
 }));
 
@@ -21,7 +21,7 @@ vi.mock('@/lib/finance/credit-card-installment-plan.service', () => ({
 }));
 
 vi.mock('@/lib/finance/loan.service', () => ({
-  listLoanPaymentsForPlannerMonth,
+  listLoanPaymentsDueInPlannerMonth,
 }));
 
 vi.mock('@/lib/finance/liquidity-projection.service', () => ({
@@ -46,7 +46,7 @@ const ownerFilter = { user_id: 1, house_id: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listLoanPaymentsForPlannerMonth.mockResolvedValue({ first: [], second: [] });
+  listLoanPaymentsDueInPlannerMonth.mockResolvedValue({ first: [], second: [] });
   listInstallmentPlanPaymentsForPlannerMonth.mockResolvedValue([]);
   getLiquidityProjection.mockResolvedValue({ milestones: [] });
 });
@@ -114,9 +114,11 @@ describe('listUpcomingCommitmentsForMonth', () => {
           walletId: 20,
           walletName: 'Tarjeta departamental',
           walletType: 'DEPARTMENT_STORE_CARD',
-          nextDuePayment: 180,
-          effectiveAmount: 180,
-          remainingPlannerAmount: 180,
+          // The card's total already has the MSI cuota inside: 180 + 650.
+          nextDuePayment: 830,
+          effectiveAmount: 830,
+          remainingPlannerAmount: 830,
+          installmentPlanDue: 650,
           plannerStatus: 'por_pagar',
           visibleDueDate: '2026-09-05',
           statementDueDate: '2026-09-05',
@@ -212,7 +214,7 @@ describe('listUpcomingCommitmentsForMonth', () => {
       ],
       second: [],
     });
-    listLoanPaymentsForPlannerMonth.mockResolvedValue({
+    listLoanPaymentsDueInPlannerMonth.mockResolvedValue({
       first: [
         {
           id: 900,
@@ -319,6 +321,50 @@ describe('listUpcomingCommitments', () => {
         date: '2026-11-15',
         wallet_or_loan: 'Tarjeta E',
       }),
+    ]);
+  });
+
+  it('takes a plan cuota of another day out of the projected card amount', async () => {
+    getDuePaymentsForPlannerMonth.mockResolvedValue({ first: [], second: [] });
+    listInstallmentPlanPaymentsForPlannerMonth.mockResolvedValue([
+      {
+        id: 1,
+        planId: 9,
+        planName: 'Pantalla',
+        walletId: 30,
+        walletName: 'Tarjeta E',
+        dueDate: '2026-11-12',
+        amount: 300,
+        sequence: 1,
+        status: 'SCHEDULED',
+      },
+    ]);
+    getLiquidityProjection.mockResolvedValue({
+      milestones: [
+        {
+          due_date: '2026-11-15',
+          obligations: [
+            {
+              source: 'credit_card_statement',
+              wallet_id: 30,
+              wallet_name: 'Tarjeta E',
+              next_due_payment: 1200,
+              plan_cuotas_due: 300,
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await listUpcomingCommitments({
+      ownerFilter,
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+
+    expect(result.items.map((item) => [item.type, item.amount])).toEqual([
+      ['msi', 300],
+      ['revolving', 900],
     ]);
   });
 

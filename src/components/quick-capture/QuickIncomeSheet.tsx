@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Form, FormControl, FormField } from '@/components/ui/form';
@@ -13,20 +13,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useFinanceContext } from '@/context/finance-context';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import {
   quickIncomeSchema,
   type QuickIncomeFormValues,
 } from '@/schemas/transaction.schema';
-import type { CategoryOption, PaymentMethodOption } from '@/types/catalog';
 import { formatMonthInPhrase, todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
-import { isGoalWalletType } from '@/domain/payment-method';
 import { formatCurrency } from '@/lib/utils';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
+import {
+  CatalogErrorNotice,
+  CatalogRetryButton,
+  DraftNotice,
+  NoWalletNotice,
+} from '@/components/quick-capture/QuickFormNotices';
+import { useQuickCatalogs, useQuickDraft } from '@/components/quick-capture/use-quick-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   DateStepper,
@@ -69,28 +71,22 @@ export const QuickIncomeSheet = ({
   onSave,
   error,
 }: QuickIncomeSheetProps) => {
-  const { context } = useFinanceContext();
-  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>(
-    [],
-  );
+  const {
+    loading,
+    failed,
+    retry,
+    categories,
+    wallets: fundingWallets,
+    withoutWallets,
+  } = useQuickCatalogs(open, '/api/categories?kind=income');
 
   const form = useForm<QuickIncomeFormValues>({
     resolver: zodResolver(quickIncomeSchema) as never,
     defaultValues: emptyValues(),
   });
 
-  const fundingWallets = useMemo(
-    () =>
-      paymentMethods.filter(
-        (pm) =>
-          !isGoalWalletType(pm.type) &&
-          (pm.type === 'CASH' || pm.type === 'DEBIT_CARD'),
-      ),
-    [paymentMethods],
-  );
+  const draft = useQuickDraft(form, open, emptyValues);
 
   const dateValue = form.watch('date');
   const preview = useMemo(
@@ -98,46 +94,13 @@ export const QuickIncomeSheet = ({
     [dateValue],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    form.reset(emptyValues());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on open
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const fetchCategories = async () => {
-      try {
-        setLoading(true);
-        const [categoriesData, paymentMethodsData] = await Promise.all([
-          clientFetchFromApi<CategoryOption[]>(
-            '/api/categories?kind=income',
-            undefined,
-            context,
-          ),
-          getPaymentMethodOptions(context),
-        ]);
-        if (!cancelled) {
-          setCategories(categoriesData);
-          setPaymentMethods(paymentMethodsData);
-        }
-      } catch (err) {
-        console.error('Error fetching income categories:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void fetchCategories();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, context]);
-
   const handleSubmit = form.handleSubmit(async (values) => {
     try {
       setSubmitting(true);
       await onSave(values);
+      draft.markSaved();
+    } catch {
+      // The host shows it through `error`.
     } finally {
       setSubmitting(false);
     }
@@ -155,8 +118,60 @@ export const QuickIncomeSheet = ({
         <Form {...form}>
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <OverlayHint role="status">{preview}</OverlayHint>
+            {draft.restored ? <DraftNotice onStartOver={draft.startOver} /> : null}
+            {failed ? <CatalogErrorNotice /> : null}
             {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
             <div className={OVERLAY_GROUPED_CARD_CLASS}>
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormGroupedRow label="Nombre">
+                    <div className="flex items-center gap-1">
+                      <FormControl>
+                        <Input
+                          placeholder="Ej. bono, venta"
+                          autoCapitalize="sentences"
+                          autoComplete="off"
+                          enterKeyHint="done"
+                          spellCheck
+                          disabled={loading || submitting}
+                          className={OVERLAY_ROW_INPUT_CLASS}
+                          {...field}
+                        />
+                      </FormControl>
+                      {field.value ? (
+                        <FieldClearButton
+                          label="Borrar nombre"
+                          onClear={() => field.onChange('')}
+                        />
+                      ) : null}
+                    </div>
+                  </FormGroupedRow>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="amount"
+                render={({ field }) => (
+                  <FormAmountRow
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="date"
+                render={({ field }) => (
+                  <FormGroupedRow label="Fecha">
+                    <DateStepper
+                      value={field.value}
+                      onChange={field.onChange}
+                    />
+                  </FormGroupedRow>
+                )}
+              />
               <FormField
                 control={form.control}
                 name="paymentMethodId"
@@ -213,16 +228,6 @@ export const QuickIncomeSheet = ({
               />
               <FormField
                 control={form.control}
-                name="amount"
-                render={({ field }) => (
-                  <FormAmountRow
-                    value={field.value}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
                 name="categoryId"
                 render={({ field }) => (
                   <FormGroupedRow label="Categoría">
@@ -242,58 +247,20 @@ export const QuickIncomeSheet = ({
                   </FormGroupedRow>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormGroupedRow label="Nombre">
-                    <div className="flex items-center gap-1">
-                      <FormControl>
-                        <Input
-                          placeholder="Ej. bono, venta"
-                          autoCapitalize="sentences"
-                          autoComplete="off"
-                          enterKeyHint="done"
-                          spellCheck
-                          disabled={loading || submitting}
-                          className={OVERLAY_ROW_INPUT_CLASS}
-                          {...field}
-                        />
-                      </FormControl>
-                      {field.value ? (
-                        <FieldClearButton
-                          label="Borrar nombre"
-                          onClear={() => field.onChange('')}
-                        />
-                      ) : null}
-                    </div>
-                  </FormGroupedRow>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="date"
-                render={({ field }) => (
-                  <FormGroupedRow label="Fecha">
-                    <DateStepper
-                      value={field.value}
-                      onChange={field.onChange}
-                    />
-                  </FormGroupedRow>
-                )}
-              />
             </div>
+            {withoutWallets ? <NoWalletNotice /> : null}
             <OverlayHint>
               Queda en la quincena de esa fecha, asignado a la billetera. El
               saldo no cambia. Para depositarlo, usa Recibir quincena.
             </OverlayHint>
             <Button
               type="submit"
-              disabled={submitting || loading}
+              disabled={submitting || loading || failed}
               className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
               {submitting ? 'Guardando…' : 'Guardar'}
             </Button>
+            {failed ? <CatalogRetryButton onRetry={retry} /> : null}
           </form>
         </Form>
       )}

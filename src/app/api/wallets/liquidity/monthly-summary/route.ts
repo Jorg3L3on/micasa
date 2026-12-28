@@ -4,10 +4,9 @@ import prisma from '@/lib/prisma';
 import { LoanPaymentStatus, LoanPaymentSource } from '@/generated/prisma/client';
 import { effectiveFortnightIncome } from '@/lib/finance/monthly-chart-income';
 import {
-  calendarMonthKeyFromDate,
   loanDebtMonthKey,
 } from '@/lib/finance/monthly-chart-debt';
-import { parseDateOnly } from '@/lib/calendar-dates';
+import { parseDateOnly, wallClockDay } from '@/lib/calendar-dates';
 import {
   groupDebtItemsByMonth,
   pastLoanDebtSubtitle,
@@ -144,8 +143,8 @@ export async function GET(request: NextRequest) {
         if (entry) entry.income += effectiveFortnightIncome(rows);
       }
 
-      const addDebt = (date: Date, amount: number) => {
-        const [year, month] = calendarMonthKeyFromDate(date).split('-').map(Number);
+      const addDebt = (monthKey: string, amount: number) => {
+        const [year, month] = monthKey.split('-').map(Number);
         const entry = byMonth.get(`${year}-${month}`);
         if (entry) entry.expense += amount;
       };
@@ -154,9 +153,10 @@ export async function GET(request: NextRequest) {
 
       for (const payment of cardPayments) {
         const amount = Number(payment.amount);
-        addDebt(payment.paid_at, amount);
+        const monthKey = wallClockDay(payment.paid_at).slice(0, 7);
+        addDebt(monthKey, amount);
         debtItemInputs.push({
-          month_key: calendarMonthKeyFromDate(payment.paid_at),
+          month_key: monthKey,
           kind: 'card',
           group_id: String(payment.credit_card_wallet.id),
           title: payment.credit_card_wallet.name,

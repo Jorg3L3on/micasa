@@ -79,7 +79,13 @@ export function ToolbarFiltersControl({
 
   const badge =
     (filters.activeCount ?? 0) > 0 ? (
-      <span className="absolute top-1.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-caption font-medium text-primary-foreground tabular-nums">
+      <span
+        className={cn(
+          'absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-caption font-medium text-primary-foreground tabular-nums',
+          // The group clips its corners: inside it the count stays on the slot's edge.
+          size === 'grouped' ? 'top-0.5 right-0.5' : '-top-0.5 -right-0.5',
+        )}
+      >
         {filters.activeCount}
       </span>
     ) : null;
@@ -98,7 +104,11 @@ export function ToolbarFiltersControl({
             variant="ghost"
             size="icon"
             className={cn(buttonClass, className)}
-            aria-label="Filtros y orden"
+            aria-label={
+              filters.activeCount
+                ? `Filtros y orden, ${filters.activeCount} ${filters.activeCount === 1 ? 'activo' : 'activos'}`
+                : 'Filtros y orden'
+            }
             aria-expanded={filters.open}
             onClick={() => filters.onOpenChange(true)}
           >
@@ -117,6 +127,20 @@ export function ToolbarFiltersControl({
         title="Filtros"
         description="Filtrar y ordenar la lista actual"
         contentClassName="sm:max-w-lg"
+        // Every change applies at once: there is nothing to cancel.
+        dismissLabel="Listo"
+        headerAction={
+          filters.onClear && (filters.activeCount ?? 0) > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-9 px-2 text-primary-text"
+              onClick={filters.onClear}
+            >
+              Limpiar
+            </Button>
+          ) : undefined
+        }
       >
         {({ handleSelectOpenChange }) => (
           <div className="md:max-h-[min(70vh,32rem)] md:overflow-y-auto">

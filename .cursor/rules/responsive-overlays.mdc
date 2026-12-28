@@ -9,7 +9,7 @@ The full spec is **`DESIGN.md` → Overlays (Dialog / Sheet)**. Read it before a
 
 ## Must
 
-- Shell: `ResponsiveOverlay` (`src/components/overlay/responsive-overlay.tsx`). It owns Dialog vs Sheet, header Cancelar, centered title, sr-only description, sizes, and select-safe dismiss.
+- Shell: `ResponsiveOverlay` (`src/components/overlay/responsive-overlay.tsx`). It owns Dialog vs Sheet, the sheet handle and drag to close, header Cancelar, centered title, sr-only description, sizes, and select-safe dismiss.
 - Body: only the kit in `src/components/overlay/overlay-form.tsx`:
   - `OVERLAY_GROUPED_CARD_CLASS` card with `FormGroupedRow` / `GroupedRow` rows
   - `OVERLAY_ROW_TRIGGER_CLASS`, `OVERLAY_ROW_INPUT_CLASS`, `OVERLAY_ROW_NUMBER_INPUT_CLASS`, `OVERLAY_ROW_TEXTAREA_CLASS` for controls in rows
@@ -20,6 +20,7 @@ The full spec is **`DESIGN.md` → Overlays (Dialog / Sheet)**. Read it before a
 - Order: context line → error → grouped card(s) → hint → warnings → toggles → primary → secondary.
 - Confirms: `ConfirmDeleteDialog` with `tone` / `confirmLabel` / `loadingLabel`.
 - Portaled selects pass `handleSelectOpenChange` to `onOpenChange`.
+- A control with its own vertical drag inside a sheet carries `data-no-sheet-drag`.
 
 ## Never
 

@@ -123,7 +123,9 @@ describe('getLoanLiveFigures', () => {
       isCredit: true,
       debt: 8000,
       free: null,
-      utilizationPct: 80,
+      utilizationPct: null,
+      paid: 2000,
+      paidPct: 20,
       isUnrated: false,
     });
   });
@@ -135,23 +137,23 @@ describe('getLoanLiveFigures', () => {
         totalPayable: 0,
         principalAmount: 5000,
       }),
-    ).toMatchObject({ debt: 2500, free: null, utilizationPct: 50 });
+    ).toMatchObject({ debt: 2500, free: null, paid: 2500, paidPct: 50 });
   });
 });
 
 describe('getLoanProgressLabel', () => {
-  it('uses remaining cuotas and traffic-light tone', () => {
-    expect(getLoanProgressLabel(12, 90)).toEqual({
-      label: '12 cuotas',
-      tone: 'destructive',
+  it('shows the remaining cuotas in neutral and turns red only when overdue', () => {
+    expect(getLoanProgressLabel(12, true)).toEqual({
+      label: 'Con atraso',
+      tone: 'overdue',
     });
-    expect(getLoanProgressLabel(1, 20)).toEqual({
+    expect(getLoanProgressLabel(1, false)).toEqual({
       label: '1 cuota',
-      tone: 'emerald',
+      tone: 'neutral',
     });
-    expect(getLoanProgressLabel(0, 10)).toEqual({
+    expect(getLoanProgressLabel(0, false)).toEqual({
       label: 'Saldo pendiente',
-      tone: 'muted',
+      tone: 'neutral',
     });
   });
 });
@@ -200,8 +202,8 @@ describe('buildAccountsToday', () => {
       typeLabel: 'Préstamo de nómina',
       isFonacot: true,
       providerIconKey: null,
-      figures: { debt: 8000, free: null, utilizationPct: 80 },
-      badge: { label: '8 cuotas', tone: 'amber' },
+      figures: { debt: 8000, free: null, paidPct: 20 },
+      badge: { label: '8 cuotas', tone: 'neutral' },
     });
   });
 

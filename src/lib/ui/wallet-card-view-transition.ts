@@ -3,6 +3,7 @@ import {
   startTransition,
   type CSSProperties,
 } from 'react';
+import { getDataVersion } from '@/lib/api/data-version';
 
 /**
  * Shared element name for wallet / credit-card list → detail morphs.
@@ -32,6 +33,8 @@ export type WalletCardVtSnapshot = {
   availableCredit?: number | null;
   creditLimit?: number | null;
   utilizationPct?: number | null;
+  /** Data version of the amounts; after a write the snapshot is not shown. */
+  dataVersion: string;
   /** Serializable subset of the list-card face styles (gradients, etc.). */
   style: Record<string, string>;
 };
@@ -54,7 +57,7 @@ function styleToRecord(
 }
 
 export function stashWalletCardVtSnapshot(
-  snapshot: Omit<WalletCardVtSnapshot, 'style'> & {
+  snapshot: Omit<WalletCardVtSnapshot, 'style' | 'dataVersion'> & {
     style?: CSSProperties;
   },
 ): void {
@@ -71,6 +74,7 @@ export function stashWalletCardVtSnapshot(
       availableCredit: snapshot.availableCredit ?? null,
       creditLimit: snapshot.creditLimit ?? null,
       utilizationPct: snapshot.utilizationPct ?? null,
+      dataVersion: getDataVersion(),
       style: styleToRecord(snapshot.style),
     };
     sessionStorage.setItem(stashKey(snapshot.id), JSON.stringify(payload));
@@ -101,12 +105,11 @@ export function getCachedWalletCardVtSnapshot(
   walletId: number,
 ): WalletCardVtSnapshot | null {
   if (typeof window === 'undefined') return null;
-  if (snapshotCache.has(walletId)) {
-    return snapshotCache.get(walletId) ?? null;
+  if (!snapshotCache.has(walletId)) {
+    snapshotCache.set(walletId, readWalletCardVtSnapshot(walletId));
   }
-  const value = readWalletCardVtSnapshot(walletId);
-  snapshotCache.set(walletId, value);
-  return value;
+  const snapshot = snapshotCache.get(walletId) ?? null;
+  return snapshot?.dataVersion === getDataVersion() ? snapshot : null;
 }
 
 export function clearWalletCardVtSnapshot(walletId: number): void {

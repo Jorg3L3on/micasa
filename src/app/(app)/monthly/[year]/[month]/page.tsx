@@ -1,17 +1,14 @@
 import { notFound } from 'next/navigation';
+import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
-import { ErrorBanner } from '@/components/error-banner';
-import { SectionHeader } from '@/components/section-header';
-import { Badge } from '@/components/ui/badge';
-import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
-import { CalendarPlus } from 'lucide-react';
+import { MonthlyPanelError } from '@/components/monthly/MonthlyPanelError';
 import { getMonthlyPanelShellData } from '@/features/monthly/server/monthly.service';
 import { MonthlyPanelContentSuspense } from '@/features/monthly/server/MonthlyPanelContentSection';
 import { fortnightCalendarKey } from '@/features/monthly/server/monthly.queries';
 import { getOwnerContextFromPageSearchParams } from '@/lib/server/get-owner-context';
+import { DATA_VERSION_COOKIE } from '@/lib/api/data-version';
 import { withPageActor } from '@/lib/server/with-owner-context';
 import MonthlyHeader from '@/components/MonthlyHeader';
-import CreateNextMonthButton from '@/components/CreateNextMonthButton';
 import {
   MonthlyOwnerGate,
   MonthlyOwnerSwitchFallback,
@@ -27,7 +24,7 @@ import {
   PANEL_EXPENSES_ANCHOR_ID,
 } from '@/components/monthly/first-steps';
 import { loadFirstStepsFacts } from '@/features/monthly/server/first-steps.queries';
-import CreatePlanningMonthButton from '@/components/CreatePlanningMonthButton';
+import { MissingMonthState } from '@/components/planner/MissingMonthState';
 import { formatMonthHeading, formatMonthTitle, todayCalendarDate } from '@/lib/calendar-dates';
 import { PLANNING_MONTH_MAX_YEAR } from '@/lib/finance/planning-month';
 import {
@@ -40,9 +37,15 @@ import { parseMonthlyRouteParams } from '@/lib/planner/monthly-page';
 import { cn } from '@/lib/utils';
 import {
   MONTHLY_CHROME_PADDING_CLASS,
-  MONTHLY_PANEL_SHELL_CLASS,
   MONTHLY_LIQUID_PANEL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
+
+/**
+ * Seconds the router may reuse this page when the user comes back, without
+ * asking the server. `useOutdatedPanel` rejects it after a write. If Next drops
+ * this unstable option, each visit asks the server again.
+ */
+export const unstable_dynamicStaleTime = 30;
 
 export async function generateMetadata({
   params,
@@ -129,12 +132,7 @@ export default async function MonthlyPage({
     console.error('Error loading monthly financial panel:', error);
     return (
       <div className="space-y-5">
-        <ErrorBanner>
-          <p className="font-medium">No se pudo cargar el panel financiero</p>
-          <p className="mt-1">
-            La información financiera no se muestra con valores de respaldo para evitar lecturas incorrectas. Recarga la página o intenta de nuevo más tarde.
-          </p>
-        </ErrorBanner>
+        <MonthlyPanelError />
       </div>
     );
   }
@@ -189,6 +187,9 @@ export default async function MonthlyPage({
   const ownerInUrl = Boolean(
     resolvedSearchParams.ownerType && resolvedSearchParams.ownerId,
   );
+  const request = {
+    dataVersion: (await cookies()).get(DATA_VERSION_COOKIE)?.value ?? '',
+  };
   const suggestedPeriod = getSuggestedFortnightPeriodForMonth(year, month);
 
   const prevControl = (
@@ -206,16 +207,6 @@ export default async function MonthlyPage({
     <MonthlyNavNextLink href={nextHref} label={nextMonthLabel} />
   ) : null;
 
-  const createNextControl =
-    !hasNextMonth && canCreateNextMonth ? (
-      <CreateNextMonthButton
-        nextYear={nextYear}
-        nextMonth={nextMonth}
-        nextMonthLabel={nextMonthLabel}
-        canCreate={canCreateNextMonth}
-      />
-    ) : null;
-
   if (monthIsMissing) {
     // While the owner is pending this month may exist for the real owner, so the
     // fallback keeps the full chrome (progress + toggle) and drops Crear mes.
@@ -229,7 +220,7 @@ export default async function MonthlyPage({
         <div
           className={cn(
             '@container',
-            MONTHLY_PANEL_SHELL_CLASS,
+            MONTHLY_LIQUID_PANEL_CLASS,
             MONTHLY_CHROME_PADDING_CLASS,
           )}
         >
@@ -245,7 +236,6 @@ export default async function MonthlyPage({
             secondLabel={secondLabel}
             prevControl={prevControl}
             nextNavControl={nextNavControl}
-            createNextControl={ownerPending ? null : createNextControl}
             showFortnightToggle={ownerPending}
           />
         </div>
@@ -256,6 +246,7 @@ export default async function MonthlyPage({
       <MonthlyOwnerGate
         ownerKey={ownerKey}
         ownerInUrl={ownerInUrl}
+        request={request}
         fallback={
           <div className="space-y-5">
             {missingMonthChrome(true)}
@@ -266,65 +257,7 @@ export default async function MonthlyPage({
         <div className="space-y-5">
           {missingMonthChrome(false)}
 
-          <section
-            className={cn(
-              MONTHLY_LIQUID_PANEL_CLASS,
-              'space-y-3 p-3 sm:space-y-4 sm:p-4',
-            )}
-            aria-label={`Planeación de ${viewedMonthLabel}`}
-          >
-            <SectionHeader
-              icon={CalendarPlus}
-              title={viewedMonthLabel}
-              subtitle="Aún no tiene planeación"
-              actions={
-                <Badge
-                  variant="outline"
-                  className="h-5 rounded-full border-border/60 px-2 text-caption font-semibold text-muted-foreground"
-                >
-                  Sin planear
-                </Badge>
-              }
-            />
-            <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/60">
-                <CalendarPlus className="h-6 w-6 text-muted-foreground/60" aria-hidden />
-              </span>
-              <p className="text-sm font-medium text-foreground">
-                Falta crear la planeación de {viewedMonthLabel}
-              </p>
-              <p className="max-w-sm text-body text-muted-foreground">
-                Se generan las dos quincenas con tus gastos e ingresos programados. Crea el mes antes de capturar gastos, ingresos o pagos de tarjeta.
-              </p>
-              <CreatePlanningMonthButton
-                year={year}
-                month={month}
-                monthLabel={viewedMonthLabel}
-                canCreate
-                variant="plain"
-              />
-              <div className="mt-1 flex flex-wrap justify-center gap-1.5">
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'h-5 rounded-full border-transparent px-2 text-caption font-medium',
-                    firstFortnightInfo ? STATUS_SOFT_CLASS.success : 'bg-muted/60 text-muted-foreground',
-                  )}
-                >
-                  1ª quincena · {firstFortnightInfo ? 'creada' : 'pendiente'}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'h-5 rounded-full border-transparent px-2 text-caption font-medium',
-                    secondFortnightInfo ? STATUS_SOFT_CLASS.success : 'bg-muted/60 text-muted-foreground',
-                  )}
-                >
-                  2ª quincena · {secondFortnightInfo ? 'creada' : 'pendiente'}
-                </Badge>
-              </div>
-            </div>
-          </section>
+          <MissingMonthState target={{ year, month, label: viewedMonthLabel }} />
         </div>
       </MonthlyOwnerGate>
     );
@@ -334,6 +267,7 @@ export default async function MonthlyPage({
     <MonthlyPanelLayout
       ownerKey={ownerKey}
       ownerInUrl={ownerInUrl}
+      request={request}
       year={year}
       month={month}
       monthName={monthName}
@@ -346,7 +280,11 @@ export default async function MonthlyPage({
       secondLabel={secondLabel}
       prevControl={prevControl}
       nextNavControl={nextNavControl}
-      createNextControl={createNextControl}
+      nextMonthToCreate={
+        canCreateNextMonth
+          ? { year: nextYear, month: nextMonth, label: nextMonthLabel }
+          : null
+      }
     >
       {firstStepsCard}
       <div id={PANEL_EXPENSES_ANCHOR_ID} className="scroll-mt-24">

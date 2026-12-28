@@ -49,7 +49,44 @@ beforeAll(() => {
 
 afterEach(cleanup);
 
+const order = () =>
+  screen.getAllByRole('listitem').map((row) => row.querySelector('p')?.textContent);
+
+const sortBy = async (label: string) => {
+  await userEvent.click(screen.getByRole('button', { name: /Ordenar movimientos/ }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: label }));
+};
+
+describe('WalletMovementsFeed sort', () => {
+  const days = [
+    movement({ id: 1, date: '2026-06-02', description: 'Vieja', amount: 300 }),
+    movement({ id: 2, date: '2026-06-09', description: 'Media', amount: 50 }),
+    movement({ id: 3, date: '2026-06-20', description: 'Nueva', amount: 100 }),
+  ];
+
+  it('turns the days around when the date direction changes', async () => {
+    render(<WalletMovementsFeed movements={days} ownerQueryString="" />);
+    expect(order()).toEqual(['Nueva', 'Media', 'Vieja']);
+
+    await sortBy('Fecha');
+    expect(order()).toEqual(['Vieja', 'Media', 'Nueva']);
+  });
+
+  it('sorts by amount across days', async () => {
+    render(<WalletMovementsFeed movements={days} ownerQueryString="" />);
+    await sortBy('Monto');
+    expect(order()).toEqual(['Vieja', 'Nueva', 'Media']);
+  });
+});
+
 describe('WalletMovementsFeed filters', () => {
+  it('clears the search from the empty result', async () => {
+    render(<WalletMovementsFeed movements={movements} ownerQueryString="" />);
+    await userEvent.type(screen.getByRole('searchbox'), 'nada de esto');
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    expect(screen.getByText('Renta')).toBeTruthy();
+  });
+
   it('filters by kind with chips', async () => {
     render(<WalletMovementsFeed movements={movements} ownerQueryString="" />);
 
@@ -92,6 +129,6 @@ describe('WalletMovementsFeed filters', () => {
     render(<WalletMovementsFeed movements={[]} ownerQueryString="" />);
 
     expect(screen.queryByRole('group', { name: 'Filtrar por tipo' })).toBeNull();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 });

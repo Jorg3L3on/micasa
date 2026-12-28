@@ -1,16 +1,24 @@
 import prisma from '@/lib/prisma';
-import { TransferType } from '@/generated/prisma/client';
+import { TransferType, type Prisma } from '@/generated/prisma/client';
 import { createUserToHouseTransferInTx } from '@/lib/finance/transfer.service';
 import { resolveTemplateDueDay } from '@/lib/finance/expense-template-due';
 
 const DEFAULT_EXPENSE_AMOUNT = 0.01;
 const INCOME_TEMPLATE_DEFAULT_AMOUNT = 0.01;
 
+/**
+ * Two expansions of the same quincena at once would both see a template as
+ * missing and create it twice, so the second one waits here for the first.
+ */
+const lockFortnight = (tx: Prisma.TransactionClient, fortnightId: number) =>
+  tx.$queryRaw`SELECT id FROM "Fortnight" WHERE id = ${fortnightId} FOR NO KEY UPDATE`;
+
 export async function expandIncomeTemplatesForFortnight(
   fortnightId: number,
   period: 'FIRST' | 'SECOND',
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockFortnight(tx, fortnightId);
     const fortnight = await tx.fortnight.findUnique({
       where: { id: fortnightId },
       select: {
@@ -189,6 +197,7 @@ export async function expandExpenseTemplatesForFortnight(
   period: 'FIRST' | 'SECOND',
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockFortnight(tx, fortnightId);
     const fortnight = await tx.fortnight.findUnique({
       where: { id: fortnightId },
       select: { user_id: true, house_id: true },

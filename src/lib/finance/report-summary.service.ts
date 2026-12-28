@@ -53,6 +53,7 @@ export type ReportSummaryResult = {
     templateSuggestedAmount: number | null;
     templateCategoryId: number | null;
     templateWalletId: number | null;
+    templateSource: string | null;
     walletId: number | null;
   }>;
   planningExpenseCount?: number;
@@ -178,6 +179,7 @@ export const getReportSummary = async (
                 suggested_amount: true,
                 category_id: true,
                 wallet_id: true,
+                source: true,
               },
             },
           },
@@ -386,6 +388,7 @@ export const getReportSummary = async (
             : null,
         templateCategoryId: inc.income_template?.category_id ?? null,
         templateWalletId: inc.income_template?.wallet_id ?? null,
+        templateSource: inc.income_template?.source ?? null,
         walletId: inc.wallet_id ?? null,
       });
     });

@@ -3,35 +3,20 @@
 import * as React from 'react';
 import { ThemeProvider as NextThemesProvider, useTheme } from 'next-themes';
 import { startThemeViewTransition } from '@/components/motion/theme-toggle';
+import { ThemeColorSync } from '@/components/theme-color-sync';
 
-const isEditableTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (target.isContentEditable) return true;
-  return Boolean(target.closest('[contenteditable="true"]'));
-};
-
+/** Cmd/Ctrl + Shift + D. A plain letter would change the theme by accident. */
 const ThemeHotkey = () => {
   const { setTheme, resolvedTheme } = useTheme();
 
   React.useEffect(() => {
     const handleHotkey = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) return;
-
-      const isPlainD =
-        event.key.toLowerCase() === 'd' &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.shiftKey;
-
       const isCmdShiftD =
         event.key.toLowerCase() === 'd' &&
         event.shiftKey &&
         (event.metaKey || event.ctrlKey);
 
-      if (!isPlainD && !isCmdShiftD) return;
+      if (!isCmdShiftD) return;
 
       event.preventDefault();
       const reduce = window.matchMedia(
@@ -59,6 +44,7 @@ export function ThemeProvider({
   return (
     <NextThemesProvider {...props}>
       <ThemeHotkey />
+      <ThemeColorSync />
       {children}
     </NextThemesProvider>
   );

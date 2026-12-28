@@ -1,11 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
-import { OVERLAY_PRIMARY_BUTTON_CLASS } from '@/components/overlay/overlay-form';
+import {
+  GroupedRow,
+  OVERLAY_GROUPED_CARD_CLASS,
+  OVERLAY_PRIMARY_BUTTON_CLASS,
+  OVERLAY_ROW_INPUT_CLASS,
+  OverlayErrorBanner,
+} from '@/components/overlay/overlay-form';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 
 export type CreatedHouse = { id: number; name: string };
@@ -48,6 +54,7 @@ export function CreateHouseDialog({
           body: JSON.stringify({ name: trimmed }),
         });
         onOpenChange(false);
+        toast.success('Casa creada');
         onCreated?.(house);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Error al crear la casa');
@@ -66,32 +73,27 @@ export function CreateHouseDialog({
       description="Crea un hogar compartido para planear gastos con otras personas."
       busy={loading}
     >
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="create-house-name">Nombre</Label>
-          <Input
-            id="create-house-name"
-            name="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nombre de la casa"
-            disabled={loading}
-            required
-            minLength={1}
-            maxLength={100}
-            aria-invalid={!!error}
-            aria-describedby={error ? 'create-house-name-error' : undefined}
-          />
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
+        <div className={OVERLAY_GROUPED_CARD_CLASS}>
+          <GroupedRow label="Nombre" htmlFor="create-house-name">
+            <Input
+              id="create-house-name"
+              name="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Nombre de la casa"
+              disabled={loading}
+              required
+              minLength={1}
+              maxLength={100}
+              enterKeyHint="done"
+              autoComplete="off"
+              aria-invalid={!!error}
+              className={OVERLAY_ROW_INPUT_CLASS}
+            />
+          </GroupedRow>
         </div>
-        {error && (
-          <p
-            id="create-house-name-error"
-            className="text-destructive text-sm"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
+        {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
         <Button
           type="submit"
           disabled={loading}

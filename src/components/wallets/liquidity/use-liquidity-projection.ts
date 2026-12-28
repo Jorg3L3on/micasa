@@ -13,11 +13,9 @@ export const useLiquidityProjection = () => {
   const [selectedMonthKey, setSelectedMonthKey] = useState('');
   const latestRequest = useRef(0);
 
-  const reload = useCallback(async (options?: { silent?: boolean }) => {
-    if (!context || (context.type === 'user' && context.id === 0)) {
-      setLoading(false);
-      return;
-    }
+  const reload = useCallback(async (options?: { silent?: boolean; reuse?: boolean }) => {
+    // No owner yet: stay in loading, so the page never goes blank between the skeleton and the data.
+    if (!context || (context.type === 'user' && context.id === 0)) return;
     // Only the newest answer counts: an older one may be from before a change or for another owner.
     const request = ++latestRequest.current;
     try {
@@ -32,6 +30,7 @@ export const useLiquidityProjection = () => {
           includeTemplates: true,
         },
         context,
+        { reuse: options?.reuse ?? false },
       );
       if (request !== latestRequest.current) return;
       setData(res);
@@ -47,7 +46,7 @@ export const useLiquidityProjection = () => {
   }, [context]);
 
   useEffect(() => {
-    void reload();
+    void reload({ reuse: true });
   }, [reload]);
 
   return {

@@ -11,8 +11,16 @@ import {
   describePlannedOverDebt,
   exposedAnnualRate,
   exposedMinimumDue,
+  statementFigureInput,
   type CardObligationBreakdownRow,
 } from '@/lib/finance/card-period-obligation';
+import {
+  cuotasForStatement,
+  loadDatedCuotas,
+  loadRegisteredInstallments,
+  NO_STATEMENT_CUOTAS,
+  type StatementCuotas,
+} from '@/lib/finance/card-statement-cuotas';
 import { getCardPeriodObligation } from '@/lib/finance/card-period-surfaces';
 import prisma from '@/lib/prisma';
 import { PaymentMethodType, FortnightPeriod } from '@/generated/prisma/client';
@@ -23,6 +31,7 @@ import {
   resolveCreditCardStatementWindow,
   resolveImportedMinimumPaymentForStatementWindow,
   resolveImportedTotalDueForStatementWindow,
+  resolveStatementImportForStatementWindow,
   type CardObligationFromLedgerInput,
   type StatementImportRow,
 } from '@/lib/finance/credit-card-statement.service';
@@ -78,6 +87,12 @@ export type LiquidityObligationItem = {
   last_statement_balance: number;
   payments_applied_to_statement: number;
   next_due_payment: number;
+  /** Part of `next_due_payment` that is cuotas, not registered charges. */
+  cuotas_due?: number;
+  /** Part of `cuotas_due` that also has its own debt track (MSI purchases and plans). */
+  tracked_cuotas_due?: number;
+  /** Pending installment plan cuotas of the statement, inside its amount. */
+  plan_cuotas_due?: number;
   minimum_payment?: number | null;
   apr_annual?: number | null;
   cat_annual?: number | null;
@@ -819,7 +834,7 @@ const computeLiquidityProjection = async (
   const includeUnpaid = input.includeUnpaidExpenses ?? true;
   const includeTemplates = input.includeExpenseTemplates ?? false;
 
-  const [fundingWallets, creditCardsForProjection, creditCardsForUtilization, expectedIncomeByMonth, scheduledCardPayments, paymentPlans] = await Promise.all([
+  const [fundingWallets, creditCardsForProjection, creditCardsForUtilization, expectedIncomeByMonth, paymentPlans] = await Promise.all([
     prisma.wallet.findMany({
       where: {
         ...input.ownerFilter,
@@ -881,14 +896,6 @@ const computeLiquidityProjection = async (
       orderBy: { name: 'asc' },
     }),
     collectExpectedIncomeByMonth(input.ownerFilter, asOf, input.until),
-    prisma.creditCardScheduledPayment.findMany({
-      where: { ...input.ownerFilter, status: 'SCHEDULED' },
-      select: {
-        credit_card_wallet_id: true,
-        due_date: true,
-        amount: true,
-      },
-    }),
     prisma.creditCardPaymentPlan.findMany({
       where: { ...input.ownerFilter },
       select: {
@@ -966,6 +973,11 @@ const computeLiquidityProjection = async (
         )
       : { expenses: [], payments: [] };
 
+  const [registeredInstallments, datedCuotas] = await Promise.all([
+    loadRegisteredInstallments(input.ownerFilter, allCardIds),
+    loadDatedCuotas(input.ownerFilter, allCardIds),
+  ]);
+
   const statementImports: StatementImportRow[] =
     allCardIds.length > 0
       ? await prisma.creditCardStatementImport.findMany({
@@ -1014,13 +1026,26 @@ const computeLiquidityProjection = async (
         break;
       }
 
+      const cuotasByCard = new Map<number, StatementCuotas>();
       // Real asOf for open-cycle estimates; future cursors must not invent dues.
       const asOfYmd = allowOutstandingBalanceFallback
         ? asOfStr
         : toUtcDateOnlyString(cursor);
       const ledgerCards: CardObligationFromLedgerInput[] = cardIds.map((id) => {
         const meta = cardMeta.get(id)!;
+        const cuotas = cuotasForStatement({
+          registered: registeredInstallments,
+          dated: datedCuotas,
+          walletId: id,
+          window,
+          cutoffDay: meta.cutoff_day,
+          dueDay: meta.due_day,
+          hasStatementImport:
+            resolveStatementImportForStatementWindow(statementImports, id, window) != null,
+        });
+        cuotasByCard.set(id, cuotas);
         return {
+          cuotas,
           walletId: id,
           walletName: meta.name,
           walletType: meta.type,
@@ -1065,25 +1090,18 @@ const computeLiquidityProjection = async (
             ? row.statement_payoff
             : source === 'import' ||
                 source === 'ledger' ||
+                source === 'scheduled_calendar' ||
                 source === 'projection'
               ? row.next_due_payment
               : null;
-        const scheduledForCycle = scheduledCardPayments.find(
-          (payment) =>
-            payment.credit_card_wallet_id === id &&
-            toUtcDateOnlyString(payment.due_date) === dueStr,
-        );
-        const scheduledAmount =
-          scheduledForCycle == null ? null : Number(scheduledForCycle.amount);
-        const useScheduled =
-          scheduledAmount != null &&
-          scheduledAmount > 0 &&
-          (statementPayoff == null || statementPayoff <= 0);
         const periodObligation = getCardPeriodObligation({
           outstandingBalance: cardOutstandingById.get(id) ?? 0,
           dueInPeriod: true,
-          statementPayoff: useScheduled ? null : statementPayoff,
-          scheduledAmount: useScheduled ? scheduledAmount : null,
+          ...statementFigureInput({
+            source,
+            payoff: statementPayoff,
+            paymentsApplied: row.payments_applied_to_statement,
+          }),
           statementIsEstimate:
             source === 'ledger' ||
             source === 'projection' ||
@@ -1114,6 +1132,14 @@ const computeLiquidityProjection = async (
         }
 
         let nextDue = periodObligation.amount ?? row.next_due_payment;
+        // An imported or captured amount is one figure; only sums of cuotas are split.
+        const cuotas =
+          source === 'import' || periodObligation.basis === 'planned_override'
+            ? NO_STATEMENT_CUOTAS
+            : (cuotasByCard.get(id) ?? NO_STATEMENT_CUOTAS);
+        const planCuotasDue = cuotasByCard.get(id)?.pendingPlan ?? 0;
+        const cuotasDue = Math.min(cuotas.projected + cuotas.dated, nextDue);
+        const trackedCuotasDue = Math.min(cuotas.projected + cuotas.pendingPlan, nextDue);
         let stressAdj = 0;
         if (
           stressPct > 0 &&
@@ -1152,6 +1178,9 @@ const computeLiquidityProjection = async (
           last_statement_balance: row.last_statement_balance,
           payments_applied_to_statement: row.payments_applied_to_statement,
           next_due_payment: nextDue,
+          ...(cuotasDue > 0 ? { cuotas_due: cuotasDue } : {}),
+          ...(trackedCuotasDue > 0 ? { tracked_cuotas_due: trackedCuotasDue } : {}),
+          ...(planCuotasDue > 0 ? { plan_cuotas_due: planCuotasDue } : {}),
           minimum_payment: exposedMinimumDue({
             statementMinimum,
             persistedMinimum,
@@ -1286,7 +1315,8 @@ const computeLiquidityProjection = async (
     if (!monthRow) continue;
     for (const o of m.obligations) {
       if (o.source === 'credit_card_statement') {
-        monthRow.msi_debt_total += o.next_due_payment;
+        // Tracked cuotas are added below with installment_payment_total.
+        monthRow.msi_debt_total += o.next_due_payment - (o.tracked_cuotas_due ?? 0);
         continue;
       }
       if (o.source === 'loan_payment') {

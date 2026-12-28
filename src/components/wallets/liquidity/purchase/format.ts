@@ -36,6 +36,15 @@ const joinNames = (names: string[]) => {
   return `${shown.slice(0, -1).join(', ')} y ${shown.at(-1)}`;
 };
 
+const countQuincenas = (n: number) => `${n} ${n === 1 ? 'quincena' : 'quincenas'}`;
+
+/** Said only when there are other quincenas. */
+const othersWithMoney = (n: number) =>
+  n <= 0 ? '' : n === 1 ? ' La otra quincena sigue con dinero.' : ` Las otras ${n} quincenas siguen con dinero.`;
+
+/** Keeps the minus sign with its amount when the line breaks. */
+export const keepSign = (text: string) => text.replace(/-\$/g, '-\u2060$');
+
 export type VerdictCopy = {
   level: VerdictLevel;
   chip: string;
@@ -60,10 +69,10 @@ export function verdictCopy(
   let sentence: string;
   if (facts.level === 'green') {
     headline = 'Sí te alcanza';
-    sentence = `Ninguna de tus ${facts.quincenas} quincenas queda en rojo. Lo más justo es la ${mid(facts.tightestKey)}: te quedarían ${formatMoney(facts.tightestQueda)}.`;
+    sentence = `${facts.quincenas === 1 ? 'Tu quincena no queda en rojo' : `Ninguna de tus ${facts.quincenas} quincenas queda en rojo`}. Lo más justo es la ${mid(facts.tightestKey)}: te quedarían ${formatMoney(facts.tightestSaldo)} en tus cuentas.`;
   } else if (facts.level === 'amber') {
     headline = `Te alcanza, pero aprieta ${n === 1 ? '1 quincena' : `${n} quincenas`}`;
-    sentence = `${cap(joinNames(facts.redKeys.map(mid)))} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo: te faltarían hasta ${formatMoney(-facts.tightestQueda)}. Las otras ${facts.quincenas - n} quincenas siguen con dinero.`;
+    sentence = `${cap(joinNames(facts.redKeys.map(mid)))} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo: te faltarían hasta ${formatMoney(-facts.tightestSaldo)}.${othersWithMoney(facts.quincenas - n)}`;
   } else {
     const card = cardName ?? 'la tarjeta';
     const parts: string[] = [];
@@ -79,13 +88,13 @@ export function verdictCopy(
       headline = 'No te alcanza';
     }
     if (n > 0) {
-      parts.push(`${n} de ${facts.quincenas} quincenas quedarían en rojo; la peor, la ${mid(facts.tightestKey)}, con ${formatMoney(facts.tightestQueda)}.`);
+      parts.push(`${n} de ${countQuincenas(facts.quincenas)} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo; la peor, la ${mid(facts.tightestKey)}, con ${formatMoney(facts.tightestSaldo)} en tus cuentas.`);
     }
     sentence = parts.join(' ');
   }
   if (facts.baselineRedCount > 0 && facts.level !== 'green') {
     const added = facts.newRedKeys.length;
-    sentence += ` Sin la compra ya tenías ${facts.baselineRedCount} ${facts.baselineRedCount === 1 ? 'quincena' : 'quincenas'} en rojo; la compra ${added === 0 ? 'no agrega ninguna' : `agrega ${added}`}.`;
+    sentence += ` Sin la compra ya tenías ${countQuincenas(facts.baselineRedCount)} en rojo; la compra ${added === 0 ? 'no agrega ninguna' : `agrega ${added}`}.`;
   }
   const j = facts.justaKeys.length;
   const justa =
@@ -100,7 +109,7 @@ export function verdictCopy(
     sentence,
     justa,
     compare: `Sin la compra: ${facts.baselineRedCount === 0 ? 'ninguna quincena en rojo' : `${facts.baselineRedCount} en rojo`}; lo más justo sería ${formatMoney(facts.baselineTightest)}.`,
-    scope: `Desde hoy hasta la ${quincenaMid(last, now)} · ${facts.quincenas} quincenas${plan.lastDueDate > last.endYmd ? ' · el periodo termina antes del último pago' : ''}`,
+    scope: `Desde hoy hasta la ${quincenaMid(last, now)} · ${countQuincenas(facts.quincenas)}${plan.lastDueDate > last.endYmd ? ' · el periodo termina antes del último pago' : ''}`,
   };
 }
 
@@ -120,8 +129,9 @@ export type ChartUnit = {
   entra: number;
   comprometido: number;
   compra: number;
-  queda: number;
-  sinCompra: number;
+  /** Money in the accounts when the unit closes, with and without the purchase. */
+  saldo: number;
+  saldoSin: number;
   estimated: boolean;
   redCount: number;
 };
@@ -138,10 +148,10 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       entra: r.entra,
       comprometido: r.comprometido,
       compra: r.compra,
-      queda: r.queda,
-      sinCompra: r.sinCompra,
+      saldo: r.saldo,
+      saldoSin: r.saldoSin,
       estimated: r.estimated,
-      redCount: r.queda < 0 ? 1 : 0,
+      redCount: r.saldo < 0 ? 1 : 0,
     }));
   }
   const groups = new Map<string, QuincenaRow[]>();
@@ -152,10 +162,11 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
   const step = g === 'mes' ? (groups.size <= 60 ? 3 : 6) : groups.size <= 15 ? 1 : 5;
   return [...groups.entries()].map(([key, list], i) => {
     const first = list[0];
-    const tight = list.reduce((a, b) => (b.queda < a.queda ? b : a));
-    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra' | 'queda' | 'sinCompra'>) =>
+    const last = list.at(-1)!;
+    const tight = list.reduce((a, b) => (b.saldo < a.saldo ? b : a));
+    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra'>) =>
       Math.round(list.reduce((s, r) => s + r[f], 0) * 100) / 100;
-    const redCount = list.filter((r) => r.queda < 0).length;
+    const redCount = list.filter((r) => r.saldo < 0).length;
     const label = g === 'mes' ? `${formatMonthTitle(first.month)} ${first.year}` : String(first.year);
     const showAxis = g === 'mes' ? (first.month - 1) % step === 0 : i % step === 0;
     return {
@@ -168,8 +179,8 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       entra: sum('entra'),
       comprometido: sum('comprometido'),
       compra: sum('compra'),
-      queda: sum('queda'),
-      sinCompra: sum('sinCompra'),
+      saldo: last.saldo,
+      saldoSin: last.saldoSin,
       estimated: list.every((r) => r.estimated),
       redCount,
     };

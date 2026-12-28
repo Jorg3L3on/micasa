@@ -1,0 +1,433 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseCalendarDate } from '@/lib/calendar-dates'
+import { DB_URL, closeTestPool } from './db-test-utils'
+
+/**
+ * Panel and the card page ask for the same amount for the same statement, with
+ * every kind of cuota. Today is 20 jun 2026.
+ *   before: corte 15, pago 5.   after: corte 5, pago 20.
+ * `charge` is a day inside the statement, `prev` one inside the statement before it.
+ */
+const TODAY = '2026-06-20'
+const CYCLES = [
+  { kind: 'before', when: 'past', month: 5, prev: '2026-03-10', charge: '2026-04-10', due: '2026-05-05', paid: '2026-05-03' },
+  { kind: 'before', when: 'live', month: 7, prev: '2026-05-10', charge: '2026-06-10', due: '2026-07-05', paid: '2026-06-18' },
+  { kind: 'before', when: 'future', month: 9, prev: '2026-07-10', charge: '2026-08-10', due: '2026-09-05', paid: null },
+  { kind: 'after', when: 'past', month: 5, prev: '2026-03-20', charge: '2026-04-20', due: '2026-05-20', paid: '2026-05-18' },
+  { kind: 'after', when: 'live', month: 6, prev: '2026-04-20', charge: '2026-05-20', due: '2026-06-20', paid: '2026-06-18' },
+  { kind: 'after', when: 'future', month: 8, prev: '2026-06-18', charge: '2026-07-20', due: '2026-08-20', paid: null },
+] as const
+const DAYS = { before: { cutoff: 15, due: 5 }, after: { cutoff: 5, due: 20 } } as const
+type Kind = keyof typeof DAYS
+
+describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', () => {
+  let prisma: typeof import('@/lib/prisma').default
+  let audit: typeof import('@/lib/server/audit/audit-context')
+  let statements: typeof import('@/lib/finance/credit-card-statement.service')
+  let plans: typeof import('@/lib/finance/credit-card-payment-plan.service')
+  let commitments: typeof import('@/lib/mcp/upcoming-commitments.service')
+  let liquidity: typeof import('@/lib/finance/liquidity-projection.service')
+  let cycles: typeof import('@/lib/finance/card-obligation-cycle')
+  let owner: { user_id: number; house_id: null }
+  let categoryId: number
+  let fortnights: Record<string, number>
+
+  const asSystem = <T>(fn: () => Promise<T>) =>
+    audit.runWithAuditActor({ source: 'SYSTEM', label: 'test' }, fn)
+
+  const newCard = (kind: Kind, data: { minimum_payment?: number; amount?: number } = {}) =>
+    asSystem(async () => {
+      const wallet = await prisma.wallet.create({
+        data: {
+          ...owner,
+          name: `Tarjeta ${kind}`,
+          type: 'CREDIT_CARD',
+          amount: 5000,
+          credit_limit: 90000,
+          cutoff_day: DAYS[kind].cutoff,
+          due_day: DAYS[kind].due,
+          ...data,
+        },
+      })
+      return wallet.id
+    })
+  const purchase = (card: number, day: string, amount: number, cuota?: [number, number], description = 'Compra') =>
+    asSystem(() =>
+      prisma.expense.create({
+        data: {
+          ...owner,
+          description,
+          amount,
+          is_paid: true,
+          payment_date: parseCalendarDate(day),
+          wallet_id: card,
+          category_id: categoryId,
+          fortnight_id: fortnights['5-FIRST'],
+          credit_installment_current: cuota?.[0] ?? null,
+          credit_installment_total: cuota?.[1] ?? null,
+        },
+      }),
+    )
+  const pay = (card: number, day: string, amount: number) =>
+    asSystem(() =>
+      prisma.creditCardPayment.create({
+        data: { ...owner, credit_card_wallet_id: card, amount, paid_at: parseCalendarDate(day) },
+      }),
+    )
+  const schedule = (card: number, day: string, amount: number) =>
+    asSystem(() =>
+      prisma.creditCardScheduledPayment.create({
+        data: { ...owner, credit_card_wallet_id: card, amount, due_date: parseCalendarDate(day) },
+      }),
+    )
+  const installmentPlan = (card: number, day: string, amount: number) =>
+    asSystem(() =>
+      prisma.creditCardInstallmentPlan.create({
+        data: {
+          ...owner,
+          credit_card_wallet_id: card,
+          name: 'Pantalla',
+          installment_amount: amount,
+          total_installments: 1,
+          payments: { create: { sequence: 1, due_date: parseCalendarDate(day), amount } },
+        },
+        include: { payments: true },
+      }),
+    )
+  const importTotal = (card: number, dueDate: string, total: number) =>
+    asSystem(() =>
+      prisma.creditCardStatementImport.create({
+        data: {
+          wallet_id: card,
+          provider: 'MERCADO_PAGO',
+          created_by_user_id: owner.user_id,
+          total_due: total,
+          payment_due_date: parseCalendarDate(dueDate),
+        },
+      }),
+    )
+
+  const page = (card: number, kind: Kind, month: number) =>
+    statements.getCreditCardStatementByOwner(
+      card,
+      owner,
+      cycles.plannerAsOfForCardMonth({ year: 2026, month, cutoffDay: DAYS[kind].cutoff, dueDay: DAYS[kind].due }),
+    )
+  const panelRows = async (card: number, month: number) => {
+    const { first, second } = await statements.getDuePaymentsForPlannerMonth(owner, 2026, month)
+    return [...first, ...second].filter((item) => item.walletId === card)
+  }
+  /** What each screen asks for. Panel hides a card that owes nothing. */
+  const asked = async (card: number, kind: Kind, month: number) => {
+    const rows = await panelRows(card, month)
+    return {
+      page: (await page(card, kind, month)).period_obligation.amount,
+      panel: rows.length === 0 ? 0 : rows.reduce((sum, row) => sum + (row.periodObligation?.amount ?? 0), 0),
+    }
+  }
+  const both = (amount: number) => ({ page: amount, panel: amount })
+  const project = (until: string) =>
+    liquidity.getLiquidityProjection({ ownerFilter: owner, asOf: new Date(), until: parseCalendarDate(until) })
+
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T18:00:00Z`) })
+    prisma = (await import('@/lib/prisma')).default
+    audit = await import('@/lib/server/audit/audit-context')
+    statements = await import('@/lib/finance/credit-card-statement.service')
+    plans = await import('@/lib/finance/credit-card-payment-plan.service')
+    commitments = await import('@/lib/mcp/upcoming-commitments.service')
+    liquidity = await import('@/lib/finance/liquidity-projection.service')
+    cycles = await import('@/lib/finance/card-obligation-cycle')
+  })
+  beforeEach(async () => {
+    await asSystem(async () => {
+      const user = await prisma.user.create({
+        data: { name: 'Cuotas', email: `cuotas-${randomUUID()}@example.test`, password: 'x' },
+      })
+      owner = { user_id: user.id, house_id: null }
+      categoryId = (await prisma.category.create({ data: { ...owner, name: 'Varios', kind: 'EXPENSE' } })).id
+      fortnights = {}
+      for (let month = 5; month <= 9; month += 1) {
+        const mm = String(month).padStart(2, '0')
+        for (const [period, start, end] of [
+          ['FIRST', `2026-${mm}-01`, `2026-${mm}-14`],
+          ['SECOND', `2026-${mm}-15`, `2026-${mm}-29`],
+        ] as const) {
+          const row = await prisma.fortnight.create({
+            data: {
+              ...owner,
+              label: `${month} ${period}`,
+              year: 2026,
+              month,
+              period,
+              start_date: parseCalendarDate(start),
+              end_date: parseCalendarDate(end),
+            },
+          })
+          fortnights[`${month}-${period}`] = row.id
+        }
+      }
+    })
+  })
+  afterAll(async () => {
+    vi.useRealTimers()
+    await closeTestPool()
+  })
+
+  describe.each(CYCLES)('due day $kind the cutoff, $when cycle', ({ kind, month, prev, charge, due, paid }) => {
+    it('asks for an MSI cuota nobody registered', async () => {
+      const card = await newCard(kind)
+      await purchase(card, prev, 90, [1, 6])
+      expect(await asked(card, kind, month)).toEqual(both(90))
+      await purchase(card, charge, 120)
+      expect(await asked(card, kind, month)).toEqual(both(210))
+    })
+
+    it('counts a registered cuota once', async () => {
+      const card = await newCard(kind)
+      await purchase(card, prev, 90, [1, 6])
+      await purchase(card, charge, 90, [2, 6])
+      expect(await asked(card, kind, month)).toEqual(both(90))
+    })
+
+    it('adds a calendar cuota to the charges', async () => {
+      const card = await newCard(kind)
+      await schedule(card, due, 75)
+      expect(await asked(card, kind, month)).toEqual(both(75))
+      await purchase(card, charge, 120)
+      expect(await asked(card, kind, month)).toEqual(both(195))
+    })
+
+    it('adds an installment plan cuota to the charges', async () => {
+      const card = await newCard(kind)
+      await installmentPlan(card, due, 75)
+      expect(await asked(card, kind, month)).toEqual(both(75))
+      await purchase(card, charge, 120)
+      expect(await asked(card, kind, month)).toEqual(both(195))
+    })
+
+    it('an imported total already has every cuota inside', async () => {
+      const card = await newCard(kind)
+      await purchase(card, prev, 90, [1, 6])
+      await purchase(card, charge, 120)
+      await schedule(card, due, 75)
+      await installmentPlan(card, due, 60)
+      expect(await asked(card, kind, month)).toEqual(both(345))
+      await importTotal(card, due, 480)
+      expect(await asked(card, kind, month)).toEqual(both(480))
+    })
+
+    it('a captured payment and a declared $0 win over the cuotas', async () => {
+      const card = await newCard(kind)
+      const fortnight = fortnights[`${month}-${kind === 'before' ? 'FIRST' : 'SECOND'}`]
+      await purchase(card, charge, 120)
+      await schedule(card, due, 75)
+      await asSystem(() => plans.upsertCreditCardPaymentPlan(owner, fortnight, card, 450))
+      expect(await asked(card, kind, month)).toEqual(both(450))
+      await asSystem(() => plans.upsertCreditCardPaymentPlan(owner, fortnight, card, 0, { declareZero: true }))
+      expect(await asked(card, kind, month)).toEqual(both(0))
+    })
+
+    it('a card without debt owes nothing', async () => {
+      const card = await newCard(kind, { amount: 0 })
+      await schedule(card, due, 75)
+      expect(await asked(card, kind, month)).toEqual(both(0))
+    })
+
+    it('a known cuota wins over the saved minimum', async () => {
+      const card = await newCard(kind, { minimum_payment: 200 })
+      await schedule(card, due, 75)
+      expect(await asked(card, kind, month)).toEqual(both(75))
+    })
+
+    it.runIf(paid)('a payment lowers the total once', async () => {
+      const card = await newCard(kind)
+      await purchase(card, charge, 120)
+      await schedule(card, due, 75)
+      await pay(card, paid!, 20)
+      expect(await asked(card, kind, month)).toEqual(both(175))
+      expect((await panelRows(card, month))[0]).toMatchObject({ statementDueDate: due })
+    })
+
+    it.runIf(paid)('paying a cuota does not lower the charges too', async () => {
+      const card = await newCard(kind)
+      await purchase(card, charge, 120)
+      const cuota = await schedule(card, due, 75)
+      const plan = await installmentPlan(card, due, 60)
+      const first = await pay(card, paid!, 75)
+      await asSystem(() =>
+        prisma.creditCardScheduledPayment.update({
+          where: { id: cuota.id },
+          data: { status: 'PAID', credit_card_payment_id: first.id },
+        }),
+      )
+      expect(await asked(card, kind, month)).toEqual(both(180))
+      const second = await pay(card, paid!, 60)
+      await asSystem(async () => {
+        await prisma.creditCardInstallmentPlanPayment.update({
+          where: { id: plan.payments[0]!.id },
+          data: { status: 'PAID', credit_card_payment_id: second.id },
+        })
+        await prisma.creditCardInstallmentPlan.update({ where: { id: plan.id }, data: { status: 'COMPLETED' } })
+      })
+      expect(await asked(card, kind, month)).toEqual(both(120))
+      await pay(card, paid!, 120)
+      expect(await asked(card, kind, month)).toEqual(both(0))
+      expect((await panelRows(card, month))[0]).toMatchObject({ plannerStatus: 'pagado' })
+    })
+  })
+
+  it('asks for each MSI cuota once, up to the last one', async () => {
+    const card = await newCard('before')
+    // Cuota 1 of 3 on 10 may belongs to the statement of 15 may, due 5 jun.
+    await purchase(card, '2026-05-10', 90, [1, 3])
+    const months = []
+    for (const month of [6, 7, 8, 9]) months.push((await asked(card, 'before', month)).panel)
+    expect(months).toEqual([90, 90, 90, 0])
+  })
+
+  it('a cuota registered one cycle late, or with its number in the name, is not asked twice', async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-05-10', 90, [1, 6], 'Pantalla 1 de 6')
+    // Cuota 2 of the statement of 15 jun, written down three days after it closed.
+    await purchase(card, '2026-06-18', 90, [2, 6], 'Pantalla 2 de 6')
+    expect(await asked(card, 'before', 7)).toEqual(both(90)) // open-cycle estimate: the same cuota
+    expect(await asked(card, 'before', 8)).toEqual(both(90))
+  })
+
+  it('a cuota dated in the other quincena is asked with its statement, not at $0', async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-06-10', 120)
+    await schedule(card, '2026-06-25', 75) // statement of 15 jun, due 5 jul
+    expect(await panelRows(card, 6)).toEqual([])
+    expect(await asked(card, 'before', 7)).toEqual(both(195))
+    expect((await panelRows(card, 7))[0]).toMatchObject({ visibleDueDate: '2026-07-05' })
+  })
+
+  it('the card page does not bring a cuota of a later statement', async () => {
+    const card = await newCard('before')
+    await schedule(card, '2026-08-05', 75)
+    expect((await page(card, 'before', 7)).period_obligation).toMatchObject({ amount: null, confidence: 'missing' })
+    expect((await panelRows(card, 7))[0]).toMatchObject({ plannerStatus: 'falta_dato' })
+    expect(await asked(card, 'before', 8)).toEqual(both(75))
+  })
+
+  it('the planned payments of the card page follow', async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-05-10', 90, [1, 6])
+    await purchase(card, '2026-06-10', 120)
+    await schedule(card, '2026-07-05', 75)
+    await installmentPlan(card, '2026-07-05', 60)
+    const views = await plans.getCreditCardPaymentPlanViews(owner, card)
+    expect(views.find((view) => view.month === 7)?.effectiveAmount).toBe(345)
+  })
+
+  it("Claude's commitments keep a card whose first cuota is on the last day of the month before", async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-06-10', 120)
+    await schedule(card, '2026-06-30', 75)
+    expect(await asked(card, 'before', 7)).toEqual(both(195))
+    const { items } = await commitments.listUpcomingCommitmentsForMonth(owner, 2026, 7)
+    expect(items.map((item) => [item.date, item.amount])).toEqual([['2026-07-05', 195]])
+  })
+
+  it("Claude's commitments add up to Panel, with the plan cuota in its own row", async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-05-10', 90, [1, 6])
+    await purchase(card, '2026-06-10', 120)
+    await schedule(card, '2026-07-05', 75)
+    await installmentPlan(card, '2026-07-03', 60)
+    expect(await asked(card, 'before', 7)).toEqual(both(345))
+    const month = await commitments.listUpcomingCommitmentsForMonth(owner, 2026, 7)
+    expect(month.items.map((item) => [item.type, item.amount])).toEqual([['msi', 60], ['revolving', 285]])
+    const range = await commitments.listUpcomingCommitments({ ownerFilter: owner, from: '2026-07-01', to: '2026-09-29' })
+    // jul 345, ago 90, sep 90
+    expect(range.period_total).toBe(525)
+  })
+
+  it('liquidity asks for the same, and its monthly totals keep each cuota once', async () => {
+    const card = await newCard('before')
+    await purchase(card, '2026-06-10', 120)
+    const plain = await project('2026-07-31')
+    await installmentPlan(card, '2026-07-05', 60)
+    await schedule(card, '2026-07-05', 75)
+    const { milestones, monthly_series } = await project('2026-07-31')
+    expect(milestones.map((row) => [row.due_date, row.total_due])).toEqual([['2026-07-05', 255]])
+    const july = (rows: typeof monthly_series) => rows.find((row) => row.month_key === '2026-07')!
+    expect(july(plain.monthly_series).total_payments_due).toBe(120)
+    expect(july(monthly_series).total_payments_due).toBe(255)
+    expect(july(monthly_series).debt_items.reduce((sum, item) => sum + (item.payment_amount ?? 0), 0)).toBe(255)
+  })
+
+  it('Simular adds the cuotas without dropping the usual spending of the card', async () => {
+    const { loadSimulationBaseline, loadSimulationWallets } = await import(
+      '@/lib/finance/purchase-simulation/purchase-simulation.service'
+    )
+    const card = await newCard('before')
+    await purchase(card, '2026-06-10', 120)
+    await schedule(card, '2026-10-05', 75)
+    const wallets = await loadSimulationWallets(owner)
+    const { flows, card_consumption } = await asSystem(() =>
+      loadSimulationBaseline(owner, wallets, '2026-11-10'),
+    )
+    expect(card_consumption).toMatchObject([{ amount: 120 }])
+    expect(flows.filter((flow) => flow.date === '2026-10-05').map((flow) => [flow.kind, flow.amount])).toEqual([
+      ['card', 75],
+      ['consumption', 120],
+    ])
+  })
+
+  it('Análisis asks this month for what was paid plus what the Panel still asks for', async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-05-20', 660)
+    await pay(card, '2026-06-18', 100)
+    const paidOff = await newCard('after', { amount: 0 })
+    await pay(paidOff, '2026-06-18', 40)
+    await asSystem(async () => {
+      const loan = (payment_source: 'WALLET' | 'PAYROLL_DEDUCTION', days: string[]) =>
+        prisma.loan.create({
+          data: {
+            ...owner,
+            name: payment_source,
+            lender: 'Banco',
+            principal_amount: 300,
+            payment_amount: 100,
+            payment_count: days.length,
+            frequency: 'MONTHLY',
+            type: 'PERSONAL',
+            payment_source,
+            start_date: parseCalendarDate(days[0]!),
+            payments: {
+              create: days.map((day, index) => ({ sequence: index + 1, due_date: parseCalendarDate(day), amount: 100 })),
+            },
+          },
+        })
+      // Late, this month, and the next one.
+      await loan('WALLET', ['2026-05-25', '2026-06-25', '2026-07-25'])
+      // Payroll counts on its own month.
+      await loan('PAYROLL_DEDUCTION', ['2026-05-25', '2026-06-05', '2026-06-25'])
+    })
+    expect(await asked(card, 'after', 6)).toEqual(both(560))
+    const { monthly_series } = await project('2026-07-31')
+    const june = monthly_series.find((row) => row.month_key === '2026-06')!
+    const amounts = june.debt_items.map((item) => item.payment_amount ?? 0)
+    expect(amounts.sort((a, b) => b - a)).toEqual([660, 200, 200, 40])
+  })
+
+  it('the cuotas of a statement leave the Cuotas tab when it is paid, whatever cycle is shown', async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-04-20', 90, [1, 6])
+    await purchase(card, '2026-05-20', 90, [2, 6])
+    expect(await asked(card, 'after', 6)).toEqual(both(90))
+    expect((await page(card, 'after', 6)).settled_statement).toBeNull()
+    await pay(card, '2026-06-18', 90)
+    const settled = { statement_end: '2026-06-05', cycle_end: '2026-07-05' }
+    for (const month of [5, 6, 8]) {
+      const shown = await page(card, 'after', month)
+      expect(shown.settled_statement).toEqual(settled)
+      // Cuotas 1 and 2 are one purchase: only the latest one counts what is left.
+      expect(shown.installment_active_purchases.map((row) => row.credit_installment_current)).toEqual([2])
+    }
+  })
+})

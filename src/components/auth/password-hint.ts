@@ -1,8 +1,13 @@
 import { PASSWORD_MIN_LENGTH } from '@/schemas/auth.schema';
 
+/** Same limit as `registerSchema`. */
+export const PASSWORD_MAX_LENGTH = 128;
+
 export type PasswordHint = {
-  /** True once the password reaches the minimum length. */
+  /** True while the length is valid. */
   met: boolean;
+  /** Set when the text is an error by itself, not a hint. */
+  tooLong?: boolean;
   text: string;
 };
 
@@ -11,6 +16,9 @@ export const getPasswordHint = (
   length: number,
   min: number = PASSWORD_MIN_LENGTH,
 ): PasswordHint => {
+  if (length > PASSWORD_MAX_LENGTH) {
+    return { met: false, tooLong: true, text: `Máximo ${PASSWORD_MAX_LENGTH} caracteres.` };
+  }
   if (length >= min) {
     return { met: true, text: `${min} caracteres o más` };
   }

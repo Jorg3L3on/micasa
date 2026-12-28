@@ -9,27 +9,27 @@ import {
 import { MonthlyBudgetSidebar } from '@/components/monthly/MonthlyBudgetSidebar';
 import { MonthlyPaymentsCalendar } from '@/components/monthly/MonthlyPaymentsCalendar';
 import { WalletCarouselPanel } from '@/components/monthly/WalletCarouselPanel';
-import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
+import {
+  PANEL_REFRESH_ERROR,
+  useRegisterMonthlyPanelRefresh,
+} from '@/components/monthly/monthly-panel-refresh';
 import {
   MONTHLY_PANEL_CONTENT_GRID_CLASS,
   MONTHLY_PANEL_MAIN_COLUMN_CLASS,
   MONTHLY_PANEL_SIDEBAR_COLUMN_CLASS,
 } from '@/components/monthly/MonthlyPanelLayout';
 import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
-import EmptyState from '@/components/EmptyState';
-import { SectionHeader } from '@/components/section-header';
-import { Badge } from '@/components/ui/badge';
-import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
-import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
-import { AlertCircle, CalendarDays } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { PageState } from '@/components/glass/PageState';
+import { toast } from 'sonner';
 import { useMonthlyPanelPreferences } from '@/components/monthly/MonthlyPanelPreferences';
 import { useFinanceContext } from '@/context/finance-context';
 import { isGoalWalletType } from '@/domain/payment-method';
 import {
   clientFetchFromApi,
+  clientReadFromApi,
   isOwnerContextPending,
 } from '@/lib/api/client-fetch';
+import { expireClientData, isReusable, payloadSeenAt } from '@/lib/api/data-version';
 import { getPlannerDuePayments } from '@/lib/api/card-payment-plans';
 import { getPlannerLoanPayments } from '@/lib/api/loans';
 import { fetchFortnightPanelSlice } from '@/lib/api/monthly-panel';
@@ -72,6 +72,7 @@ type FortnightSummary = {
     templateSuggestedAmount: number | null;
     templateCategoryId: number | null;
     templateWalletId: number | null;
+    templateSource: string | null;
     walletId: number | null;
   }>;
   planningExpenseCount?: number;
@@ -122,15 +123,15 @@ const fetchFortnightBundleData = async (
 ): Promise<Pick<FortnightBundle, 'transactions' | 'summary'>> => {
   const ym = String(month).padStart(2, '0');
   const [transactions, summary] = await Promise.all([
-    clientFetchFromApi<TransactionRow[]>(
+    clientReadFromApi<TransactionRow[]>(
       `/api/transactions?year=${year}&month=${ym}&period=${period}&type=expense${planningQuerySuffix}`,
-      undefined,
       context,
+      { reuse: true },
     ),
-    clientFetchFromApi<FortnightSummary>(
+    clientReadFromApi<FortnightSummary>(
       `/api/reports?type=summary&year=${year}&month=${ym}&period=${period}${planningQuerySuffix}`,
-      undefined,
       context,
+      { reuse: true },
     ),
   ]);
   return { transactions, summary };
@@ -178,8 +179,11 @@ export default function MonthlyFortnightView({
 
   /** Fortnights whose data predates the last refresh; refetched when shown. */
   const staleSlicesRef = useRef(new Set<FortnightPeriod>());
+  /** The last refresh wins: an older one may answer with data from before a write. */
+  const refreshRunRef = useRef(0);
 
   const refreshPanelData = useCallback(async () => {
+    const run = ++refreshRunRef.current;
     const patchFortnight = (
       target: FortnightPeriod,
       patch: Partial<
@@ -220,6 +224,7 @@ export default function MonthlyFortnightView({
         getPlannerDuePayments(year, month, context),
         getPlannerLoanPayments(year, month, context),
       ]);
+    if (run !== refreshRunRef.current) return;
 
     if (visibleSlice.status === 'fulfilled') {
       patchFortnight(period, visibleSlice.value);
@@ -243,9 +248,10 @@ export default function MonthlyFortnightView({
     // inside the widget rather than forcing Panel-month items.
     setCalendarRefreshNonce((n) => n + 1);
 
-    if (visibleSlice.status === 'rejected') {
-      throw visibleSlice.reason;
-    }
+    const failed = [visibleSlice, budget, walletList, cardDues, loanDues].find(
+      (result) => result.status === 'rejected',
+    );
+    if (failed) throw failed.reason;
   }, [context, month, period, year]);
 
   // A new owner or month starts from server data: nothing is stale.
@@ -272,6 +278,19 @@ export default function MonthlyFortnightView({
   }, [context, month, period, year]);
 
   useRegisterMonthlyPanelRefresh(refreshPanelData);
+
+  // Back shows the panel as it was: when that is not recent, read it again in
+  // place. After a write MonthlyPanelLayout asks for a new page instead.
+  const ageCheckedRef = useRef<FortnightBundle | null>(null);
+  useEffect(() => {
+    if (loading || ownerPending || ageCheckedRef.current === first) return;
+    ageCheckedRef.current = first;
+    if (isReusable(payloadSeenAt(first))) return;
+    refreshPanelData().catch((error) => {
+      console.error('Error refreshing panel data:', error);
+      toast.error(PANEL_REFRESH_ERROR);
+    });
+  }, [first, loading, ownerPending, refreshPanelData]);
 
   const prefetchInactivePeriod = useCallback(
     async (inactivePeriod: FortnightPeriod) => {
@@ -382,7 +401,7 @@ export default function MonthlyFortnightView({
 
   const columnSkeleton = (
     <div
-      className="space-y-4"
+      className="space-y-5"
       role="status"
       aria-busy="true"
       aria-label="Cargando quincena"
@@ -398,46 +417,20 @@ export default function MonthlyFortnightView({
 
   const periodOrdinal = period === 'FIRST' ? '1ª' : '2ª';
   const columnError = (
-    <section
-      className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'space-y-3 p-3 sm:space-y-4 sm:p-4')}
-      role="alert"
-      aria-label={`No se pudo cargar la ${periodOrdinal} quincena`}
-    >
-      <SectionHeader
-        icon={CalendarDays}
-        title={`${periodOrdinal} quincena`}
-        subtitle="La quincena no respondió"
-        actions={
-          <Badge
-            variant="outline"
-            className={cn(
-              'h-5 rounded-full border-transparent px-2 text-caption font-semibold',
-              STATUS_SOFT_CLASS.expense,
-            )}
-          >
-            Error
-          </Badge>
-        }
-      />
-      <EmptyState
-        icon={AlertCircle}
-        message={`No se pudo cargar la ${periodOrdinal} quincena`}
-        description="Sin valores de respaldo para no decidir con datos incompletos. Revisa tu conexión e inténtalo de nuevo."
-        className="py-8"
-        action={{
-          label: 'Reintentar',
-          variant: 'outline',
-          onClick: () => {
-            setFailedPeriod(null);
-            void prefetchInactivePeriod(period);
-          },
-        }}
-      />
-    </section>
+    <PageState
+      kind="error"
+      title={`No se pudo cargar la ${periodOrdinal} quincena`}
+      description="No mostramos montos incompletos. Revisa tu conexión e inténtalo de nuevo."
+      onRetry={() => {
+        expireClientData();
+        setFailedPeriod(null);
+        void prefetchInactivePeriod(period);
+      }}
+    />
   );
 
   if (loading) {
-    return <div className="space-y-4">{columnSkeleton}</div>;
+    return columnSkeleton;
   }
 
   const walletCarousel = !ownerPending ? (
@@ -492,7 +485,7 @@ export default function MonthlyFortnightView({
   return (
     <div className={MONTHLY_PANEL_CONTENT_GRID_CLASS}>
       <div className={MONTHLY_PANEL_MAIN_COLUMN_CLASS}>
-        <div className="space-y-4">
+        <div className="space-y-5">
           {columnReady && activeSummary ? (
             <FortnightColumn
               key={`${ownerKey}-${year}-${month}-${period}-${activeBundle.fortnightId}`}

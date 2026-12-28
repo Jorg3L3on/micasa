@@ -190,14 +190,12 @@ export const resolveCardPeriodDue = (
  * Aggregated card payment + MSI installment on the same due, counted once.
  * Remaining plan balance is not an input.
  *
- * When the aggregated figure already embeds the installment (statement payoff
- * or ledger), the revolving leftover is `aggregated − installment`.
- * A scheduled-calendar row is separate and is not reduced by the installment.
+ * The aggregated figure already embeds the installment, so the revolving
+ * leftover is `aggregated − installment`.
  */
 export const splitAggregatedDueAndInstallment = (input: {
   aggregatedDue: number;
   installmentDue: number;
-  aggregatedExcludesInstallment?: boolean;
 }): {
   periodDue: number;
   revolvingLeftover: number;
@@ -205,14 +203,6 @@ export const splitAggregatedDueAndInstallment = (input: {
 } => {
   const installmentDue = roundMoney(Math.max(0, input.installmentDue));
   const aggregated = roundMoney(Math.max(0, input.aggregatedDue));
-
-  if (input.aggregatedExcludesInstallment) {
-    return {
-      revolvingLeftover: aggregated,
-      installmentDue,
-      periodDue: roundMoney(aggregated + installmentDue),
-    };
-  }
 
   const revolvingLeftover = roundMoney(Math.max(0, aggregated - installmentDue));
   return {
