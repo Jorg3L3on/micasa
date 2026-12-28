@@ -81,7 +81,6 @@ describe('groupUnits', () => {
     expect(dic.selectKey).toBe('2026-12-2');
     expect(dic.saldo).toBe(rows[3].saldo);
     expect(dic.saldoSin).toBe(250);
-    expect(dic.queda).toBe(rows[2].queda + rows[3].queda);
   });
 
   it('years group every quincena of the year', () => {

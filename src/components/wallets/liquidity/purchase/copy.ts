@@ -81,7 +81,7 @@ export const PURCHASE_COPY = {
   colQueda: 'En tus cuentas',
   colSin: 'Sin la compra',
   /** The quincena's own flow (entra menos lo que pagas), always secondary to the balance. */
-  onlyThis: { quincena: 'Solo esta quincena', mes: 'Solo este mes', año: 'Solo este año' },
+  onlyThis: 'Solo esta quincena',
   seeLess: 'Ver menos',
   detailIncome: 'Entra',
   detailOut: 'Ya tienes que pagar',

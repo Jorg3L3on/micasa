@@ -218,7 +218,7 @@ const QuincenaDetail = ({ row, showBase, inset = true }: { row: QuincenaRow; sho
           <p className={cn('text-2xl font-bold tabular-nums', red ? 'text-status-overdue' : 'text-status-success')}>{formatMoney(Math.abs(row.saldo))}</p>
           {showBase ? <p className="text-caption text-muted-foreground">{C.colSin}: {keepSign(formatMoney(row.saldoSin))}</p> : null}
           <p className="mt-1 text-caption text-muted-foreground">
-            {C.onlyThis.quincena}: {keepSign(formatMoney(row.queda))}
+            {C.onlyThis}: {keepSign(formatMoney(row.queda))}
             {showBase && row.compra > 0 ? ` · ${C.colSin.toLowerCase()} ${keepSign(formatMoney(row.sinCompra))}` : ''}
           </p>
         </div>
@@ -359,10 +359,7 @@ export const QuincenaTable = ({ result, selectedKey, onSelect, dimmed }: Props) 
                   <span className="text-right tabular-nums text-status-income">{formatMoney(u.entra)}</span>
                   <span className="text-right tabular-nums text-muted-foreground">{formatMoney(u.comprometido)}</span>
                   <span className={cn('text-right tabular-nums', u.compra > 0 ? 'text-chart-2' : 'text-muted-foreground/60')}>{u.compra > 0 ? formatMoney(u.compra) : '—'}</span>
-                  <span className="text-right tabular-nums">
-                    <span className={cn('block font-bold', u.saldo < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.saldo)}</span>
-                    <span className="block text-caption text-muted-foreground">{C.onlyThis[g]}: {keepSign(formatMoney(u.queda))}</span>
-                  </span>
+                  <span className={cn('text-right font-bold tabular-nums', u.saldo < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.saldo)}</span>
                   <span className="text-right tabular-nums text-muted-foreground">{formatMoney(u.saldoSin)}</span>
                 </button>
                 {renderDetail(u)}

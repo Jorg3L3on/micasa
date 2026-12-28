@@ -132,8 +132,6 @@ export type ChartUnit = {
   /** Money in the accounts when the unit closes, with and without the purchase. */
   saldo: number;
   saldoSin: number;
-  /** What the unit adds or takes by itself. */
-  queda: number;
   estimated: boolean;
   redCount: number;
 };
@@ -152,7 +150,6 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       compra: r.compra,
       saldo: r.saldo,
       saldoSin: r.saldoSin,
-      queda: r.queda,
       estimated: r.estimated,
       redCount: r.saldo < 0 ? 1 : 0,
     }));
@@ -167,7 +164,7 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
     const first = list[0];
     const last = list.at(-1)!;
     const tight = list.reduce((a, b) => (b.saldo < a.saldo ? b : a));
-    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra' | 'queda'>) =>
+    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra'>) =>
       Math.round(list.reduce((s, r) => s + r[f], 0) * 100) / 100;
     const redCount = list.filter((r) => r.saldo < 0).length;
     const label = g === 'mes' ? `${formatMonthTitle(first.month)} ${first.year}` : String(first.year);
@@ -184,7 +181,6 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       compra: sum('compra'),
       saldo: last.saldo,
       saldoSin: last.saldoSin,
-      queda: sum('queda'),
       estimated: list.every((r) => r.estimated),
       redCount,
     };
