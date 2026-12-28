@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { endOfCalendarDay, startOfCalendarDay } from '@/lib/calendar-dates';
+import {
+  endOfCalendarDay,
+  formatCalendarDate,
+  parseCalendarDate,
+  startOfCalendarDay,
+} from '@/lib/calendar-dates';
 import {
   buildBudgetSpendExpenseWhere,
   computeEffectiveAllocated,
   computePeriodSpendByAllocations,
   computePeriodSpendsByAllocations,
   daysInclusiveWallClock,
+  getCountedOverlaps,
   getOverlapRatio,
   getPeriodOverlap,
 } from './budget-period-spend';
@@ -311,3 +317,39 @@ describe('computePeriodSpendsByAllocations', () => {
   });
 });
 
+
+describe('getCountedOverlaps', () => {
+  const range = (start: string, end: string) => ({
+    start_date: parseCalendarDate(start),
+    end_date: parseCalendarDate(end),
+  });
+  const period = (id: number, start: string, end: string, budget_id = 1) => ({
+    id,
+    budget_id,
+    ...range(start, end),
+  });
+  const october = [range('2026-09-30', '2026-10-14'), range('2026-10-15', '2026-10-30')];
+  const days = (periods: ReturnType<typeof period>[], scope: ReturnType<typeof range>) =>
+    getCountedOverlaps(periods, scope).map(
+      (part) => part && [formatCalendarDate(part.start_date), formatCalendarDate(part.end_date)],
+    );
+
+  it('gives the quincena in progress to the new period', () => {
+    const periods = [period(1, '2026-10-11', '2026-10-17'), period(2, '2026-10-15', '2026-10-30')];
+    expect(days(periods, october[0])).toEqual([['2026-10-11', '2026-10-14'], null]);
+    expect(days(periods, october[1])).toEqual([null, ['2026-10-15', '2026-10-30']]);
+  });
+
+  it('leaves a quincena that had closed to the older periods', () => {
+    const periods = [period(1, '2026-10-15', '2026-10-30'), period(2, '2026-10-25', '2026-10-31')];
+    expect(days(periods, october[1])).toEqual([['2026-10-15', '2026-10-30'], null]);
+  });
+
+  it('does not mix the periods of two budgets', () => {
+    const periods = [
+      period(1, '2026-10-15', '2026-10-30'),
+      period(2, '2026-10-15', '2026-10-30', 2),
+    ];
+    expect(days(periods, october[1])).not.toContain(null);
+  });
+});

@@ -167,7 +167,7 @@ describe('windowsWhileRepeating', () => {
   const change = { before: {}, after: {}, startYmd: null, frequencyChanged: false };
 
   it('keeps every window of a budget that never changed', () => {
-    expect(windowsWhileRepeating(months, 'BIWEEKLY', [])).toEqual(months);
+    expect(windowsWhileRepeating(months, [])).toEqual(months);
   });
 
   it('drops only the windows inside a pause', () => {
@@ -181,7 +181,7 @@ describe('windowsWhileRepeating', () => {
         startYmd: '2026-11-15',
       },
     ];
-    expect(windowsWhileRepeating(months, 'BIWEEKLY', changes)).toEqual([
+    expect(windowsWhileRepeating(months, changes)).toEqual([
       months[0],
       months[1],
       months[5],
@@ -192,6 +192,6 @@ describe('windowsWhileRepeating', () => {
     const changes = [
       { ...change, ymd: '2026-10-20', before: { recurrent: false }, after: { recurrent: true } },
     ];
-    expect(windowsWhileRepeating(months, 'BIWEEKLY', changes)).toEqual(months.slice(3));
+    expect(windowsWhileRepeating(months, changes)).toEqual(months.slice(3));
   });
 });

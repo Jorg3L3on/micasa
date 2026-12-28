@@ -26,6 +26,8 @@ import {
   canonicalizeDailyPeriod,
   canonicalizeCustomPeriod,
   calendarWeeksOverlappingRange,
+  lastFrequencyChange,
+  periodFitsFrequency,
   readWallClockYmd,
   windowsSinceCreation,
   windowsWhileRepeating,
@@ -456,15 +458,31 @@ export async function generatePeriodsForMonth(
   if (missingByBudget.size === 0) return { total: 0 };
 
   const changes = await loadScheduleChanges([...missingByBudget.keys()]);
-  const missing = budgets.flatMap(({ id, frequency }) =>
+  const missing = budgets.flatMap(({ id }) =>
     windowsWhileRepeating(
       missingByBudget.get(id) ?? [],
-      frequency as BudgetFrequency,
       changes.get(id) ?? [],
     ).map((window) => ({ budget_id: id, ...window })),
   );
   if (missing.length === 0) return { total: 0 };
   return { total: await insertMissingPeriods(missing) };
+}
+
+/**
+ * Leaves out the periods that had closed when the budget changed to its current
+ * frequency: they keep the dates and amounts they had. The audit log is only
+ * read when some period does not fit the frequency.
+ */
+async function withoutEarlierFrequencies<Period extends DateRange>(
+  budgetId: number,
+  frequency: BudgetFrequency,
+  periods: Period[],
+): Promise<Period[]> {
+  if (periods.every((period) => periodFitsFrequency(period, frequency))) return periods;
+  const changes = await loadScheduleChanges([budgetId]);
+  const change = lastFrequencyChange(changes.get(budgetId) ?? []);
+  if (!change) return periods;
+  return periods.filter((period) => readWallClockYmd(period.end_date) >= change.ymd);
 }
 
 /** The quincena a stored range mostly covers (by its middle day). */
@@ -522,7 +540,7 @@ async function reconcileBiweeklyCalendarAlignment(
   const monthEnd = second.end_date;
 
   for (const budget of budgets) {
-    const periods = await prisma.budgetPeriod.findMany({
+    const stored = await prisma.budgetPeriod.findMany({
       where: {
         budget_id: budget.id,
         start_date: { lte: monthEnd },
@@ -531,6 +549,7 @@ async function reconcileBiweeklyCalendarAlignment(
       select: { id: true, start_date: true, end_date: true },
       orderBy: { start_date: 'asc' },
     });
+    const periods = await withoutEarlierFrequencies(budget.id, 'BIWEEKLY', stored);
 
     const keepIds = new Set<number>();
     const toDelete: number[] = [];
@@ -624,7 +643,7 @@ async function reconcileWeeklyCalendarAlignment(
   if (budgets.length === 0) return;
 
   for (const budget of budgets) {
-    const periods = await prisma.budgetPeriod.findMany({
+    const stored = await prisma.budgetPeriod.findMany({
       where: {
         budget_id: budget.id,
         start_date: { lte: monthEnd },
@@ -633,7 +652,8 @@ async function reconcileWeeklyCalendarAlignment(
       select: { id: true, start_date: true, end_date: true },
       orderBy: { start_date: 'asc' },
     });
-    if (periods.length === 0) continue;
+    if (stored.length === 0) continue;
+    const periods = await withoutEarlierFrequencies(budget.id, 'WEEKLY', stored);
 
     const seenWeeks = new Set<string>();
     const toDelete: number[] = [];
@@ -707,7 +727,7 @@ async function reconcileFixedRangeCalendarAlignment(
     frequency === 'DAILY' ? canonicalizeDailyPeriod : canonicalizeCustomPeriod;
 
   for (const budget of budgets) {
-    const periods = await prisma.budgetPeriod.findMany({
+    const stored = await prisma.budgetPeriod.findMany({
       where: {
         budget_id: budget.id,
         start_date: { lte: monthEnd },
@@ -715,6 +735,7 @@ async function reconcileFixedRangeCalendarAlignment(
       },
       select: { id: true, start_date: true, end_date: true },
     });
+    const periods = await withoutEarlierFrequencies(budget.id, frequency, stored);
 
     for (const period of periods) {
       const canonical = canonicalize(period);
@@ -758,6 +779,33 @@ export async function ensureBudgetPeriodsForMonth(
 
   ensureBudgetPeriodsInflight.set(key, run);
   return run;
+}
+
+/**
+ * Creates the periods a budget still misses, from the month it was created in to
+ * the current one. Called before its frequency changes: afterwards nothing would
+ * know how the months nobody opened were budgeted.
+ */
+export async function ensureBudgetPeriodsUntilToday(
+  ownerFilter: OwnerFilter,
+  createdAt: Date,
+): Promise<void> {
+  const from = getCalendarFortnightRefForYmd(formatCalendarDate(fromDatabaseTimestamp(createdAt)));
+  const to = getCalendarFortnightRefForYmd(todayCalendarDate());
+  const planned = await prisma.fortnight.findMany({
+    where: {
+      ...ownerFilter,
+      AND: [
+        { OR: [{ year: { gt: from.year } }, { year: from.year, month: { gte: from.month } }] },
+        { OR: [{ year: { lt: to.year } }, { year: to.year, month: { lte: to.month } }] },
+      ],
+    },
+    select: { year: true, month: true },
+    distinct: ['year', 'month'],
+  });
+  for (const { year, month } of planned) {
+    await ensureBudgetPeriodsForMonth(ownerFilter, year, month);
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import prisma from '@/lib/prisma';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type { CreateBudgetInput, AllocationInput, Step1Values } from '@/schemas/budget.schema';
 import {
+  ensureBudgetPeriodsUntilToday,
   generatePeriodsOnCreate,
   refreshFuturePeriodSnapshots,
   syncBudgetPeriodsAfterTemplateUpdate,
@@ -305,6 +306,10 @@ export async function updateBudget(
   );
 
   const recurrent = data.frequency === 'CUSTOM' ? false : (data.recurrent ?? true);
+
+  if (budget.frequency !== data.frequency && budget.active && budget.recurrent) {
+    await ensureBudgetPeriodsUntilToday(ownerFilter, budget.created_at);
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.budget.update({
