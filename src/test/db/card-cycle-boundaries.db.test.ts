@@ -57,7 +57,7 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
     })
   type Card = Awaited<ReturnType<typeof newCard>>
 
-  const purchase = (card: Card, paymentDate: Date, amount: number) =>
+  const purchase = (card: Card, paymentDate: Date, amount: number, cuota?: [number, number]) =>
     asSystem(() =>
       prisma.expense.create({
         data: {
@@ -69,6 +69,8 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
           wallet_id: card.cardId,
           category_id: card.categoryId,
           fortnight_id: card.fortnightId,
+          credit_installment_current: cuota?.[0],
+          credit_installment_total: cuota?.[1],
         },
       }),
     )
@@ -152,6 +154,15 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
         .computeObligationBreakdownFromLedger([card.cardId], window, ledger.expenses, ledger.payments)
         .get(card.cardId)
       expect(row?.payments_applied_to_statement).toBe(OPEN_CYCLE)
+    },
+  )
+
+  it.each(['2026-02-16', '2026-03-01', '2026-03-15'])(
+    'Panel counts a cuota dated %s once',
+    async (ymd) => {
+      const card = await newCard()
+      await purchase(card, coerceToCalendarDayStart(ymd), 300, [1, 6])
+      expect((await panelRow(card))?.nextDuePayment).toBe(300)
     },
   )
 })

@@ -1101,6 +1101,9 @@ function computeProjectedStatementInstallmentsByWallet(
 
   const cardIdSet = new Set(cardIds);
   const targetEndYmd = toDateOnlyString(window.statementEnd);
+  const targetDays = calendarDayRange(window.statementStart, window.statementEnd);
+  /** Series whose cuota is already a purchase of this statement (in its balance). */
+  const billedInTarget = new Set<string>();
   const actualTargetInstallments = new Set<string>();
   const latestSourceBySeries = new Map<
     string,
@@ -1139,6 +1142,11 @@ function computeProjectedStatementInstallmentsByWallet(
       total,
     });
 
+    if (isInDateRange(effectiveDate, targetDays)) {
+      billedInTarget.add(series);
+      continue;
+    }
+
     if (sourceEndYmd === targetEndYmd) {
       actualTargetInstallments.add(`${series}|${current}`);
       continue;
@@ -1162,6 +1170,9 @@ function computeProjectedStatementInstallmentsByWallet(
 
   const sums = new Map<number, number>();
   for (const [series, source] of latestSourceBySeries) {
+    if (billedInTarget.has(series)) {
+      continue;
+    }
     const offset = statementCycleMonthDelta(source.sourceEnd, window.statementEnd);
     if (offset <= 0) {
       continue;
