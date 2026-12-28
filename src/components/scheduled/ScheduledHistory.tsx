@@ -6,6 +6,7 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OverlaySectionLabel,
 } from '@/components/overlay/overlay-form';
+import { Button } from '@/components/ui/button';
 import { useFinanceContext } from '@/context/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import type { ScheduledHistoryEntry } from '@/lib/finance/scheduled-history.service';
@@ -26,12 +27,13 @@ type ScheduledHistoryProps = {
 
 /**
  * Loads the last records of one programado when the detail opens. Renders
- * nothing while loading, on error, or when the item has created none. The
+ * nothing while loading or when the item has created none. The
  * caller keys it by item, so another item starts from an empty state.
  */
 export const ScheduledHistory = ({ kind, id }: ScheduledHistoryProps) => {
   const { context } = useFinanceContext();
-  const [entries, setEntries] = useState<ScheduledHistoryEntry[] | null>(null);
+  const [entries, setEntries] = useState<ScheduledHistoryEntry[] | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -40,12 +42,31 @@ export const ScheduledHistory = ({ kind, id }: ScheduledHistoryProps) => {
         if (alive) setEntries(Array.isArray(data) ? data : []);
       })
       .catch(() => {
-        if (alive) setEntries([]);
+        if (alive) setEntries('failed');
       });
     return () => {
       alive = false;
     };
-  }, [kind, id, context]);
+  }, [kind, id, context, attempt]);
+
+  if (entries === 'failed') {
+    return (
+      <div className="flex items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
+        <span role="status">No pudimos cargar los últimos generados.</span>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-11 shrink-0 px-3"
+          onClick={() => {
+            setEntries(null);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Reintentar
+        </Button>
+      </div>
+    );
+  }
 
   if (!entries || entries.length === 0) return null;
 

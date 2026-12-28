@@ -1,39 +1,28 @@
 'use client';
 
-import { FilterChip } from '@/components/filter-chip';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Target } from 'lucide-react';
 import { toast } from 'sonner';
 import WalletForm from '@/components/WalletForm';
-import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
-import WalletTransferDialog from '@/components/wallets/WalletTransferDialog';
-import WalletQuickIncomeDialog from '@/components/wallets/WalletQuickIncomeDialog';
-import { GoalListCard } from '@/components/wallets/GoalListCard';
+import { FilterChip } from '@/components/filter-chip';
+import { PageState } from '@/components/glass/PageState';
 import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
-import EmptyState from '@/components/EmptyState';
-import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { GoalListCard } from '@/components/wallets/GoalListCard';
+import { GOAL_GRID_CLASS, GoalCardsSkeleton } from '@/components/wallets/GoalSkeletons';
+import { goalView } from '@/components/wallets/goal-view';
+import { useGoalActions } from '@/components/wallets/use-goal-actions';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { useFinanceContext } from '@/context/finance-context';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import {
   ToolbarFiltersPortal,
   useRegisterToolbarActions,
 } from '@/context/toolbar-actions-context';
-import {
-  buildOwnerQuery,
-  clientFetchFromApi,
-} from '@/lib/api/client-fetch';
-import {
-  createWallet,
-  deleteWallet,
-  updateWallet,
-  updateWalletStatus,
-} from '@/lib/api/wallets';
+import { buildOwnerQuery, clientFetchFromApi } from '@/lib/api/client-fetch';
+import { createWallet } from '@/lib/api/wallets';
+import { compareActiveGoals } from '@/lib/finance/goal-metrics';
+import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import type { WalletFormValues } from '@/schemas/wallet.schema';
 import type { WalletListItem } from '@/types/catalog';
-import type { PaymentMethodType } from '@/domain/payment-method';
-import { compareActiveGoals, computeGoalMetrics } from '@/lib/finance/goal-metrics';
-import { cn, formatCurrency } from '@/lib/utils';
 
 type StatusFilter = 'active' | 'completed' | 'archived';
 
@@ -43,120 +32,136 @@ const STATUS_FILTER_CHIPS: { value: StatusFilter; label: string }[] = [
   { value: 'archived', label: 'Archivadas' },
 ];
 
+const EMPTY_COPY: Record<StatusFilter, { title: string; description: string }> = {
+  active: {
+    title: 'No hay metas activas',
+    description: 'Crea una meta para empezar a ahorrar con propósito.',
+  },
+  completed: {
+    title: 'No hay metas completadas',
+    description: 'Cuando una meta llegue a su monto, aparecerá aquí.',
+  },
+  archived: {
+    title: 'No hay metas archivadas',
+    description: 'Las metas que archives aparecerán aquí.',
+  },
+};
+
+const NEW_GOAL_VALUES = {
+  name: '',
+  amount: 0,
+  credit_limit: null,
+  temporary_credit_limit: null,
+  type: 'GOAL',
+  provider_icon_key: null,
+  active: true,
+  include_in_liquidity: false,
+  cutoff_day: null,
+  due_day: null,
+  goal_amount: null,
+  goal_due_date: null,
+  assignee_user_id: null,
+} as const;
+
+const filterOf = (goal: WalletListItem): StatusFilter => {
+  const { state } = goalView(goal);
+  if (state === 'archived') return 'archived';
+  return state === 'reached' ? 'completed' : 'active';
+};
+
 export default function MetasPage() {
   const { context } = useFinanceContext();
   const ownerQueryString = buildOwnerQuery(context).toString();
 
-  const [allWallets, setAllWallets] = useState<WalletListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  /** Null until the first answer. */
+  const [wallets, setWallets] = useState<WalletListItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<WalletListItem | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [incomeWallet, setIncomeWallet] = useState<WalletListItem | null>(null);
-  const [transferWallet, setTransferWallet] = useState<WalletListItem | null>(
-    null,
-  );
-  const [completeWallet, setCompleteWallet] = useState<WalletListItem | null>(
-    null,
-  );
-  const [pendingCompleteId, setPendingCompleteId] = useState<number | null>(
-    null,
+
+  /** Only the newest request may write: the owner can change while one is on its way. */
+  const requestRef = useRef(0);
+
+  const fetchWallets = useCallback(
+    () => clientFetchFromApi<WalletListItem[]>('/api/wallets', undefined, context),
+    [context],
   );
 
-  const fetchAllWallets = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!context) return;
-    if (!opts?.silent) setLoading(true);
+  const load = useCallback(async () => {
+    // The owner is not known yet; the effect runs again once it is.
+    if (context.id === 0) return;
+    const request = ++requestRef.current;
+    setWallets(null);
+    setFailed(false);
     try {
-      const list = await clientFetchFromApi<WalletListItem[]>(
-        '/api/wallets',
-        undefined,
-        context,
-      );
-      setAllWallets(list);
+      const list = await fetchWallets();
+      if (request === requestRef.current) setWallets(list);
     } catch {
-      toast.error('No se pudieron cargar las metas');
-    } finally {
-      if (!opts?.silent) setLoading(false);
+      if (request === requestRef.current) setFailed(true);
     }
-  }, [context]);
+  }, [context.id, fetchWallets]);
+
+  /** Keeps the goals on screen; a failure only says so. */
+  const refresh = useCallback(async () => {
+    const request = ++requestRef.current;
+    try {
+      const list = await fetchWallets();
+      if (request !== requestRef.current) return null;
+      setWallets(list);
+      setFailed(false);
+      return list;
+    } catch {
+      toast.error('No se pudieron actualizar las metas');
+      return null;
+    }
+  }, [fetchWallets]);
 
   useEffect(() => {
-    void fetchAllWallets();
-  }, [fetchAllWallets]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads again when the owner changes
+    void load();
+  }, [load]);
 
-  const handlePullRefresh = useCallback(
-    () => fetchAllWallets({ silent: true }),
-    [fetchAllWallets],
-  );
+  const hasGoals = wallets !== null;
+  const handlePullRefresh = useCallback(async () => {
+    if (hasGoals) await refresh();
+    else await load();
+  }, [hasGoals, refresh, load]);
 
   const goals = useMemo(
-    () => allWallets.filter((w) => w.type === 'GOAL'),
-    [allWallets],
+    () => (wallets ?? []).filter((wallet) => wallet.type === 'GOAL'),
+    [wallets],
   );
 
-  const displayGoals = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = goals.filter((w) => {
-      if (q && !w.name.toLowerCase().includes(q)) return false;
-
-      const status = computeGoalMetrics({
-        amount: w.amount,
-        goal_amount: w.goal_amount,
-        goal_due_date: w.goal_due_date,
-        created_at: w.created_at,
-        active: w.active,
-      }).status;
-
-      if (statusFilter === 'active') {
-        return status === 'active' || status === 'overdue';
-      }
-      if (statusFilter === 'completed') return status === 'achieved';
-      if (statusFilter === 'archived') return status === 'archived';
-      return false;
-    });
-
-    if (statusFilter !== 'active') return filtered;
-    return [...filtered].sort(compareActiveGoals);
-  }, [goals, statusFilter, searchQuery]);
-
-  const statusChipCounts = useMemo(() => {
-    const counts = { active: 0, completed: 0, archived: 0 };
-    for (const w of goals) {
-      const status = computeGoalMetrics({
-        amount: w.amount,
-        goal_amount: w.goal_amount,
-        goal_due_date: w.goal_due_date,
-        created_at: w.created_at,
-        active: w.active,
-      }).status;
-      if (status === 'active' || status === 'overdue') counts.active += 1;
-      else if (status === 'achieved') counts.completed += 1;
-      else if (status === 'archived') counts.archived += 1;
-    }
-    return counts;
+  const counts = useMemo(() => {
+    const result: Record<StatusFilter, number> = { active: 0, completed: 0, archived: 0 };
+    for (const goal of goals) result[filterOf(goal)] += 1;
+    return result;
   }, [goals]);
 
-  const activeFilterDimensionCount = useMemo(() => {
-    let n = 0;
-    if (searchQuery.trim()) n += 1;
-    if (statusFilter !== 'active') n += 1;
-    return n;
-  }, [searchQuery, statusFilter]);
+  const query = searchQuery.trim().toLowerCase();
+  const shownGoals = useMemo(() => {
+    const shown = goals.filter(
+      (goal) =>
+        filterOf(goal) === statusFilter && (!query || goal.name.toLowerCase().includes(query)),
+    );
+    return statusFilter === 'active' ? shown.sort(compareActiveGoals) : shown;
+  }, [goals, statusFilter, query]);
 
-  const openCreateDialog = useCallback(() => {
+  const { actions, dialogs } = useGoalActions({
+    context,
+    wallets: wallets ?? [],
+    reload: refresh,
+  });
+
+  const openCreate = useCallback(() => {
     setFormError(null);
     setCreateOpen(true);
   }, []);
 
-  const primaryActionIcon = useMemo(
-    () => <Plus data-icon="inline-start" />,
-    [],
-  );
+  const primaryActionIcon = useMemo(() => <Plus data-icon="inline-start" />, []);
 
   useRegisterToolbarActions({
     search: {
@@ -167,326 +172,111 @@ export default function MetasPage() {
     filters: {
       open: filtersOpen,
       onOpenChange: setFiltersOpen,
-      activeCount: activeFilterDimensionCount,
+      activeCount: (query ? 1 : 0) + (statusFilter !== 'active' ? 1 : 0),
     },
     primaryAction: {
       label: PAGE_CREATE_ACTION.goal.label,
-      onClick: openCreateDialog,
+      onClick: openCreate,
       icon: primaryActionIcon,
     },
   });
 
   const handleCreate = async (data: WalletFormValues) => {
-    if (!context) return;
     setFormError(null);
-    const payload = {
-      ...data,
-      type: 'GOAL' as const,
-      include_in_liquidity: false,
-    };
     try {
-      await createWallet(payload, context);
-      toast.success('Meta creada');
-      await fetchAllWallets({ silent: true });
-    } catch {
-      setFormError('No se pudo crear la meta');
-      throw new Error('create failed');
+      await createWallet({ ...data, type: 'GOAL', include_in_liquidity: false }, context);
+    } catch (err) {
+      setFormError(walletErrorMessage(err, 'No se pudo crear la meta. Intenta de nuevo.'));
+      throw err;
     }
+    toast.success('Meta creada');
+    await refresh();
   };
 
-  const handleEdit = async (data: WalletFormValues) => {
-    if (!context || !selected) return;
-    setFormError(null);
-    try {
-      await updateWallet(
-        selected.id,
-        {
-          ...data,
-          type: 'GOAL',
-          include_in_liquidity: false,
-        },
-        context,
+  const renderGoals = () => {
+    if (failed) {
+      return (
+        <PageState
+          kind="error"
+          title="No se pudieron cargar las metas"
+          description="Revisa tu conexión e intenta de nuevo."
+          onRetry={() => void load()}
+        />
       );
-      toast.success('Meta actualizada');
-      setEditOpen(false);
-      setSelected(null);
-      await fetchAllWallets({ silent: true });
-    } catch {
-      setFormError('No se pudo actualizar la meta');
-      throw new Error('update failed');
     }
-  };
-
-  const handleDelete = async () => {
-    if (!context || !selected) return;
-    try {
-      await deleteWallet(selected.id, context);
-      toast.success('Meta eliminada');
-      setDeleteOpen(false);
-      setSelected(null);
-      await fetchAllWallets({ silent: true });
-    } catch {
-      toast.error('No se pudo eliminar la meta');
+    if (!wallets) return <GoalCardsSkeleton />;
+    if (shownGoals.length === 0) {
+      if (query) {
+        return (
+          <PageState
+            kind="not-found"
+            title="Ninguna meta coincide"
+            description="Prueba con otro nombre."
+            action={{ label: 'Limpiar búsqueda', onClick: () => setSearchQuery('') }}
+          />
+        );
+      }
+      return (
+        <PageState
+          kind="empty"
+          icon={Target}
+          {...EMPTY_COPY[statusFilter]}
+          action={
+            statusFilter === 'active'
+              ? { label: PAGE_CREATE_ACTION.goal.label, onClick: openCreate }
+              : { label: 'Ver activas', onClick: () => setStatusFilter('active') }
+          }
+        />
+      );
     }
+    return (
+      <div className={GOAL_GRID_CLASS}>
+        {shownGoals.map((goal) => (
+          <GoalListCard
+            key={goal.id}
+            goal={goal}
+            href={`/settings/metas/${goal.id}${ownerQueryString ? `?${ownerQueryString}` : ''}`}
+            actions={actions}
+          />
+        ))}
+      </div>
+    );
   };
-
-  const finishComplete = async (walletId: number) => {
-    try {
-      await updateWalletStatus(walletId, false, context);
-      toast.success('Meta archivada');
-      await fetchAllWallets({ silent: true });
-    } catch {
-      toast.error('No se pudo archivar la meta');
-    }
-  };
-
-  const handleRestore = async (wallet: WalletListItem) => {
-    if (!context) return;
-    try {
-      await updateWalletStatus(wallet.id, true, context);
-      toast.success('Meta restaurada');
-      await fetchAllWallets({ silent: true });
-    } catch {
-      toast.error('No se pudo restaurar la meta');
-    }
-  };
-
-  const handleCompleteConfirm = async () => {
-    if (!context || !completeWallet) return;
-    const wallet = completeWallet;
-    setCompleteWallet(null);
-    if (wallet.amount > 0) {
-      setPendingCompleteId(wallet.id);
-      setTransferWallet(wallet);
-      toast.message('Transfiere el saldo y cierra el diálogo para archivar');
-      return;
-    }
-    await finishComplete(wallet.id);
-  };
-
-  const emptyTitle =
-    statusFilter === 'active'
-      ? 'No hay metas activas'
-      : statusFilter === 'completed'
-        ? 'No hay metas completadas'
-        : 'No hay metas archivadas';
-
-  const emptyDescription =
-    statusFilter === 'active'
-      ? 'Crea una meta para empezar a ahorrar con propósito.'
-      : statusFilter === 'completed'
-        ? 'Cuando alcances el monto en la fecha límite, aparecerá aquí.'
-        : 'Las metas que archives se listarán en esta pestaña.';
-
-  const hasSearch = Boolean(searchQuery.trim());
 
   return (
     <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Metas">
-    <div className="space-y-5">
-      <ToolbarFiltersPortal>
-        <div className="flex flex-col gap-4">
+      <div className="space-y-5">
+        <ToolbarFiltersPortal>
           <div>
-            <p className="mb-1.5 eyebrow text-muted-foreground">
-              Estado
-            </p>
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-label="Filtrar metas"
-            >
-              {STATUS_FILTER_CHIPS.map(({ value, label }) => {
-                const selected = statusFilter === value;
-                const count = statusChipCounts[value];
-                return (
-                  <FilterChip key={value} selected={selected} count={count} onClick={() => setStatusFilter(value)}>
-                          {label}
-                        </FilterChip>
-                );
-              })}
+            <p className="mb-1.5 eyebrow text-muted-foreground">Estado</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar metas">
+              {STATUS_FILTER_CHIPS.map(({ value, label }) => (
+                <FilterChip
+                  key={value}
+                  selected={statusFilter === value}
+                  count={counts[value]}
+                  onClick={() => setStatusFilter(value)}
+                >
+                  {label}
+                </FilterChip>
+              ))}
             </div>
           </div>
-        </div>
-      </ToolbarFiltersPortal>
+        </ToolbarFiltersPortal>
 
-      {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-64 rounded-xl" />
-          ))}
-        </div>
-      ) : displayGoals.length === 0 ? (
-        <EmptyState
-          icon={Target}
-          message={hasSearch ? 'Ninguna meta coincide con la búsqueda' : emptyTitle}
-          description={
-            hasSearch
-              ? 'Prueba otro nombre o limpia la búsqueda.'
-              : emptyDescription
-          }
-          action={
-            !hasSearch && statusFilter === 'active'
-              ? { label: PAGE_CREATE_ACTION.goal.label, onClick: openCreateDialog }
-              : undefined
-          }
-        />
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {displayGoals.map((wallet) => (
-            <GoalListCard
-              key={wallet.id}
-              wallet={wallet}
-              ownerQueryString={ownerQueryString}
-              onEdit={(w) => {
-                setSelected(w);
-                setFormError(null);
-                setEditOpen(true);
-              }}
-              onSaveIncome={setIncomeWallet}
-              onTransfer={setTransferWallet}
-              onComplete={setCompleteWallet}
-              onRestore={(w) => void handleRestore(w)}
-              onDelete={(w) => {
-                setSelected(w);
-                setDeleteOpen(true);
-              }}
-            />
-          ))}
-        </div>
-      )}
+        {renderGoals()}
 
-      <WalletForm
-        open={createOpen}
-        onOpenChange={(open) => {
-          setCreateOpen(open);
-          setFormError(null);
-        }}
-        onSave={handleCreate}
-        mode="create"
-        allowedTypes={['GOAL']}
-        defaultValues={{
-          name: '',
-          amount: 0,
-          credit_limit: null,
-          temporary_credit_limit: null,
-          type: 'GOAL',
-          provider_icon_key: null,
-          active: true,
-          include_in_liquidity: false,
-          cutoff_day: null,
-          due_day: null,
-          goal_amount: null,
-          goal_due_date: null,
-          assignee_user_id: null,
-        }}
-        error={formError && createOpen ? formError : null}
-      />
-
-      {selected ? (
         <WalletForm
-          open={editOpen}
-          onOpenChange={(open) => {
-            setEditOpen(open);
-            if (!open) {
-              setSelected(null);
-              setFormError(null);
-            }
-          }}
-          onSave={handleEdit}
-          mode="edit"
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          onSave={handleCreate}
+          mode="create"
           allowedTypes={['GOAL']}
-          defaultValues={{
-            name: selected.name,
-            amount: selected.amount ?? 0,
-            credit_limit: null,
-            temporary_credit_limit: null,
-            type: 'GOAL' as PaymentMethodType,
-            provider_icon_key: selected.provider_icon_key ?? null,
-            active: selected.active,
-            include_in_liquidity: false,
-            cutoff_day: null,
-            due_day: null,
-            goal_amount: selected.goal_amount ?? null,
-            goal_due_date: selected.goal_due_date ?? null,
-            assignee_user_id: selected.assignee_user_id ?? null,
-          }}
-          error={formError && editOpen ? formError : null}
+          defaultValues={NEW_GOAL_VALUES}
+          error={formError}
         />
-      ) : null}
-
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={(open) => {
-          setDeleteOpen(open);
-          if (!open) setSelected(null);
-        }}
-        title="Eliminar meta"
-        description={
-          selected && selected.amount > 0
-            ? `¿Eliminar esta meta? El saldo de ${formatCurrency(selected.amount)} se perderá. Esta acción no se puede deshacer.`
-            : '¿Eliminar esta meta? Esta acción no se puede deshacer.'
-        }
-        itemName={selected?.name}
-        onConfirm={handleDelete}
-      />
-
-      {incomeWallet && context ? (
-        <WalletQuickIncomeDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setIncomeWallet(null);
-          }}
-          walletId={incomeWallet.id}
-          walletName={incomeWallet.name}
-          context={context}
-          onSuccess={async () => {
-            await fetchAllWallets({ silent: true });
-          }}
-        />
-      ) : null}
-
-      {context ? (
-        <WalletTransferDialog
-          open={transferWallet != null}
-          onOpenChange={(open) => {
-            if (!open) {
-              const id = pendingCompleteId;
-              setTransferWallet(null);
-              setPendingCompleteId(null);
-              if (id != null) {
-                void finishComplete(id);
-              }
-            }
-          }}
-          wallets={allWallets}
-          defaultFromWalletId={transferWallet?.id ?? null}
-          context={context}
-          onSuccess={async () => {
-            await fetchAllWallets({ silent: true });
-          }}
-        />
-      ) : null}
-
-      <ConfirmDeleteDialog
-        open={completeWallet != null}
-        onOpenChange={(open) => {
-          if (!open) setCompleteWallet(null);
-        }}
-        title="Archivar meta"
-        description={
-          completeWallet
-            ? `Se marcará «${completeWallet.name}» como archivada (inactiva).${
-                completeWallet.amount > 0
-                  ? ' Después podrás transferir el saldo a otra billetera.'
-                  : ''
-              }`
-            : 'Se marcará como archivada (inactiva).'
-        }
-        confirmLabel="Archivar"
-        loadingLabel="Archivando…"
-        tone="default"
-        onConfirm={handleCompleteConfirm}
-      />
-    </div>
+        {dialogs}
+      </div>
     </MobilePullToRefresh>
   );
 }

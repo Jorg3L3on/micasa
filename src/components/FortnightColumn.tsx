@@ -21,11 +21,7 @@ import FortnightCardPaymentsPanel from '@/components/planner/FortnightCardPaymen
 import { periodObligationPrefillAmount } from '@/lib/finance/card-period-obligation';
 import { panelSnapshotFromDueItem } from '@/lib/finance/card-period-surfaces';
 import FortnightLoanPaymentsPanel from '@/components/planner/FortnightLoanPaymentsPanel';
-import {
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  AURA_TAB_INDICATOR_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +40,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Banknote,
+  CalendarPlus,
   CreditCard,
   HandCoins,
   Receipt,
@@ -77,6 +74,8 @@ import {
   updateFortnightOverrideAmount,
 } from '@/lib/api/transactions';
 import { getPaymentMethodOptions } from '@/lib/api/wallets';
+import { useMonthlyPanelPreferences } from '@/components/monthly/MonthlyPanelPreferences';
+import { useCreatePlanningMonth } from '@/components/planner/use-create-planning-month';
 import { ReceivePayrollButton } from '@/components/ReceivePayrollButton';
 import type {
   DuePaymentItem,
@@ -379,6 +378,7 @@ export default function FortnightColumn({
       if (!fortnightId || fortnightId <= 0) {
         toast.error(
           'No se pudo regenerar la quincena. Recarga la página o vuelve al plan mensual.',
+          { id: loadingToastId },
         );
         return;
       }
@@ -403,7 +403,7 @@ export default function FortnightColumn({
         });
       } else {
         toast.success(
-          `Quincena regenerada: ${createdExpenses} gasto(s) y ${createdIncomes} ingreso(s).`,
+          `Quincena regenerada: ${createdExpenses} ${createdExpenses === 1 ? 'gasto' : 'gastos'} y ${createdIncomes} ${createdIncomes === 1 ? 'ingreso' : 'ingresos'}.`,
           { id: loadingToastId },
         );
       }
@@ -428,6 +428,13 @@ export default function FortnightColumn({
     () => <RefreshCw className="h-4 w-4 shrink-0" aria-hidden />,
     [],
   );
+  const createMonthOverflowIcon = useMemo(
+    () => <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />,
+    [],
+  );
+  const { nextMonthToCreate } = useMonthlyPanelPreferences();
+  const { create: createNextMonth, submitting: isCreatingMonth } =
+    useCreatePlanningMonth(nextMonthToCreate);
   const handleOpenPayroll = useCallback(() => {
     setPayrollDialogOpen(true);
   }, []);
@@ -457,6 +464,19 @@ export default function FortnightColumn({
         icon: regenerateOverflowIcon,
         disabled: !canAct || isRefreshing || isRegenerating,
       },
+      // In the 2nd quincena the period bar already shows it as a button.
+      ...(nextMonthToCreate && period === 'FIRST'
+        ? [
+            {
+              key: 'create-next-month',
+              label: `Crear ${nextMonthToCreate.label.toLowerCase()}`,
+              description: 'Sus dos quincenas, con lo programado',
+              onClick: () => void createNextMonth(),
+              icon: createMonthOverflowIcon,
+              disabled: isCreatingMonth,
+            },
+          ]
+        : []),
     ];
   }, [
     fortnightId,
@@ -464,8 +484,13 @@ export default function FortnightColumn({
     handleOpenRegenerateConfirm,
     payrollOverflowIcon,
     regenerateOverflowIcon,
+    createMonthOverflowIcon,
     isRefreshing,
     isRegenerating,
+    nextMonthToCreate,
+    createNextMonth,
+    isCreatingMonth,
+    period,
   ]);
   useRegisterToolbarOverflow(fortnightOverflowItems);
 
@@ -487,7 +512,6 @@ export default function FortnightColumn({
           plannerPaymentCard.walletId,
           {
             ...data,
-            create_fortnight_expense: true,
             fortnight_id: fortnightId,
           },
           context,
@@ -510,18 +534,20 @@ export default function FortnightColumn({
   );
 
   const handleExpenseUpdate = useCallback(
-    async (expenseId: number, isPaid: boolean) => {
+    async (
+      expenseId: number,
+      isPaid: boolean,
+      patch?: Partial<TransactionRow> | null,
+    ) => {
       // Update local state optimistically
+      const changes = patch ?? {
+        is_paid: isPaid,
+        paid_at: isPaid ? todayCalendarDate() : null,
+      };
       setTransactions((prev) =>
-        prev.map((t) =>
-          t.id === expenseId
-            ? {
-                ...t,
-                is_paid: isPaid,
-                paid_at: isPaid ? todayCalendarDate() : null,
-              }
-            : t,
-        ),
+        patch === null
+          ? prev.filter((t) => t.id !== expenseId)
+          : prev.map((t) => (t.id === expenseId ? { ...t, ...changes } : t)),
       );
 
       // Refresh summary to recalculate totals
@@ -947,7 +973,12 @@ export default function FortnightColumn({
                       </Button>
                     </DropdownMenuTrigger>
                   </TooltipTrigger>
-                  <TooltipContent side="top" sideOffset={4}>
+                  {/* Touch would open it together with the menu and cover it. */}
+                  <TooltipContent
+                    side="top"
+                    sideOffset={4}
+                    className="hidden [@media(hover:hover)]:block"
+                  >
                     Ordenar ·{' '}
                     {plannerListSortDisplayLabel(listSortMode, listSortDir)}
                   </TooltipContent>
@@ -973,22 +1004,20 @@ export default function FortnightColumn({
                         className="gap-2"
                         onSelect={() => handleListSortClick(mode)}
                       >
+                        {PLANNER_LIST_SORT_FIELD_LABELS[mode]}
                         {isActive ? (
                           listSortDir === 'desc' ? (
                             <ArrowDown
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground"
                               aria-hidden
                             />
                           ) : (
                             <ArrowUp
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground"
                               aria-hidden
                             />
                           )
-                        ) : (
-                          <span className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden />
-                        )}
-                        {PLANNER_LIST_SORT_FIELD_LABELS[mode]}
+                        ) : null}
                       </DropdownMenuItem>
                     );
                   })}
@@ -1006,7 +1035,7 @@ export default function FortnightColumn({
 
   return (
     <>
-      <div className="flex flex-col space-y-3 sm:space-y-4">
+      <div className="space-y-5">
         <SummaryBlock
           tenemos={tenemos}
           libre={libre}
@@ -1070,6 +1099,8 @@ export default function FortnightColumn({
           title="Gastos de la quincena"
           subtitle={listSubtitle}
           actions={activeTabHasRows ? listSortMenu : undefined}
+          // Same height with and without the menu, so the tabs never jump.
+          className="min-h-11"
         />
         <SegmentedControl
           value={columnTab}
@@ -1080,8 +1111,7 @@ export default function FortnightColumn({
           frameClassName="flex min-w-0 items-center"
           wrapperClassName="min-w-0 w-full flex-1"
           listClassName="min-w-full"
-          indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-          activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
+          triggerClassName="px-1.5 text-xs min-[360px]:text-sm sm:px-3"
           overflowControls="fade"
           options={[
             {
@@ -1132,7 +1162,6 @@ export default function FortnightColumn({
                 expenses={sortedTransactions}
                 cashFlowRows={expenseTab.cashFlowRows}
                 onExpenseUpdate={handleExpenseUpdate}
-                totalIncome={tenemos}
                 year={year}
                 month={month}
                 period={period}

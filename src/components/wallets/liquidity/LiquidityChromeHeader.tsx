@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Goal } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Goal } from 'lucide-react';
+import { StatusChip } from '@/components/glass/StatusChip';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -10,9 +11,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { MONTHLY_ICON_PILL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { formatMonthTitle } from '@/lib/calendar-dates';
-import { formatShortMonthLabel } from '@/components/wallets/liquidity/liquidity-personalization';
+import {
+  formatMonthYearLabel,
+  formatShortMonthLabel,
+} from '@/components/wallets/liquidity/liquidity-personalization';
 import { cn } from '@/lib/utils';
 
 type LiquidityChromeHeaderProps = {
@@ -52,11 +55,12 @@ const MonthStepButton = ({ direction, targetMonthKey, onSelectMonth }: MonthStep
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="inline-flex">
+        <span className="inline-flex shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="icon-lg"
+            className="size-11 rounded-full"
             disabled={!targetMonthKey}
             onClick={handleClick}
             aria-label={label}
@@ -91,71 +95,56 @@ const LiquidityMonthPicker = ({
   const monthName = formatMonthName(selectedMonthKey);
   const isCurrent = selectedMonthKey === currentMonthKey;
 
-  const handleSelect = (monthKey: string) => {
-    setOpen(false);
-    onSelectMonth(monthKey);
-  };
-
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           className={cn(
-            'flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left',
-            'transition-colors hover:bg-muted/20 dark:hover:bg-white/[0.04]',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            'flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2',
+            'transition-colors hover:bg-foreground/[0.04]',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
           )}
           aria-label={`Elegir mes en detalle: ${monthName} ${year}`}
           aria-live="polite"
         >
-          <span className={cn('hidden sm:flex', MONTHLY_ICON_PILL_CLASS)} aria-hidden>
-            <CalendarDays className="h-4 w-4" />
+          <span className="truncate text-lg font-semibold leading-tight tracking-tight">
+            {monthName}
+            {year !== currentYear ? (
+              <span className="font-medium text-muted-foreground"> {year}</span>
+            ) : null}
           </span>
-          <span className="flex min-w-0 flex-col items-center gap-0.5 sm:items-start">
-            <span className="eyebrow text-muted-foreground">Mes en detalle</span>
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-base font-semibold leading-tight tracking-tight sm:text-lg">
-                {monthName}
-                {year !== currentYear ? (
-                  <span className="font-medium text-muted-foreground"> {year}</span>
-                ) : null}
-              </span>
-              {isCurrent ? (
-                <span className="inline-flex h-5 w-fit shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2 eyebrow text-foreground">
-                  <span className="size-1.5 rounded-full bg-status-income" aria-hidden />
-                  Actual
-                </span>
-              ) : null}
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </span>
-          </span>
+          {isCurrent ? (
+            <StatusChip tone="neutral" className="shrink-0">
+              Actual
+            </StatusChip>
+          ) : null}
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-[17.5rem] p-2">
-        <p className="mb-2 px-1 eyebrow text-muted-foreground">Meses proyectados</p>
-        <div className="grid grid-cols-3 gap-1" role="listbox" aria-label="Meses">
+      <DropdownMenuContent align="center" className="w-[19rem] p-2">
+        <p className="mb-2 px-1 eyebrow text-muted-foreground">Elige un mes</p>
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Meses">
           {monthKeys.map((monthKey) => {
             const isSelected = monthKey === selectedMonthKey;
-            const isCalendarCurrent = monthKey === currentMonthKey;
             return (
               <DropdownMenuItem
                 key={monthKey}
-                role="option"
-                aria-selected={isSelected}
+                role="menuitemradio"
+                aria-checked={isSelected}
+                aria-label={
+                  monthKey === currentMonthKey
+                    ? `${formatMonthYearLabel(monthKey)}, mes actual`
+                    : formatMonthYearLabel(monthKey)
+                }
                 className={cn(
-                  'justify-center rounded-md px-2 py-2 text-xs font-semibold capitalize',
-                  isSelected &&
-                    'bg-primary text-primary-foreground focus:bg-primary focus:text-primary-foreground',
-                  !isSelected &&
-                    isCalendarCurrent &&
-                    'border border-status-income/40 text-status-income',
+                  'justify-center gap-1 px-1.5 text-xs font-medium capitalize',
+                  isSelected && 'bg-foreground/[0.08] font-semibold',
+                  monthKey === currentMonthKey && 'underline decoration-2 underline-offset-4',
                 )}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  handleSelect(monthKey);
-                }}
+                onSelect={() => onSelectMonth(monthKey)}
               >
+                {isSelected ? <Check className="size-3.5" aria-hidden /> : null}
                 {formatShortMonthLabel(monthKey)}
               </DropdownMenuItem>
             );
@@ -166,10 +155,7 @@ const LiquidityMonthPicker = ({
   );
 };
 
-/**
- * One job: pick the month whose detail shows under the chart. Chart range and
- * payoff progress live in the chart card (`LiquidityChartControls`).
- */
+/** One job: pick the month in detail. The chart's range lives in the chart card. */
 export const LiquidityChromeHeader = ({
   monthKeys,
   selectedMonthKey,
@@ -182,54 +168,38 @@ export const LiquidityChromeHeader = ({
     selectedIndex >= 0 && selectedIndex < monthKeys.length - 1
       ? (monthKeys[selectedIndex + 1] ?? null)
       : null;
-  const canJumpToCurrent =
-    selectedMonthKey !== currentMonthKey && monthKeys.includes(currentMonthKey);
 
   return (
-    <div
-      className="flex min-w-0 items-center gap-1"
-      role="group"
-      aria-label="Mes en detalle"
-    >
-      <div className="shrink-0">
-        <MonthStepButton
-          direction="prev"
-          targetMonthKey={prevMonthKey}
-          onSelectMonth={onSelectMonth}
-        />
-      </div>
+    <div className="flex min-w-0 items-center gap-1" role="group" aria-label="Mes en detalle">
+      <MonthStepButton direction="prev" targetMonthKey={prevMonthKey} onSelectMonth={onSelectMonth} />
       <LiquidityMonthPicker
         monthKeys={monthKeys}
         selectedMonthKey={selectedMonthKey}
         currentMonthKey={currentMonthKey}
         onSelectMonth={onSelectMonth}
       />
-      {canJumpToCurrent ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-md text-muted-foreground hover:text-foreground md:h-7 md:w-7"
-              aria-label="Ir al mes actual"
-              onClick={() => onSelectMonth(currentMonthKey)}
-            >
-              <Goal className="size-5 shrink-0 md:size-3.5" aria-hidden />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>
-            Ir al mes actual
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-      <div className="shrink-0">
-        <MonthStepButton
-          direction="next"
-          targetMonthKey={nextMonthKey}
-          onSelectMonth={onSelectMonth}
-        />
-      </div>
+      <MonthStepButton direction="next" targetMonthKey={nextMonthKey} onSelectMonth={onSelectMonth} />
     </div>
   );
 };
+
+/** Header action of the month card, only when another month is in detail. */
+export const JumpToCurrentMonth = ({ onClick }: { onClick: () => void }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-11 rounded-full text-muted-foreground hover:text-foreground sm:size-9"
+        aria-label="Ir al mes actual"
+        onClick={onClick}
+      >
+        <Goal className="size-5" aria-hidden />
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent side="bottom" sideOffset={4}>
+      Ir al mes actual
+    </TooltipContent>
+  </Tooltip>
+);

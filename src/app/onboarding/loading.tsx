@@ -18,7 +18,7 @@ export default function OnboardingLoading() {
       <div
         className={cn(
           MONTHLY_PANEL_SHELL_CLASS,
-          'relative z-10 flex max-h-full min-h-0 w-full max-w-[1000px] overflow-hidden min-[781px]:h-[min(820px,100%)]',
+          'relative z-10 flex h-full min-h-0 w-full max-w-[1000px] overflow-hidden min-[781px]:h-[min(820px,100%)]',
         )}
         aria-busy="true"
         aria-label="Cargando primeros pasos"

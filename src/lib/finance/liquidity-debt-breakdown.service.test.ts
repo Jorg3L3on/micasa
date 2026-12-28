@@ -132,7 +132,7 @@ describe('getLiquidityDebtBreakdown', () => {
     expect(tarjetaDigital?.restoTotal).toBe(3800);
     expect((tarjetaDigital?.plazosTotal ?? 0) + (tarjetaDigital?.restoTotal ?? 0)).toBe(tarjetaDigital?.debt);
     expect(tarjetaDigital?.blocks.map((block) => block.key)).toEqual(['plazos', 'resto']);
-    expect(tarjetaDigital?.preview).toContain('2 plazos');
+    expect(tarjetaDigital?.preview).toContain('2 compras a meses');
 
     const paid = breakdown.accounts.find((account) => account.id === 'wallet-8');
     expect(paid).toMatchObject({ debt: 0, preview: '', blocks: [] });

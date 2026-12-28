@@ -13,8 +13,7 @@ import {
   useNavOwnerQuery,
 } from '@/components/nav-pill';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { useSidebar } from '@/components/ui/sidebar';
-import { useClientMounted } from '@/hooks/use-client-mounted';
+import { useIsDockLayout } from '@/hooks/use-dock-layout';
 import { cn } from '@/lib/utils';
 
 const RAIL_ICON_CLASS = navPillIconClass(false);
@@ -75,18 +74,16 @@ const FloatingNavRailInner = () => {
 
 /**
  * Desktop icon rail: two floating pills (middle, bottom) on the canvas.
- * Hidden below `md`. Unmounts after hydration on phones so chrome isn't doubled.
+ * Hidden where the dock shows. Unmounts there after hydration so chrome isn't doubled.
  */
 export const FloatingNavRail = () => {
-  const { isMobile } = useSidebar();
-  const mounted = useClientMounted();
-  if (mounted && isMobile) return null;
+  if (useIsDockLayout()) return null;
 
   return (
     <nav
       aria-label="Navegación principal"
       data-testid="floating-nav-rail"
-      className="pointer-events-none fixed inset-y-0 left-3 z-40 hidden w-14 md:block"
+      className="pointer-events-none fixed inset-y-0 left-[max(0.75rem,env(safe-area-inset-left))] z-40 hidden w-14 rail:block"
     >
       {/* No overflow clipping here: it would crop the pill shadows into a tinted band. */}
       <div className="grid h-full w-full grid-rows-[1fr_auto_1fr] justify-items-center pb-4 pt-[calc(4rem+env(safe-area-inset-top)+0.75rem)]">

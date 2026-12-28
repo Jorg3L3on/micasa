@@ -1,6 +1,5 @@
 import {
   BadgeCheck,
-  Bell,
   ClipboardList,
   FolderTree,
   Goal,
@@ -12,17 +11,18 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+export const SETTINGS_HOME_HREF = '/settings';
+
 export type SettingsNavSection = 'cuenta' | 'catalogos' | 'automatizaciones';
 
 export type SettingsNavItem = {
-  href: string | null;
+  href: string;
   label: string;
   icon: LucideIcon;
   section: SettingsNavSection;
   /** Match path prefix for active state (defaults to href). */
   matchPrefix?: string;
   houseOnly?: boolean;
-  disabled?: boolean;
 };
 
 export const SETTINGS_NAV_SECTIONS: {
@@ -42,6 +42,13 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     section: 'cuenta',
   },
   {
+    href: '/settings/house-users',
+    label: 'Miembros',
+    icon: Users,
+    section: 'cuenta',
+    houseOnly: true,
+  },
+  {
     href: '/settings/connections',
     label: 'Conexiones',
     icon: Plug,
@@ -52,13 +59,6 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     label: 'Actividad',
     icon: History,
     section: 'cuenta',
-  },
-  {
-    href: null,
-    label: 'Notificaciones',
-    icon: Bell,
-    section: 'cuenta',
-    disabled: true,
   },
   {
     href: '/settings/expense-templates',
@@ -94,13 +94,6 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     section: 'catalogos',
     matchPrefix: '/settings/metas',
   },
-  {
-    href: '/settings/house-users',
-    label: 'Usuarios de la casa',
-    icon: Users,
-    section: 'catalogos',
-    houseOnly: true,
-  },
 ];
 
 export function withSettingsOwnerQuery(
@@ -122,11 +115,14 @@ export function filterSettingsNavItems(
   return items.filter((item) => !item.houseOnly || isHouseContext);
 }
 
+/** `/settings/<section>`: the pages the phone reaches from the settings list. */
+export const isSettingsSectionRoot = (pathname: string): boolean =>
+  /^\/settings\/[^/]+\/?$/.test(pathname);
+
 export function isSettingsNavItemActive(
   pathname: string,
   item: SettingsNavItem,
 ): boolean {
-  if (!item.href) return false;
   const prefix = item.matchPrefix ?? item.href;
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }

@@ -14,10 +14,8 @@ export const useLiquidityProjection = () => {
   const latestRequest = useRef(0);
 
   const reload = useCallback(async (options?: { silent?: boolean; reuse?: boolean }) => {
-    if (!context || (context.type === 'user' && context.id === 0)) {
-      setLoading(false);
-      return;
-    }
+    // No owner yet: stay in loading, so the page never goes blank between the skeleton and the data.
+    if (!context || (context.type === 'user' && context.id === 0)) return;
     // Only the newest answer counts: an older one may be from before a change or for another owner.
     const request = ++latestRequest.current;
     try {

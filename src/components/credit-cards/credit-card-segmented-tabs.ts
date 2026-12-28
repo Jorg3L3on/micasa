@@ -1,4 +1,4 @@
-/** Wallet and card detail tab bar: liquid glass with a primary pill, tabs share the width. */
+/** Wallet and card detail tab bar: frosted track with the shared aura pill, tabs share the width. */
 export const DETAIL_TAB_BAR_PROPS = {
   embedded: true,
   stretch: true,
@@ -7,6 +7,5 @@ export const DETAIL_TAB_BAR_PROPS = {
   listClassName: 'flex w-full gap-1 rounded-none bg-transparent p-0',
   triggerClassName:
     'px-1 text-xs text-foreground/70 hover:text-foreground max-[359px]:px-0.5 max-[359px]:text-caption sm:px-3.5 sm:text-sm',
-  indicatorClassName: 'liquid-tabbar-pill',
-  activeLabelClassName: 'font-semibold text-primary-foreground',
+  activeLabelClassName: 'font-semibold text-foreground',
 } as const;

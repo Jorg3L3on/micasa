@@ -103,7 +103,7 @@ export function formatDateOnly(date: Date): string {
  */
 export function parseDateOnly(ymd: string): Date {
   if (!isValidCalendarDateString(ymd)) {
-    throw new Error(`Invalid calendar date: ${ymd}`);
+    throw new Error(`Fecha no válida: ${ymd}`);
   }
   const [year, month, day] = ymd.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day));
@@ -122,7 +122,7 @@ export function formatStoredDateOnly(value: Date | string): string {
 /** Parse YYYY-MM-DD → UTC noon on that civil day (stable for UTC−6 display). */
 export function parseCalendarDate(ymd: string): Date {
   if (!isValidCalendarDateString(ymd)) {
-    throw new Error(`Invalid calendar date: ${ymd}`);
+    throw new Error(`Fecha no válida: ${ymd}`);
   }
   return new Date(`${ymd}T12:00:00.000Z`);
 }

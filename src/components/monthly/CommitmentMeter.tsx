@@ -141,9 +141,7 @@ export const CommitmentMeter = ({
     leftoverAmount,
   );
 
-  if (periodIncome <= 0 && totalCommittedPercent === 0) {
-    return null;
-  }
+  const hasIncome = periodIncome > 0;
 
   const freeAmount = Math.max(
     0,
@@ -242,6 +240,8 @@ export const CommitmentMeter = ({
       </div>
       ) : null}
 
+      {/* Without income there is nothing to measure against: only the amounts show. */}
+      {hasIncome ? (
       <div className="relative">
         <div
           className="relative h-3.5 w-full rounded-full bg-muted/40 p-[2px] ring-1 ring-inset ring-white/[0.08]"
@@ -326,6 +326,7 @@ export const CommitmentMeter = ({
           </Tooltip>
         ) : null}
       </div>
+      ) : null}
 
       <div
         className="grid grid-cols-2 gap-x-1.5 gap-y-1 @xl:grid-cols-4"
@@ -341,7 +342,7 @@ export const CommitmentMeter = ({
               <button
                 type="button"
                 aria-pressed={pinnedKey === entry.key}
-                aria-label={`${entry.label ?? style.label}, ${formatCurrency(entry.amount)}, ${percentOfIncome}% del ingreso`}
+                aria-label={`${entry.label ?? style.label}, ${formatCurrency(entry.amount)}${hasIncome ? `, ${percentOfIncome}% del ingreso` : ''}`}
                 className={cn(
                   'flex w-full min-w-0 flex-col items-stretch justify-start rounded-xl px-2 py-1.5 text-left transition-[background-color,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                   adornment != null && 'pr-8',
@@ -367,7 +368,7 @@ export const CommitmentMeter = ({
                     {entry.label ?? style.label}
                   </span>
                 </span>
-                <span className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="mt-1 flex min-w-0 flex-col gap-x-1.5 sm:flex-row sm:flex-wrap sm:items-baseline">
                   <span
                     className={cn(
                       'whitespace-nowrap font-sans font-bold tabular-nums text-foreground',
@@ -377,9 +378,11 @@ export const CommitmentMeter = ({
                   >
                     {formatCurrency(entry.amount)}
                   </span>
-                  <span className="shrink-0 text-caption font-semibold tabular-nums text-muted-foreground">
-                    {percentOfIncome}%
-                  </span>
+                  {hasIncome ? (
+                    <span className="shrink-0 text-caption font-semibold tabular-nums text-muted-foreground">
+                      {percentOfIncome}%
+                    </span>
+                  ) : null}
                 </span>
                 <span className="mt-0.5 line-clamp-2 block text-caption leading-snug text-muted-foreground">
                   {entry.subtitle}

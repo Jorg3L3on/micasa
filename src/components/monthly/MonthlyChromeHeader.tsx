@@ -11,10 +11,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import CreatePlanningMonthButton from '@/components/CreatePlanningMonthButton';
 import { MonthlyMonthPicker } from '@/components/monthly/MonthlyMonthPicker';
 import {
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  AURA_TAB_INDICATOR_CLASS,
   MONTHLY_ACCENT_TEXT_CLASS,
   MONTHLY_ICON_PILL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
@@ -25,6 +24,7 @@ import {
   getFortnightCalendarBounds,
   getFortnightPeriodPosition,
 } from '@/lib/fortnight-calendar';
+import { formatDisplayDayMonth } from '@/lib/calendar-dates';
 import { cn } from '@/lib/utils';
 
 type FortnightPeriod = 'FIRST' | 'SECOND';
@@ -43,8 +43,6 @@ type MonthlyChromeHeaderProps = {
   prevControl: ReactNode;
   /** Chevron next when the next month already exists. */
   nextNavControl?: ReactNode;
-  /** Compact “Crear mes” CTA when the next month can be created. */
-  createNextControl?: ReactNode;
   /** When false, hide fortnight toggle and progress (e.g. month not created yet). */
   showFortnightToggle?: boolean;
 };
@@ -58,29 +56,6 @@ export const ChromeDivider = ({ className }: { className?: string }) => (
     aria-hidden
   />
 );
-
-const MONTH_SHORT_ES_LOWER = [
-  'ene',
-  'feb',
-  'mar',
-  'abr',
-  'may',
-  'jun',
-  'jul',
-  'ago',
-  'sep',
-  'oct',
-  'nov',
-  'dic',
-] as const;
-
-const formatAxisDate = (ymd: string) => {
-  const parts = ymd.split('-');
-  const month = Number(parts[1]);
-  const day = Number(parts[2]);
-  if (!month || !day) return ymd;
-  return `${day} ${MONTH_SHORT_ES_LOWER[month - 1] ?? ''}`;
-};
 
 export type ProgressTone = 'active' | 'complete' | 'upcoming';
 
@@ -182,7 +157,7 @@ const FortnightProgressStatus = ({
     position.kind === 'past'
       ? 'Terminada'
       : position.kind === 'future'
-        ? `Empieza ${formatAxisDate(startYmd)}`
+        ? `Empieza el ${formatDisplayDayMonth(startYmd)}`
         : position.remainingDays <= 1
           ? 'Último día'
           : `Faltan ${position.remainingDays} días`;
@@ -253,10 +228,9 @@ export const MonthlyChromeHeader = ({
   secondLabel,
   prevControl,
   nextNavControl = null,
-  createNextControl = null,
   showFortnightToggle = true,
 }: MonthlyChromeHeaderProps) => {
-  const { prefsReady, period, setPeriod } = useMonthlyPanelPreferences();
+  const { prefsReady, period, setPeriod, nextMonthToCreate } = useMonthlyPanelPreferences();
   usePublishMonthlyHeaderPeriod(showFortnightToggle ? period : null);
   const current = getCalendarFortnightRefForYmd(todayYmd);
   const currentYear = current.year;
@@ -287,8 +261,6 @@ export const MonthlyChromeHeader = ({
       className="w-full @min-[42rem]:w-auto"
       wrapperClassName="w-full @min-[42rem]:w-auto"
       listClassName="w-full @min-[42rem]:w-max"
-      indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-      activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       options={[
         {
           value: 'FIRST',
@@ -312,11 +284,11 @@ export const MonthlyChromeHeader = ({
         <Button
           variant="ghost"
           size="icon"
-          className="h-9 w-9 shrink-0 rounded-md text-muted-foreground hover:text-foreground md:h-7 md:w-7"
+          className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-9"
           asChild
         >
           <Link href={currentMonthHref} aria-label="Ir al mes actual">
-            <Goal className="size-5 shrink-0 md:size-3.5" aria-hidden />
+            <Goal className="size-5 shrink-0 sm:size-4" aria-hidden />
             <span className="sr-only">Ir al mes actual</span>
           </Link>
         </Button>
@@ -333,6 +305,12 @@ export const MonthlyChromeHeader = ({
       startYmd={bounds.startYmd}
     />
   );
+
+  // Only in the last quincena before the missing month; the "…" menu has it otherwise.
+  const createNextControl =
+    nextMonthToCreate && period === 'SECOND' ? (
+      <CreatePlanningMonthButton target={nextMonthToCreate} />
+    ) : null;
 
   const desktopNextSlot =
     nextNavControl || createNextControl ? (
@@ -371,9 +349,7 @@ export const MonthlyChromeHeader = ({
 
         {/* Create CTA on its own narrow-container row so it never covers Goal / picker */}
         {createNextControl ? (
-          <div className="flex justify-end @min-[42rem]:hidden">
-            {createNextControl}
-          </div>
+          <div className="@min-[42rem]:hidden">{createNextControl}</div>
         ) : null}
       </div>
 

@@ -76,6 +76,7 @@ export async function rollbackCreditCardStatementImport(input: {
         amount: true,
         wallet_id: true,
         is_paid: true,
+        wallet_debited: true,
         wallet: { select: { type: true } },
         transferAsUser: { select: { id: true } },
         credit_card_payment: { select: { id: true } },
@@ -110,6 +111,7 @@ export async function rollbackCreditCardStatementImport(input: {
     for (const ex of expenses) {
       if (
         ex.is_paid === true &&
+        ex.wallet_debited &&
         ex.wallet_id != null &&
         ex.wallet?.type != null
       ) {

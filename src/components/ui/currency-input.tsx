@@ -15,8 +15,6 @@ type CurrencyInputProps = Omit<
   hideSymbol?: boolean;
   /** Trailing clear control (Apple HIG text fields). */
   clearable?: boolean;
-  /** Show thousands separators (12,000) while the field is not being edited. */
-  grouped?: boolean;
 };
 
 /** Normalize locale decimal comma and strip invalid chars; keep at most one `.`. */
@@ -64,24 +62,64 @@ export const commitCurrencyDraft = (draft: string): number => {
   return Math.round(parsed * 100) / 100;
 };
 
-/** Format a committed number for display when the field is not focused. */
+const withSeparators = (draft: string): string => {
+  const [whole, fraction] = draft.split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ',');
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+};
+
+/** A stored number as the field shows it: `1234.5` → `1,234.5`; zero is empty. */
 export const formatCurrencyDraft = (value: unknown): string => {
   const num = Number(value);
   if (!Number.isFinite(num) || num === 0) return '';
-  const fixed = Math.round(num * 100) / 100;
-  if (Number.isInteger(fixed)) return String(fixed);
-  return String(fixed);
+  return withSeparators(String(Math.round(num * 100) / 100));
 };
 
-/** Like formatCurrencyDraft, with thousands separators: for display only, never while typing. */
-export const formatGroupedDraft = (value: unknown): string => {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num === 0) return '';
-  const rounded = Math.round(num * 100) / 100;
-  return rounded.toLocaleString('es-MX', {
-    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
+const GROUPED_NUMBER = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
+
+/** Text typed or pasted in one go: a comma is a decimal mark unless it groups thousands. */
+const readInserted = (text: string): string => {
+  const clean = text.replace(/[^\d.,]/g, '');
+  return GROUPED_NUMBER.test(clean) ? clean.replace(/,/g, '') : clean.replace(/,/g, '.');
+};
+
+const dropSeparators = (text: string): string => text.replace(/,/g, '');
+
+export type CurrencyEdit = { text: string; caret: number };
+
+/**
+ * The field after `inserted` was put between `before` and `after`. Commas that
+ * were already there are thousands separators; the caret stays behind the
+ * character it followed, however the separators move.
+ */
+export const applyCurrencyEdit = (
+  before: string,
+  inserted: string,
+  after: string,
+): CurrencyEdit => {
+  const head = dropSeparators(before) + readInserted(inserted);
+  const draft = sanitizeCurrencyDraft(head + dropSeparators(after));
+  const text = withSeparators(draft);
+  let left = Math.min(sanitizeCurrencyDraft(head).length, draft.length);
+  let caret = 0;
+  while (left > 0) {
+    if (text[caret] !== ',') left -= 1;
+    caret += 1;
+  }
+  return { text, caret };
+};
+
+/** What one input event changed, from the text before it, the text after it and the caret. */
+export const readCurrencyInput = (
+  previous: string,
+  next: string,
+  caret: number,
+): CurrencyEdit => {
+  const after = next.slice(caret);
+  const typed = next.slice(0, caret);
+  let start = 0;
+  while (start < typed.length && typed[start] === previous[start]) start += 1;
+  return applyCurrencyEdit(typed.slice(0, start), typed.slice(start), after);
 };
 
 export const CurrencyInput = React.forwardRef<
@@ -96,40 +134,64 @@ export const CurrencyInput = React.forwardRef<
     disabled,
     onFocus,
     onBlur,
+    onPaste,
     hideSymbol = false,
     clearable = false,
-    grouped = false,
     ...props
   },
   ref,
 ) {
-  const display = grouped ? formatGroupedDraft : formatCurrencyDraft;
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  React.useImperativeHandle(ref, () => inputRef.current as HTMLInputElement, []);
   const [focused, setFocused] = React.useState(false);
-  const [text, setText] = React.useState(() => display(value));
+  // A new object per edit, so the caret is set again even when the text is the same.
+  const [draft, setDraft] = React.useState<{ text: string; caret: number | null }>(() => ({
+    text: formatCurrencyDraft(value),
+    caret: null,
+  }));
+  const { text } = draft;
 
   React.useEffect(() => {
-    if (!focused) {
-      setText(display(value));
-    }
-  }, [value, focused, display]);
+    if (!focused) setDraft({ text: formatCurrencyDraft(value), caret: null });
+  }, [value, focused]);
+
+  React.useLayoutEffect(() => {
+    if (draft.caret != null) inputRef.current?.setSelectionRange(draft.caret, draft.caret);
+  }, [draft]);
+
+  const applyEdit = (edit: CurrencyEdit) => {
+    setDraft(edit);
+    onChange(parseCurrencyDraft(edit.text.replace(/,/g, '')));
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const draft = sanitizeCurrencyDraft(e.target.value);
-    setText(draft);
-    onChange(parseCurrencyDraft(draft));
+    const next = e.target.value;
+    applyEdit(readCurrencyInput(text, next, e.target.selectionStart ?? next.length));
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    onPaste?.(e);
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    applyEdit(
+      applyCurrencyEdit(
+        text.slice(0, selectionStart ?? text.length),
+        e.clipboardData.getData('text'),
+        text.slice(selectionEnd ?? text.length),
+      ),
+    );
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
     setFocused(true);
-    // A comma means decimals while typing, so edit the plain number.
-    if (grouped) setText(formatCurrencyDraft(value));
     onFocus?.(e);
   };
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-    const committed = commitCurrencyDraft(text);
+    const committed = commitCurrencyDraft(text.replace(/,/g, ''));
     onChange(committed);
-    setText(display(committed));
+    setDraft({ text: formatCurrencyDraft(committed), caret: null });
     setFocused(false);
     onBlur?.(e);
   };
@@ -139,28 +201,35 @@ export const CurrencyInput = React.forwardRef<
     !disabled &&
     (focused ? text.length > 0 : Number(value) !== 0 && Number.isFinite(Number(value)));
 
+  // Rows of the overlay kit have no side padding: the symbol starts at the edge.
+  const flush = /(^|\s)px-0(\s|$)/.test(className ?? '');
+
   return (
     <div className="relative min-w-0 flex-1">
       {hideSymbol ? null : (
         <span
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 select-none text-sm text-muted-foreground"
+          className={cn(
+            'pointer-events-none absolute top-1/2 -translate-y-1/2 text-sm text-muted-foreground select-none',
+            flush ? 'left-0' : 'left-3',
+          )}
           aria-hidden
         >
           $
         </span>
       )}
       <Input
-        ref={ref}
+        ref={inputRef}
         {...props}
         type="text"
         inputMode="decimal"
         autoComplete="off"
         enterKeyHint={props.enterKeyHint ?? 'done'}
-        className={cn(!hideSymbol && 'pl-7', showClear && 'pr-8', className)}
+        className={cn(className, !hideSymbol && (flush ? 'pl-4' : 'pl-7'), showClear && 'pr-8')}
         value={text}
         onChange={handleChange}
         onFocus={handleFocus}
         onBlur={handleBlur}
+        onPaste={handlePaste}
         placeholder={placeholder}
         disabled={disabled}
         aria-label={props['aria-label'] ?? 'Monto'}
@@ -170,10 +239,10 @@ export const CurrencyInput = React.forwardRef<
           type="button"
           tabIndex={-1}
           aria-label="Borrar monto"
-          className="absolute right-0 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors before:absolute before:-inset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            setText('');
+            setDraft({ text: '', caret: 0 });
             onChange(0);
           }}
         >

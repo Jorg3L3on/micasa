@@ -22,4 +22,13 @@ describe('getPasswordHint', () => {
     expect(getPasswordHint(8)).toEqual({ met: true, text: '8 caracteres o más' });
     expect(getPasswordHint(20).met).toBe(true);
   });
+
+  it('warns past the maximum', () => {
+    expect(getPasswordHint(128).met).toBe(true);
+    expect(getPasswordHint(129)).toEqual({
+      met: false,
+      tooLong: true,
+      text: 'Máximo 128 caracteres.',
+    });
+  });
 });

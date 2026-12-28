@@ -76,7 +76,7 @@ export const getCardRiskLabel = (
   if (isUnrated) return { label: 'Sin límite', tone: 'muted' };
   if (utilization == null) return { label: 'Sin dato', tone: 'muted' };
   if (utilization > 80) return { label: 'Muy llena', tone: 'destructive' };
-  if (utilization > 50) return { label: 'Casi llena', tone: 'amber' };
+  if (utilization > 50) return { label: 'A la mitad', tone: 'muted' };
   return { label: 'Tranquila', tone: 'emerald' };
 };
 

@@ -1,14 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, CalendarRange, Pencil } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { StatusChip } from '@/components/glass/StatusChip';
 import { EditCardPaymentPlanDialog } from '@/components/planner/EditCardPaymentPlanDialog';
 import {
   clearFortnightCardPaymentPlan,
@@ -169,26 +166,12 @@ export const CreditCardPlannedPaymentSection = ({
 
   return (
     <>
-      <div
-        className="rounded-xl bg-card p-4"
-        role="region"
-        aria-label="Pagos planeados por quincena"
+      <GlassCard
+        icon={CalendarRange}
+        title="Pago en planeación"
+        subtitle="Cuánto pagarás en la quincena; no cambia la deuda total."
       >
-        <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-status-info/10 dark:bg-status-info/15">
-            <CalendarRange className="h-3.5 w-3.5 text-status-info" data-icon="inline-start" />
-          </span>
-          <div>
-            <p className="text-sm font-semibold leading-none">
-              Pago en planeación
-            </p>
-            <p className="mt-1 text-caption text-muted-foreground">
-              Cuánto pagarás en la quincena; no cambia la deuda total.
-            </p>
-          </div>
-        </div>
-
-        <ul role="list" className="flex flex-col gap-2">
+        <ul className="divide-y divide-border/40">
           {items.map((item) => {
             const hasCustomPlan =
               item.plannedPayment != null && item.plannedPayment > 0;
@@ -220,34 +203,55 @@ export const CreditCardPlannedPaymentSection = ({
             const corteIsOpen =
               item.statementDueDate.slice(0, 10) < todayCalendarDate();
             const timingLabel = item.isCurrentFortnight
-              ? 'quincena en curso'
+              ? 'Quincena en curso'
               : corteIsOpen
-                ? 'corte de este estado'
-                : 'próxima quincena';
+                ? 'Corte de este estado'
+                : 'Próxima quincena';
+            const amountLabel =
+              item.plannerStatus === 'pagado'
+                ? `Pagado esta quincena: ${formatCurrency(displayAmount)}`
+                : item.plannerStatus === 'sin_cargo'
+                  ? 'Sin cargo'
+                  : isMissingPayment
+                    ? 'Falta el pago del corte'
+                    : `Planeado: ${formatCurrency(displayAmount)}`;
             const canDeclareZero =
               !item.declaredZero &&
               item.outstandingBalance > 0 &&
               (item.periodObligation?.confidence === 'missing' ||
                 item.obligationAmountSource === 'none');
+            const canPay = onPayCard != null && isPending;
+            const editLabel =
+              canDeclareZero || isMissingPayment
+                ? 'Capturar'
+                : item.plannerStatus !== 'sin_cargo' || item.declaredZero
+                  ? 'Editar monto'
+                  : null;
 
             return (
-              <li
-                key={item.fortnightId}
-                className="flex items-center gap-3 rounded-lg border border-border/60 px-3 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-foreground">
-                    {formatFortnightOrdinalTitle(item.period, item.month, item.year)}
-                    <span className="ml-1.5 text-caption font-normal text-muted-foreground">
-                      · {timingLabel}
-                    </span>
-                    {isStalePlan ? (
-                      <span className="ml-1.5 inline-flex items-center rounded-full border border-status-pending/40 bg-status-pending/10 px-1.5 py-0.5 eyebrow text-status-pending">
-                        Plan cubierto
+              <li key={item.fortnightId} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 text-sm font-medium text-foreground">
+                      {formatFortnightOrdinalTitle(item.period, item.month, item.year)}
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        {timingLabel}
                       </span>
-                    ) : null}
-                  </p>
-                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    </p>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span
+                        className={cn(
+                          'font-sans text-sm font-bold tabular-nums',
+                          statusAmountClass(item.plannerStatus, hasCustomPlan),
+                        )}
+                        aria-label={amountLabel}
+                      >
+                        {isMissingPayment ? '—' : formatCurrency(displayAmount)}
+                      </span>
+                      {isStalePlan ? <StatusChip tone="pending">Plan cubierto</StatusChip> : null}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {item.plannerStatus === 'pagado' ? (
                       <>Pagado esta quincena</>
                     ) : isMissingPayment ? (
@@ -272,7 +276,7 @@ export const CreditCardPlannedPaymentSection = ({
                     )}
                     {isStalePlan ? (
                       <>
-                        <span className="text-muted-foreground/30"> · </span>
+                        <span className="text-muted-foreground"> · </span>
                         <span className="text-status-pending">
                           Limpia el plan; ya no afecta pendientes
                         </span>
@@ -280,15 +284,15 @@ export const CreditCardPlannedPaymentSection = ({
                     ) : null}
                     {statementMismatch ? (
                       <>
-                        <span className="text-muted-foreground/30"> · </span>
-                        <span className="text-muted-foreground/60">
+                        <span className="text-muted-foreground"> · </span>
+                        <span className="text-muted-foreground">
                           Pago en quincena; el banco aplica al corte
                         </span>
                       </>
                     ) : null}
                     {sourceHint ? (
                       <>
-                        <span className="text-muted-foreground/30"> · </span>
+                        <span className="text-muted-foreground"> · </span>
                         <span
                           className={cn(
                             item.isEstimate && 'text-status-pending',
@@ -305,94 +309,45 @@ export const CreditCardPlannedPaymentSection = ({
                     </p>
                   ) : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span
-                    className={cn(
-                      'font-sans text-sm font-bold tabular-nums',
-                      statusAmountClass(item.plannerStatus, hasCustomPlan),
-                    )}
-                    aria-label={
-                      item.plannerStatus === 'pagado'
-                        ? `Pagado esta quincena: ${formatCurrency(displayAmount)}`
-                        : item.plannerStatus === 'sin_cargo'
-                          ? 'Sin cargo'
-                          : isMissingPayment
-                            ? 'Falta el pago del corte'
-                            : `Planeado: ${formatCurrency(displayAmount)}`
-                    }
-                  >
-                    {isMissingPayment ? '—' : formatCurrency(displayAmount)}
-                  </span>
-                  {canDeclareZero || isMissingPayment ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-8 shrink-0 px-2 text-xs font-medium text-status-pending hover:text-status-pending"
-                      onClick={() => handleOpenDialog(item)}
-                      aria-label={`Capturar pago del corte: ${item.fortnightLabel}`}
-                    >
-                      Capturar
-                    </Button>
-                  ) : item.plannerStatus !== 'sin_cargo' || item.declaredZero ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
-                          onClick={() => handleOpenDialog(item)}
-                          aria-label={`Editar pago planeado: ${item.fortnightLabel}`}
-                        >
-                          <Pencil className="size-3.5" aria-hidden data-icon="inline-start" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="left" sideOffset={6}>
-                        Editar monto de esta quincena
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : null}
-                  {onPayCard && isPending ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="inline-flex">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className={cn(
-                              'h-8 w-8 rounded-full border-dashed border-status-income/40 bg-transparent shadow-none',
-                              'transition-colors hover:border-status-income/70 hover:bg-status-income/10 dark:hover:bg-status-income/15',
-                              'disabled:pointer-events-none disabled:opacity-40',
-                              '[&_svg]:text-status-income dark:[&_svg]:text-status-income',
-                            )}
-                            disabled={
-                              item.outstandingBalance <= 0 ||
-                              payingFortnightId === item.fortnightId
-                            }
-                            onClick={() => onPayCard(item)}
-                            aria-busy={payingFortnightId === item.fortnightId}
-                            aria-label={
-                              payingFortnightId === item.fortnightId
-                                ? `Guardando pago: ${item.fortnightLabel}`
-                                : `Registrar pago: ${item.fortnightLabel}`
-                            }
-                          >
-                            <Banknote className="size-3.5" aria-hidden data-icon="inline-start" />
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="left" sideOffset={6}>
-                        Pagar desde efectivo o débito
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : null}
-                </div>
+                {editLabel || canPay ? (
+                  <div className="flex flex-wrap gap-2">
+                    {canPay ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11 rounded-xl px-4 sm:h-9"
+                        disabled={
+                          item.outstandingBalance <= 0 || payingFortnightId === item.fortnightId
+                        }
+                        onClick={() => onPayCard?.(item)}
+                        aria-busy={payingFortnightId === item.fortnightId}
+                        aria-label={`Registrar pago: ${item.fortnightLabel}`}
+                      >
+                        {payingFortnightId === item.fortnightId ? 'Guardando…' : 'Pagar'}
+                      </Button>
+                    ) : null}
+                    {editLabel ? (
+                      <Button
+                        type="button"
+                        variant={canPay ? 'ghost' : 'outline'}
+                        className="h-11 rounded-xl px-4 sm:h-9"
+                        onClick={() => handleOpenDialog(item)}
+                        aria-label={
+                          editLabel === 'Capturar'
+                            ? `Capturar pago del corte: ${item.fortnightLabel}`
+                            : `Editar pago planeado: ${item.fortnightLabel}`
+                        }
+                      >
+                        {editLabel}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}
         </ul>
-      </div>
+      </GlassCard>
 
       {editingItem ? (
         <EditCardPaymentPlanDialog

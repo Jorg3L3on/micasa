@@ -50,7 +50,7 @@ export async function GET(
       'code' in error &&
       error.code === 'P2025'
     ) {
-      return NextResponse.json({ error: 'Credit card not found' }, { status: 404 });
+      return NextResponse.json({ error: 'No encontramos esta tarjeta' }, { status: 404 });
     }
 
     if (

@@ -1,10 +1,10 @@
 import { SkeletonExit } from '@/components/view-transition/SuspenseReveal';
-import { PlannerPageSkeleton } from '@/components/loading/page-skeletons';
+import { LiquidityPageSkeleton } from '@/components/wallets/liquidity/liquidity-skeletons';
 
 export default function Loading() {
   return (
     <SkeletonExit>
-      <PlannerPageSkeleton />
+      <LiquidityPageSkeleton />
     </SkeletonExit>
   );
 }

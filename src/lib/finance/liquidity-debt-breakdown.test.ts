@@ -196,7 +196,7 @@ describe('composeCardDebtAccount', () => {
 
     expect(account.plazosTotal).toBe(0);
     expect(account.restoTotal).toBe(6000);
-    expect(account.preview).toBe(`resto ${formatCurrency(6000)}`);
+    expect(account.preview).toBe(`Cargos ${formatCurrency(6000)}`);
     expect(account.blocks).toHaveLength(1);
     expect(account.blocks[0]).toMatchObject({ key: 'resto', total: 6000 });
     expect(account.blocks[0]?.lines.map((line) => line.title)).toEqual([
@@ -286,12 +286,13 @@ describe('composeLoanDebtAccount', () => {
       formatLoanDebtPreview({
         remainingPayments: 18,
         overdueCount: 2,
+        overdueTotal: 2001,
         nextDueDate: '2026-04-01',
         nextAmount: 1002,
         nextIsOverdue: false,
       }),
     );
-    expect(account.preview).toContain('2 vencidas');
+    expect(account.preview).toContain(`2 cuotas vencidas · ${formatCurrency(2001)}`);
     expect(account.preview).toContain(`siguiente ${formatDate('2026-04-01')}`);
     expect(account.preview).not.toContain('próxima');
     expect(account.blocks[0]?.title).toBe('Vencidas y próximas');
@@ -319,7 +320,7 @@ describe('composeLoanDebtAccount', () => {
       todayYmd: '2026-09-21',
     });
 
-    expect(account.preview).toContain('2 vencidas');
+    expect(account.preview).toBe(`2 cuotas vencidas · ${formatCurrency(5600)}`);
     expect(account.preview).not.toContain('siguiente');
     expect(account.preview).not.toContain('próxima');
     expect(account.blocks[0]?.title).toBe('Cuotas vencidas');

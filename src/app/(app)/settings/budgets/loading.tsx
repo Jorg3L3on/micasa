@@ -1,10 +1,10 @@
 import { SkeletonExit } from '@/components/view-transition/SuspenseReveal';
-import { SettingsPageSkeleton } from '@/components/loading/page-skeletons';
+import { BudgetsPageSkeleton } from '@/components/BudgetSkeletons';
 
 export default function Loading() {
   return (
     <SkeletonExit>
-      <SettingsPageSkeleton />
+      <BudgetsPageSkeleton />
     </SkeletonExit>
   );
 }

@@ -41,6 +41,11 @@ import {
 import { listInstallmentPlanPaymentsForPlannerMonth } from '@/lib/finance/credit-card-installment-plan.service';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
+  EXPENSE_EFFECTIVE_AT_SQL,
+  expenseEffectiveDate,
+  whereExpenseEffectiveBetween,
+} from '@/lib/finance/expense-effective-date';
+import {
   getWalletAvailableCredit,
   isCreditWalletType,
 } from '@/lib/finance/wallet-accounting';
@@ -93,11 +98,6 @@ const addMonths = (date: Date, months: number, targetDay: number) => {
 
 const isWithinRange = (value: Date, start: Date, end: Date) =>
   value.getTime() >= start.getTime() && value.getTime() <= end.getTime();
-
-const toEffectiveExpenseDate = (expense: {
-  payment_date: Date | null;
-  created_at: Date;
-}) => expense.payment_date ?? expense.created_at;
 
 export async function getCreditCardStatementByOwner(
   creditCardId: number,
@@ -161,23 +161,7 @@ export async function getCreditCardStatementByOwner(
         wallet_id: creditCardId,
         is_paid: true,
         OR: [
-          {
-            payment_date: {
-              gte: purchaseWindowStart,
-              lte: purchaseWindowEnd,
-            },
-          },
-          {
-            AND: [
-              { payment_date: null },
-              {
-                created_at: {
-                  gte: purchaseWindowStart,
-                  lte: purchaseWindowEnd,
-                },
-              },
-            ],
-          },
+          whereExpenseEffectiveBetween(purchaseWindowStart, purchaseWindowEnd),
           {
             AND: [
               { credit_installment_current: { not: null } },
@@ -291,7 +275,7 @@ export async function getCreditCardStatementByOwner(
   const statementPurchases = purchases
     .map((expense) => ({
       ...expense,
-      effectiveDate: toEffectiveExpenseDate(expense),
+      effectiveDate: expenseEffectiveDate(expense),
       amount: Number(expense.amount),
     }))
     .filter((expense) =>
@@ -301,7 +285,7 @@ export async function getCreditCardStatementByOwner(
   const currentCyclePurchases = purchases
     .map((expense) => ({
       ...expense,
-      effectiveDate: toEffectiveExpenseDate(expense),
+      effectiveDate: expenseEffectiveDate(expense),
       amount: Number(expense.amount),
     }))
     .filter((expense) =>
@@ -319,7 +303,7 @@ export async function getCreditCardStatementByOwner(
     )
     .map((expense) => ({
       ...expense,
-      effectiveDate: toEffectiveExpenseDate(expense),
+      effectiveDate: expenseEffectiveDate(expense),
       amount: Number(expense.amount),
     }))
     .sort(
@@ -790,12 +774,12 @@ export async function loadCreditCardActivityLedger(
       Array<{ wallet_id: number; amount: unknown; eff: Date }>
     >`
       SELECT e."wallet_id", e."amount",
-        COALESCE(e."payment_date", e."created_at") AS eff
+        ${EXPENSE_EFFECTIVE_AT_SQL} AS eff
       FROM "Expense" e
       WHERE e."is_paid" = true
         AND e."wallet_id" IN (${Prisma.join(cardIds)})
-        AND COALESCE(e."payment_date", e."created_at") >= ${rangeStart}
-        AND COALESCE(e."payment_date", e."created_at") <= ${rangeEnd}
+        AND ${EXPENSE_EFFECTIVE_AT_SQL} >= ${rangeStart}
+        AND ${EXPENSE_EFFECTIVE_AT_SQL} <= ${rangeEnd}
         AND ${ownerExpense}
     `,
     prisma.$queryRaw<
@@ -912,8 +896,8 @@ const sumStatementPurchasesByWallet = async (
     FROM "Expense" e
     WHERE e."is_paid" = true
       AND e."wallet_id" IN (${Prisma.join(cardIds)})
-      AND COALESCE(e."payment_date", e."created_at") >= ${window.statementStart}
-      AND COALESCE(e."payment_date", e."created_at") <= ${window.statementEnd}
+      AND ${EXPENSE_EFFECTIVE_AT_SQL} >= ${window.statementStart}
+      AND ${EXPENSE_EFFECTIVE_AT_SQL} <= ${window.statementEnd}
       AND ${ownerSql}
     GROUP BY e."wallet_id"
   `;
@@ -940,8 +924,8 @@ const sumCurrentCyclePurchasesByWallet = async (
     FROM "Expense" e
     WHERE e."is_paid" = true
       AND e."wallet_id" IN (${Prisma.join(cardIds)})
-      AND COALESCE(e."payment_date", e."created_at") >= ${window.currentCycleStart}
-      AND COALESCE(e."payment_date", e."created_at") <= ${window.currentCycleEnd}
+      AND ${EXPENSE_EFFECTIVE_AT_SQL} >= ${window.currentCycleStart}
+      AND ${EXPENSE_EFFECTIVE_AT_SQL} <= ${window.currentCycleEnd}
       AND ${ownerSql}
     GROUP BY e."wallet_id"
   `;
@@ -1113,7 +1097,7 @@ function computeProjectedStatementInstallmentsByWallet(
       continue;
     }
 
-    const effectiveDate = toEffectiveExpenseDate(row);
+    const effectiveDate = expenseEffectiveDate(row);
     const sourceWindow = resolveCreditCardStatementWindow(
       effectiveDate,
       cutoffDay,

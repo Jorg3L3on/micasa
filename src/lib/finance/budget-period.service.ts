@@ -9,6 +9,7 @@ import { getCalendarFortnightRefForYmd, getNextCalendarFortnight } from '@/lib/f
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import { ANY_WALLET_LABEL, type BudgetFrequency } from '@/schemas/budget.schema';
 import { whereExcludeCreditInstallments } from '@/lib/finance/expense-planning-scope';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import {
   computePeriodSpendByAllocations,
   type DateRange,
@@ -1095,7 +1096,7 @@ function mapExpenseRow(expense: {
     id: expense.id,
     description: expense.description,
     amount: decimalToNumber(expense.amount),
-    date: formatCalendarDate(expense.payment_date ?? expense.created_at),
+    date: formatCalendarDate(expenseEffectiveDate(expense)),
     category: expense.category?.name ?? null,
     categoryIcon: expense.category?.icon ?? null,
     paymentMethod: expense.wallet?.name ?? null,

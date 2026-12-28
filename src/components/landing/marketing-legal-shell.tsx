@@ -21,15 +21,20 @@ export const MarketingLegalShell = ({
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Link
             href="/"
-            className="inline-flex min-w-0 items-center gap-2 text-foreground"
+            className="inline-flex min-h-11 min-w-0 items-center gap-2 text-foreground"
             aria-label="MiCasa inicio"
           >
             <MicasaMark className="size-7" />
             <span className="truncate text-section">MiCasa</span>
           </Link>
-          <Button asChild>
-            <Link href="/register">Crear cuenta</Link>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button asChild variant="ghost" className="h-11 max-[359px]:hidden">
+              <Link href="/login">Iniciar sesión</Link>
+            </Button>
+            <Button asChild className="h-11">
+              <Link href="/register">Crear cuenta</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -42,17 +47,17 @@ export const MarketingLegalShell = ({
       </main>
 
       <footer className="border-t border-border/60">
-        <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-x-5 gap-y-2 px-4 py-6 text-caption text-muted-foreground sm:px-6">
-          <Link className="hover:text-foreground" href="/">
+        <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-x-5 px-4 py-4 text-caption text-muted-foreground sm:px-6">
+          <Link className="inline-flex min-h-11 items-center hover:text-foreground" href="/">
             Inicio
           </Link>
-          <Link className="hover:text-foreground" href="/privacy">
+          <Link className="inline-flex min-h-11 items-center hover:text-foreground" href="/privacy">
             Aviso de privacidad
           </Link>
-          <Link className="hover:text-foreground" href="/terms">
+          <Link className="inline-flex min-h-11 items-center hover:text-foreground" href="/terms">
             Términos de uso
           </Link>
-          <Link className="hover:text-foreground" href="/login">
+          <Link className="inline-flex min-h-11 items-center hover:text-foreground" href="/login">
             Iniciar sesión
           </Link>
         </div>

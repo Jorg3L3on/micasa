@@ -1,4 +1,5 @@
 import { formatCalendarDate } from '@/lib/calendar-dates';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import prisma from '@/lib/prisma';
@@ -29,12 +30,6 @@ function parseCursor(raw: string | null): { date: Date; id: number } | null {
   const id = Number(idStr);
   if (Number.isNaN(date.getTime()) || !Number.isFinite(id)) return null;
   return { date, id };
-}
-
-function toDateStr(value: Date | string | null | undefined): string {
-  if (!value) return '';
-  const d = value instanceof Date ? value : new Date(value);
-  return formatCalendarDate(d);
 }
 
 export async function GET(request: NextRequest) {
@@ -88,7 +83,7 @@ export async function GET(request: NextRequest) {
         id: e.id,
         description: e.description,
         amount: decimalToNumber(e.amount),
-        date: toDateStr(e.payment_date ?? e.created_at),
+        date: formatCalendarDate(expenseEffectiveDate(e)),
         category: e.category?.name ?? null,
         categoryIcon: e.category?.icon ?? null,
         paymentMethod: e.wallet?.name ?? null,

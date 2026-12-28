@@ -13,10 +13,12 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
+  OverlayErrorBanner,
   OverlayHint,
 } from '@/components/overlay/overlay-form';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import type { FinanceContextType } from '@/types/finance-context';
 
 export type WalletQuickIncomeDialogProps = {
@@ -41,30 +43,33 @@ const WalletQuickIncomeDialog = ({
   const [amount, setAmount] = useState(0);
   const [date, setDate] = useState(todayCalendarDate());
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setSource('');
       setAmount(0);
       setDate(todayCalendarDate());
+      setError(null);
     }
   }, [open]);
 
   const handleSubmit = async () => {
     if (!source.trim()) {
-      toast.error('Ingresa una descripción');
+      setError('Escribe una descripción.');
       return;
     }
     if (!Number.isFinite(amount) || amount <= 0) {
-      toast.error('Ingresa un monto válido');
+      setError('Escribe un monto mayor a cero.');
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      toast.error('Fecha inválida');
+      setError('Elige una fecha válida.');
       return;
     }
     try {
       setSubmitting(true);
+      setError(null);
       await clientFetchFromApi(
         `/api/wallets/${walletId}/incomes`,
         {
@@ -81,9 +86,7 @@ const WalletQuickIncomeDialog = ({
       onOpenChange(false);
       await onSuccess();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'No se pudo registrar el ingreso',
-      );
+      setError(walletErrorMessage(err, 'No se pudo registrar el ingreso. Intenta de nuevo.'));
     } finally {
       setSubmitting(false);
     }
@@ -118,6 +121,8 @@ const WalletQuickIncomeDialog = ({
           <DateStepper value={date} onChange={setDate} disabled={submitting} />
         </GroupedRow>
       </div>
+
+      {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
       <OverlayHint>
         Se asigna a la quincena de esa fecha y aumenta el saldo de {walletName}.

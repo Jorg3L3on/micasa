@@ -122,10 +122,10 @@ export const formatCardDebtPreview = (
 ): string => {
   const parts: string[] = [];
   if (plazosCount > 0) {
-    parts.push(plazosCount === 1 ? '1 plazo' : `${plazosCount} plazos`);
+    parts.push(plazosCount === 1 ? '1 compra a meses' : `${plazosCount} compras a meses`);
   }
   if (restoTotal > 0) {
-    parts.push(`resto ${formatCurrency(restoTotal)}`);
+    parts.push(`${plazosCount > 0 ? 'otros cargos' : 'Cargos'} ${formatCurrency(restoTotal)}`);
   }
   return parts.join(' · ');
 };
@@ -133,19 +133,22 @@ export const formatCardDebtPreview = (
 export const formatLoanDebtPreview = (input: {
   remainingPayments: number;
   overdueCount: number;
+  overdueTotal: number;
   nextDueDate: string | null;
   nextAmount: number | null;
   nextIsOverdue: boolean;
 }): string => {
   const parts: string[] = [];
-  if (input.remainingPayments > 0) {
-    parts.push(
-      input.remainingPayments === 1 ? '1 cuota' : `${input.remainingPayments} cuotas`,
-    );
-  }
   if (input.overdueCount > 0) {
     parts.push(
-      input.overdueCount === 1 ? '1 vencida' : `${input.overdueCount} vencidas`,
+      input.overdueCount === 1 ? '1 cuota vencida' : `${input.overdueCount} cuotas vencidas`,
+      formatCurrency(input.overdueTotal),
+    );
+    // Everything left is overdue: the total above already says it.
+    if (input.nextIsOverdue) return parts.join(' · ');
+  } else if (input.remainingPayments > 0) {
+    parts.push(
+      input.remainingPayments === 1 ? '1 cuota' : `${input.remainingPayments} cuotas`,
     );
   }
   if (input.nextDueDate && !input.nextIsOverdue) {
@@ -170,8 +173,8 @@ export const debtCompositionParts = (
 ): DebtCompositionPart[] =>
   (
     [
-      { key: 'plazos', label: 'Plazos', amount: breakdown.plazosTotal },
-      { key: 'resto', label: 'Resto de tarjetas', amount: breakdown.restoTotal },
+      { key: 'plazos', label: 'Compras a meses', amount: breakdown.plazosTotal },
+      { key: 'resto', label: 'Otros cargos de tarjetas', amount: breakdown.restoTotal },
       { key: 'loans', label: 'Préstamos', amount: breakdown.loansTotal },
     ] as const
   ).filter((part) => part.amount > 0);
@@ -337,7 +340,7 @@ export const composeCardDebtAccount = (input: {
   if (plazosLines.length > 0) {
     blocks.push({
       key: 'plazos',
-      title: 'En plazos',
+      title: 'Compras a meses',
       total: plazosInSaldo,
       beyondBalance,
       ...capWhyLines(sortLinesByAmount(plazosLines)),
@@ -346,7 +349,7 @@ export const composeCardDebtAccount = (input: {
   if (restoTotal > 0 && restoLines.length > 0) {
     blocks.push({
       key: 'resto',
-      title: 'El resto',
+      title: 'Otros cargos',
       total: restoTotal,
       beyondBalance: 0,
       ...capWhyLines(restoLines),
@@ -354,7 +357,7 @@ export const composeCardDebtAccount = (input: {
   } else if (restoTotal > 0) {
     blocks.push({
       key: 'resto',
-      title: 'El resto',
+      title: 'Otros cargos',
       total: restoTotal,
       beyondBalance: 0,
       lines: [
@@ -407,7 +410,8 @@ export const composeLoanDebtAccount = (input: {
     .filter((payment) => payment.status === 'SCHEDULED' || payment.status === 'SKIPPED')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-  const overdueCount = upcoming.filter((payment) => payment.dueDate < input.todayYmd).length;
+  const overduePayments = upcoming.filter((payment) => payment.dueDate < input.todayYmd);
+  const overdueCount = overduePayments.length;
   const nextFuture = upcoming.find((payment) => payment.dueDate >= input.todayYmd);
   const next = nextFuture ?? upcoming[0];
   const nextIsOverdue = Boolean(next && next.dueDate < input.todayYmd);
@@ -460,6 +464,7 @@ export const composeLoanDebtAccount = (input: {
     preview: formatLoanDebtPreview({
       remainingPayments: input.remainingPayments,
       overdueCount,
+      overdueTotal: roundMoney(overduePayments.reduce((sum, payment) => sum + payment.amount, 0)),
       nextDueDate: next?.dueDate ?? input.nextDueDate,
       nextAmount: next ? roundMoney(next.amount) : input.nextAmount,
       nextIsOverdue,

@@ -16,7 +16,7 @@ export default async function AccountPage() {
   const { name, email, image } = session.user;
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full max-w-2xl space-y-5">
       <AccountProfile
         initialName={name ?? ''}
         email={email ?? ''}

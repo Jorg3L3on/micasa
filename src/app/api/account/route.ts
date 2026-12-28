@@ -58,7 +58,7 @@ export async function PATCH(request: NextRequest) {
           );
         }
 
-        const currentPasswordValue = String(currentPassword ?? '').trim();
+        const currentPasswordValue = currentPassword ?? '';
         const isCurrentPasswordValid = await compare(
           currentPasswordValue,
           existingUser.password
@@ -74,7 +74,8 @@ export async function PATCH(request: NextRequest) {
           );
         }
 
-        updateData.password = await hash(String(newPassword).trim(), 10);
+        // As typed: neither sign-up nor sign-in trims a password.
+        updateData.password = await hash(newPassword, 10);
       }
 
       if (Object.keys(updateData).length === 0) {

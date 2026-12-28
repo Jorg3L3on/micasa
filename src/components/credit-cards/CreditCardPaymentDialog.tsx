@@ -23,6 +23,7 @@ import {
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
   OverlayErrorBanner,
+  OverlayWarning,
 } from '@/components/overlay/overlay-form';
 import { OverDebtReasonFields } from '@/components/credit-cards/over-debt-reason-field';
 import {
@@ -94,6 +95,9 @@ const CreditCardPaymentDialog = ({
     (w) => String(w.id) === sourceWalletId,
   );
 
+  const sourceBalance = selectedSource?.amount ?? 0;
+  const overBalance = selectedSource != null && amount != null && amount > sourceBalance;
+
   const submitPayment = async () => {
     if (submitting) return;
     setLocalError(null);
@@ -139,10 +143,6 @@ const CreditCardPaymentDialog = ({
           className="flex flex-col gap-3"
           aria-busy={submitting}
         >
-          {displayError ? (
-            <OverlayErrorBanner>{displayError}</OverlayErrorBanner>
-          ) : null}
-
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
             <GroupedRow label="Billetera">
               <Select
@@ -167,13 +167,13 @@ const CreditCardPaymentDialog = ({
                 <SelectContent>
                   {fundingWalletOptions.map((wallet) => (
                     <SelectItem key={wallet.id} value={String(wallet.id)}>
-                      <span className="flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center justify-between gap-3">
                         <WalletIdentity
                           name={wallet.name}
                           providerIconKey={wallet.provider_icon_key}
                           iconClassName="h-5 w-5 rounded-md"
                         />
-                        <span className="font-sans text-xs tabular-nums text-muted-foreground">
+                        <span className="shrink-0 font-sans text-xs tabular-nums text-muted-foreground">
                           {formatCurrency(wallet.amount ?? 0)}
                         </span>
                       </span>
@@ -194,6 +194,13 @@ const CreditCardPaymentDialog = ({
             </GroupedRow>
           </div>
 
+          {overBalance ? (
+            <OverlayWarning>
+              No alcanza: {selectedSource.name} tiene {formatCurrency(sourceBalance)}. Baja el monto
+              o elige otra billetera.
+            </OverlayWarning>
+          ) : null}
+
           <OverDebtReasonFields
             excess={excess}
             reason={bankChargeReason}
@@ -209,6 +216,10 @@ const CreditCardPaymentDialog = ({
             onCheckedChange={setCreateFortnightExpense}
             aria-label="Registrar en la quincena"
           />
+
+          {displayError ? (
+            <OverlayErrorBanner>{displayError}</OverlayErrorBanner>
+          ) : null}
 
           <Button
             type="submit"

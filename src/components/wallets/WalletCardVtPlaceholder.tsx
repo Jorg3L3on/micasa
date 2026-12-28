@@ -68,7 +68,7 @@ function StashedCardFace({ snapshot }: { snapshot: WalletCardVtSnapshot }) {
     return (
       <div
         className={cn(
-          'relative w-full overflow-hidden rounded-face border border-white/15 text-white shadow-xl ring-1 ring-inset ring-white/10',
+          'relative w-full overflow-hidden rounded-face border border-white/15 text-white shadow-face ring-1 ring-inset ring-white/10',
           WALLET_LIST_CARD_SHELL_CLASS,
         )}
         style={snapshot.style}
@@ -165,7 +165,7 @@ function StashedCardFace({ snapshot }: { snapshot: WalletCardVtSnapshot }) {
   return (
     <div
       className={cn(
-        'relative w-full overflow-hidden rounded-face border border-white/15 text-white shadow-xl ring-1 ring-inset ring-white/10',
+        'relative w-full overflow-hidden rounded-face border border-white/15 text-white shadow-face ring-1 ring-inset ring-white/10',
         WALLET_LIST_CARD_SHELL_CLASS,
       )}
       style={snapshot.style}

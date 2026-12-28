@@ -24,6 +24,7 @@ import { useFinanceContext } from '@/context/finance-context';
 import { getLender, payLender } from '@/lib/api/lenders';
 import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import { AuraRowBloom } from '@/components/aura/aura-surface';
+import { DueChip } from '@/components/planner/DueChip';
 import { DueRowProviderLogo } from '@/components/planner/DueRowProviderLogo';
 import { getWalletProviderLogoOption } from '@/lib/wallet-provider-icons';
 import { inferLenderProviderIconKey } from '@/lib/finance/lender-identity';
@@ -324,7 +325,9 @@ export default function FortnightLoanPaymentsPanel({
                   )}
                 </span>
 
-                <div className="min-w-0 flex-1">
+                {/* Phones: name + amount, then caption + action. From sm: one line. */}
+                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 sm:flex sm:gap-2.5">
+                <div className="contents sm:block sm:min-w-0 sm:flex-1">
                   {/*
                     Two lines, never one truncated line: "FONACOT Carmen" vs "FONACOT Jorge".
                     Below sm the "Pagar a" / "Nómina ·" prefix moves out of the name
@@ -336,7 +339,7 @@ export default function FortnightLoanPaymentsPanel({
                     title={groupTitle}
                     aria-label={groupTitle}
                     className={cn(
-                      'block min-w-0 max-w-full text-left font-semibold leading-snug hover:underline',
+                      'col-start-1 row-start-1 block min-w-0 max-w-full text-left font-semibold leading-snug hover:underline -my-3 py-3 sm:my-0 sm:py-0',
                       isCompact ? 'text-xs' : 'text-sm',
                       visual === 'paid' || visual === 'muted'
                         ? 'text-muted-foreground'
@@ -350,7 +353,7 @@ export default function FortnightLoanPaymentsPanel({
                       {group.lenderName}
                     </span>
                   </button>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
+                  <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground sm:mt-0.5">
                     {isPayroll && !singleCaption ? (
                       <>
                         <span className="sm:hidden">Nómina</span>
@@ -358,25 +361,38 @@ export default function FortnightLoanPaymentsPanel({
                       </>
                     ) : null}
                     {group.items.length === 1 && singleCaption ? (
-                      <span className="break-words">{singleCaption}</span>
+                      <span className="w-full break-words sm:w-auto">{singleCaption}</span>
                     ) : (
                       <span>
                         {group.items.length} contrato
                         {group.items.length === 1 ? '' : 's'}
                       </span>
                     )}
-                    <span className="text-muted-foreground/30">·</span>
+                    <span
+                      className={cn(
+                        'text-muted-foreground/30',
+                        // On phones the date starts its own line.
+                        singleCaption && 'hidden sm:inline',
+                      )}
+                    >
+                      ·
+                    </span>
                     <span className="whitespace-nowrap">
                       {group.isRange
                         ? `${formatDate(group.dueDate)} – ${formatDate(group.dueDateEnd)}`
                         : formatDate(group.dueDate)}
                     </span>
+                    {visual === 'overdue' || visual === 'pending' ? (
+                      <DueChip
+                        daysLeft={visual === 'overdue' ? -1 : daysLeft}
+                        showCountdown={daysLeft <= 7}
+                      />
+                    ) : null}
                   </div>
                 </div>
 
-                {/* Below sm the amount sits over the action so the name keeps its width. */}
-                <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
-                  <span className="whitespace-nowrap font-sans text-sm font-bold tabular-nums">
+                <div className="contents sm:flex sm:shrink-0 sm:items-center sm:gap-2">
+                  <span className="col-start-2 row-start-1 text-right whitespace-nowrap font-sans text-sm font-bold tabular-nums">
                     {formatCurrency(group.amount)}
                   </span>
                   {canPay ? (
@@ -384,7 +400,7 @@ export default function FortnightLoanPaymentsPanel({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-11 gap-1 sm:h-8"
+                      className="col-start-2 row-start-2 h-11 gap-1 justify-self-end sm:h-8"
                       onClick={() =>
                         isPayroll
                           ? handleOpenManageGroup(group.items)
@@ -400,14 +416,14 @@ export default function FortnightLoanPaymentsPanel({
                       {isPayLoading ? null : (
                         <ArrowRight className="h-3 w-3" aria-hidden />
                       )}
-                      {isPayLoading ? 'Guardando…' : 'Pagar'}
+                      {isPayLoading ? 'Cargando…' : 'Pagar'}
                     </Button>
                   ) : scheduledItems.length > 0 ? (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-11 gap-1 sm:h-8"
+                      className="col-start-2 row-start-2 h-11 gap-1 justify-self-end sm:h-8"
                       onClick={() => handleOpenManage(scheduledItems)}
                       aria-label={
                         scheduledItems.length > 1
@@ -420,10 +436,11 @@ export default function FortnightLoanPaymentsPanel({
                     </Button>
                   ) : null}
                 </div>
+                </div>
               </div>
 
               {group.items.length > 1 ? (
-                <ul className="mt-2 space-y-1.5 border-l-2 border-border/60 pl-2.5 dark:border-white/[0.08]">
+                <ul className="mt-2 space-y-1.5 border-t border-border/60 pt-2 dark:border-white/[0.06] sm:pl-[2.875rem]">
                   {group.items.map((item) => (
                     <li
                       key={item.id}

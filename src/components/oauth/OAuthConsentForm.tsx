@@ -2,13 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { MicasaMark } from '@/components/brand/micasa-mark';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { Button } from '@/components/ui/button';
 import { ToggleField } from '@/components/ui/toggle';
 import { ErrorBanner } from '@/components/error-banner';
@@ -156,39 +151,28 @@ export default function OAuthConsentForm({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-8">
-      <Card>
-        <CardHeader className="space-y-3">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+      <GlassCard as="div" className="space-y-4">
+        <div className="space-y-3">
           <MicasaMark className="size-10" title="MiCasa" />
-          <div className="space-y-1">
-            <CardTitle className="text-base">Autorizar conexión MCP</CardTitle>
-            <CardDescription>
-              <span className="font-medium text-foreground">{clientName}</span>{' '}
-              solicita acceso a tu cuenta MiCasa.
-            </CardDescription>
-            <p className="text-xs text-muted-foreground" data-testid="oauth-client-origin">
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-section break-words text-foreground">{clientName} quiere conectarse a MiCasa</h2>
+            <p className="text-xs break-words text-muted-foreground" data-testid="oauth-client-origin">
               Origen: <span className="font-medium text-foreground">{clientOrigin}</span>
               {clientUri ? (
                 <>
                   {' · '}
-                  <a
-                    href={clientUri}
-                    className="underline"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
+                  <a href={clientUri} className="underline" target="_blank" rel="noreferrer noopener">
                     {clientUri}
                   </a>
                 </>
               ) : null}
             </p>
           </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            Elige qué contextos puede ver este cliente y si también puede
-            registrar cambios.
-          </p>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Autoriza solo si tú empezaste esta conexión. Puedes revocarla después en Conexiones.
+        </p>
           <form
             method="POST"
             action="/api/oauth/consent"
@@ -222,13 +206,15 @@ export default function OAuthConsentForm({
               onChange={setSelectedContexts}
               disabled={isSubmitting}
             />
-            <ToggleField
-              label="Permitir escritura"
-              helper="Con escritura el cliente puede registrar compras, pagos y ajustes."
-              checked={allowWrite}
-              onCheckedChange={setAllowWrite}
-              disabled={isSubmitting}
-            />
+            <GlassInset>
+              <ToggleField
+                label="Puede registrar cambios"
+                helper="Compras, pagos y ajustes. Si lo dejas apagado, solo consulta."
+                checked={allowWrite}
+                onCheckedChange={setAllowWrite}
+                disabled={isSubmitting}
+              />
+            </GlassInset>
             {error ? (
               <div className="flex flex-col gap-2" data-testid="oauth-consent-error">
                 <ErrorBanner>
@@ -276,8 +262,7 @@ export default function OAuthConsentForm({
               </Button>
             </div>
           </form>
-        </CardContent>
-      </Card>
+      </GlassCard>
     </div>
   );
 }

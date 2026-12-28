@@ -106,9 +106,9 @@ describe('importWalletMovements', () => {
     expect(result.imported).toBe(1);
     expect(result.errors).toEqual([
       { line: 5, message: 'Fecha inválida (usa YYYY-MM-DD)' },
-      { line: 2, message: 'Invalid calendar date: 2026-13-15' },
+      { line: 2, message: 'Fecha no válida: 2026-13-15' },
       { line: 3, message: 'Categoría "Otra" no encontrada' },
-      { line: 4, message: 'Invalid calendar date: 2026-02-30' },
+      { line: 4, message: 'Fecha no válida: 2026-02-30' },
       { line: 6, message: 'Descripción inválida' },
       { line: 7, message: 'El monto supera el máximo permitido' },
       { line: 8, message: 'El monto supera el máximo permitido' },

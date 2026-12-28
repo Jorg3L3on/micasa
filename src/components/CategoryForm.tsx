@@ -1,28 +1,23 @@
 'use client';
 
-import { ErrorBanner } from '@/components/error-banner';
 import { useEffect, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
-import { OVERLAY_PRIMARY_BUTTON_CLASS } from '@/components/overlay/overlay-form';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { useForm } from 'react-hook-form';
 import { CategoryIconPicker } from '@/components/categories/CategoryIconPicker';
 import { CategoryLabel } from '@/components/categories/CategoryLabel';
 import {
-  createCategoryFormSchema,
-  CategoryFormValues,
-} from '@/schemas/category.schema';
-import type { CategoryOption } from '@/types/catalog';
+  FormGroupedRow,
+  OVERLAY_GROUPED_CARD_CLASS,
+  OVERLAY_PRIMARY_BUTTON_CLASS,
+  OVERLAY_ROW_INPUT_CLASS,
+  OVERLAY_ROW_TRIGGER_CLASS,
+  OVERLAY_SECONDARY_BUTTON_CLASS,
+  OverlayErrorBanner,
+} from '@/components/overlay/overlay-form';
+import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
+import { Button } from '@/components/ui/button';
+import { Form, FormControl, FormField, FormItem, FormMessage } from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -30,207 +25,195 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  CATEGORY_NAME_MAX_LENGTH,
+  createCategoryFormSchema,
+  type CategoryFormValues,
+} from '@/schemas/category.schema';
+import type { CategoryOption } from '@/types/catalog';
 
 type CategoryFormProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Rejects when the save fails; `error` then says why. */
   onSave: (data: CategoryFormValues) => Promise<void>;
+  /** Memoize it: a new object resets what the user typed. */
   defaultValues?: CategoryFormValues;
   mode: 'create' | 'edit';
   error?: string | null;
   parentOptions?: CategoryOption[];
+  /** Edit only: the current state, and the action that flips it. */
+  active?: boolean;
+  onToggleActive?: () => void;
 };
+
+const EMPTY_VALUES: CategoryFormValues = {
+  name: '',
+  description: '',
+  icon: '',
+  parentId: null,
+};
+
+const NO_PARENT = 'none';
 
 export default function CategoryForm({
   open,
   onOpenChange,
   onSave,
-  defaultValues,
+  defaultValues = EMPTY_VALUES,
   mode,
   error,
   parentOptions = [],
+  active,
+  onToggleActive,
 }: CategoryFormProps) {
-  const existingIcon = defaultValues?.icon ?? null;
-  const formSchema = useMemo(
-    () => createCategoryFormSchema(existingIcon),
-    [existingIcon],
-  );
+  const existingIcon = defaultValues.icon || null;
+  const formSchema = useMemo(() => createCategoryFormSchema(existingIcon), [existingIcon]);
 
   const form = useForm<CategoryFormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: defaultValues || {
-      name: '',
-      description: '',
-      icon: '',
-      parentId: null,
-    },
+    defaultValues,
   });
 
   useEffect(() => {
-    if (open && defaultValues) {
-      form.reset(defaultValues);
-    } else if (open && !defaultValues) {
-      form.reset({
-        name: '',
-        description: '',
-        icon: '',
-        parentId: null,
-      });
-    }
+    if (open) form.reset(defaultValues);
   }, [open, defaultValues, form]);
-
-  const watchedName = form.watch('name');
-  const watchedIcon = form.watch('icon');
 
   const handleSubmit = async (data: CategoryFormValues) => {
     try {
       await onSave(data);
-      form.reset();
       onOpenChange(false);
-    } catch (submitError) {
-      if (!(submitError instanceof Error)) {
-        console.error('Error al enviar el formulario de categoría:', submitError);
-      }
+    } catch {
+      // The parent shows the reason through `error`; what was typed stays.
     }
-  };
-
-  const handleOpenChange = (newOpen: boolean) => {
-    if (!newOpen) {
-      form.reset();
-    }
-    onOpenChange(newOpen);
   };
 
   const isSubmitting = form.formState.isSubmitting;
+  const isCreate = mode === 'create';
 
   return (
     <ResponsiveOverlay
       open={open}
-      onOpenChange={handleOpenChange}
-      title={mode === 'create' ? 'Agregar categoría' : 'Editar categoría'}
+      onOpenChange={onOpenChange}
+      title={isCreate ? 'Agregar categoría' : 'Editar categoría'}
       description={
-        mode === 'create'
-          ? 'Puedes crear una categoría raíz o una subcategoría bajo un padre existente.'
-          : 'Actualiza el nombre, ícono o descripción. El padre no se puede cambiar al editar.'
+        isCreate
+          ? 'Nombre, ícono y categoría padre opcional.'
+          : 'Actualiza el nombre, ícono o descripción. El padre no se puede cambiar.'
       }
       busy={isSubmitting}
     >
       {({ handleSelectOpenChange }) => (
-        <Form {...form} key={`${mode}-${existingIcon ?? 'new'}-${open}`}>
+        <Form {...form}>
           <form
             onSubmit={form.handleSubmit(handleSubmit)}
-            className="space-y-4"
+            className="flex flex-col gap-3"
+            noValidate
           >
-            {error && (
-              <ErrorBanner>{error}</ErrorBanner>
-            )}
-            {mode === 'create' && parentOptions.length > 0 ? (
+            <div className={OVERLAY_GROUPED_CARD_CLASS}>
               <FormField
                 control={form.control}
-                name="parentId"
+                name="name"
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Categoría padre (opcional)</FormLabel>
-                    <Select
-                      value={
-                        field.value != null ? String(field.value) : 'none'
-                      }
-                      onValueChange={(v) =>
-                        field.onChange(v === 'none' ? null : parseInt(v, 10))
-                      }
-                      onOpenChange={handleSelectOpenChange}
-                    >
-                      <FormControl>
-                        <SelectTrigger aria-label="Categoría padre">
-                          <SelectValue placeholder="Sin padre (categoría raíz)" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="none">
-                          Sin padre (categoría raíz)
-                        </SelectItem>
-                        {parentOptions.map((parent) => (
-                          <SelectItem key={parent.id} value={String(parent.id)}>
-                            <CategoryLabel
-                              name={parent.name}
-                              icon={parent.icon}
-                            />
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
+                  <FormGroupedRow label="Nombre" labelWidth="wide">
+                    <FormControl>
+                      <Input
+                        placeholder="Ej. Mascotas"
+                        maxLength={CATEGORY_NAME_MAX_LENGTH}
+                        autoCapitalize="sentences"
+                        autoComplete="off"
+                        className={OVERLAY_ROW_INPUT_CLASS}
+                        {...field}
+                      />
+                    </FormControl>
+                  </FormGroupedRow>
                 )}
               />
-            ) : null}
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nombre</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Nombre de la categoría" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+              {isCreate && parentOptions.length > 0 ? (
+                <FormField
+                  control={form.control}
+                  name="parentId"
+                  render={({ field }) => (
+                    <FormGroupedRow label="Dentro de" labelWidth="wide">
+                      <Select
+                        value={field.value != null ? String(field.value) : NO_PARENT}
+                        onValueChange={(value) =>
+                          field.onChange(value === NO_PARENT ? null : Number(value))
+                        }
+                        onOpenChange={handleSelectOpenChange}
+                      >
+                        <FormControl>
+                          <SelectTrigger
+                            aria-label="Categoría padre"
+                            className={OVERLAY_ROW_TRIGGER_CLASS}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value={NO_PARENT}>Ninguna</SelectItem>
+                          {parentOptions.map((parent) => (
+                            <SelectItem key={parent.id} value={String(parent.id)}>
+                              <CategoryLabel name={parent.name} icon={parent.icon} />
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormGroupedRow>
+                  )}
+                />
+              ) : null}
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormGroupedRow label="Descripción" labelWidth="wide">
+                    <FormControl>
+                      <Input
+                        placeholder="Opcional"
+                        autoCapitalize="sentences"
+                        autoComplete="off"
+                        className={OVERLAY_ROW_INPUT_CLASS}
+                        {...field}
+                      />
+                    </FormControl>
+                  </FormGroupedRow>
+                )}
+              />
+            </div>
+
             <FormField
               control={form.control}
               name="icon"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Ícono</FormLabel>
-                  <FormControl>
-                    <CategoryIconPicker
-                      value={field.value ?? ''}
-                      onChange={field.onChange}
-                    />
-                  </FormControl>
+                  <CategoryIconPicker value={field.value ?? ''} onChange={field.onChange} />
                   <FormMessage />
                 </FormItem>
               )}
             />
-            {watchedName?.trim() ? (
-              <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-                <p className="mb-1 eyebrow text-muted-foreground">
-                  Vista previa
-                </p>
-                <CategoryLabel name={watchedName} icon={watchedIcon || null} />
-              </div>
-            ) : null}
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder="Descripción de la categoría"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+
+            {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
+
             <Button
               type="submit"
               disabled={isSubmitting}
               aria-busy={isSubmitting}
               className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
-              {isSubmitting ? (
-                mode === 'create' ? 'Creando…' : 'Guardando…'
-              ) : mode === 'create' ? (
-                'Crear'
-              ) : (
-                'Guardar'
-              )}
+              {isSubmitting ? 'Guardando…' : isCreate ? 'Agregar categoría' : 'Guardar cambios'}
             </Button>
+            {!isCreate && onToggleActive ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={isSubmitting}
+                className={OVERLAY_SECONDARY_BUTTON_CLASS}
+                onClick={onToggleActive}
+              >
+                {active ? 'Desactivar categoría' : 'Activar categoría'}
+              </Button>
+            ) : null}
           </form>
         </Form>
       )}

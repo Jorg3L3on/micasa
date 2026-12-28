@@ -33,3 +33,23 @@ describe('Actividad in the settings nav', () => {
     expect(isSettingsNavItemActive('/settings/activity', activity)).toBe(true);
   });
 });
+
+describe('settings sections', () => {
+  it('lists Miembros under Cuenta, only for a house', async () => {
+    const { SETTINGS_NAV_ITEMS, filterSettingsNavItems } = await import(
+      '@/components/settings/settings-nav'
+    );
+    const members = SETTINGS_NAV_ITEMS.find((item) => item.href === '/settings/house-users')!;
+    expect(members.label).toBe('Miembros');
+    expect(members.section).toBe('cuenta');
+    expect(filterSettingsNavItems(SETTINGS_NAV_ITEMS, true)).toContain(members);
+    expect(filterSettingsNavItems(SETTINGS_NAV_ITEMS, false)).not.toContain(members);
+  });
+
+  it('offers the way back to the list only on a section page', async () => {
+    const { isSettingsSectionRoot } = await import('@/components/settings/settings-nav');
+    expect(isSettingsSectionRoot('/settings/budgets')).toBe(true);
+    expect(isSettingsSectionRoot('/settings')).toBe(false);
+    expect(isSettingsSectionRoot('/settings/metas/12')).toBe(false);
+  });
+});

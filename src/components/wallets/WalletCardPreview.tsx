@@ -55,7 +55,7 @@ export const WalletCardPreview = ({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed inset-0 z-50 flex items-center justify-center p-5 outline-none"
+          className="fixed inset-0 z-50 flex items-center justify-center p-5 outline-none select-none [-webkit-touch-callout:none]"
           onClick={(event) => {
             if (event.target === event.currentTarget) close();
           }}
@@ -106,7 +106,7 @@ export const WalletCardPreview = ({
               <Button
                 type="button"
                 variant="outline"
-                className="col-span-3 h-11 rounded-xl text-status-expense hover:text-status-expense"
+                className="col-span-3 h-11 rounded-xl text-destructive hover:text-destructive"
                 onClick={run(onDelete)}
               >
                 <Trash2 data-icon="inline-start" />
@@ -116,7 +116,7 @@ export const WalletCardPreview = ({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="col-span-3 h-10 rounded-xl text-muted-foreground"
+                  className="col-span-3 h-11 rounded-xl text-muted-foreground"
                 >
                   Cerrar
                 </Button>

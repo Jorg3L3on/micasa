@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import EmptyState from '@/components/EmptyState';
 import { ErrorBanner } from '@/components/error-banner';
+import { PageState } from '@/components/glass/PageState';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -34,18 +35,18 @@ export function AuditHistoryOverlay({
   const [rows, setRows] = useState<AuditRowDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(
     async (after?: string) => {
       setLoading(true);
-      setError(null);
+      setFailed(false);
       try {
         const page = await fetchAuditRows({ entityType, entityId: String(entityId) }, context, after);
         setRows((prev) => (after ? [...prev, ...page.items] : page.items));
         setCursor(page.nextCursor);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'No se pudo cargar el historial');
+      } catch {
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -66,14 +67,21 @@ export function AuditHistoryOverlay({
       dismissLabel="Cerrar"
     >
       <div className="flex flex-col gap-3">
-        {error ? <ErrorBanner>{error}</ErrorBanner> : null}
         {loading && rows.length === 0 ? (
           <div className="space-y-2" aria-busy="true" aria-label="Cargando historial">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-20 w-full rounded-xl" />
             ))}
           </div>
-        ) : rows.length === 0 && !error ? (
+        ) : rows.length === 0 && failed ? (
+          <PageState
+            inCard
+            kind="error"
+            title="No se pudo cargar el historial"
+            description="Revisa tu conexión e inténtalo de nuevo."
+            onRetry={() => void load()}
+          />
+        ) : rows.length === 0 ? (
           <EmptyState
             message="Sin cambios registrados"
             description="El historial empieza a partir de que se activó el registro de actividad."
@@ -95,6 +103,9 @@ export function AuditHistoryOverlay({
             ))}
           </ol>
         )}
+        {failed && rows.length > 0 ? (
+          <ErrorBanner>No se pudieron cargar los cambios anteriores. Inténtalo de nuevo.</ErrorBanner>
+        ) : null}
         {cursor ? (
           <Button
             type="button"

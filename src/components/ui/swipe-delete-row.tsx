@@ -104,7 +104,7 @@ export const SwipeDeleteRow = ({
   };
 
   const handleClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    if (!suppressClickRef.current && !isOpen) return;
+    if (!enabled || (!suppressClickRef.current && !isOpen)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!suppressClickRef.current) setOpen(false);
@@ -116,14 +116,15 @@ export const SwipeDeleteRow = ({
     onRequestDelete();
   };
 
-  if (!enabled) return <>{children}</>;
-
+  // Same tree on both sizes: `enabled` flips after the first render on a phone,
+  // and a different tree would remount the row and lose its state.
   return (
-    <div className={cn('relative isolate overflow-hidden', className)}>
+    <div className={enabled ? cn('relative isolate overflow-hidden', className) : 'contents'}>
       <motion.div
         className={cn(
           'absolute inset-y-0 right-0 z-0 flex justify-end overflow-hidden',
           railClassName,
+          !enabled && 'hidden',
         )}
         style={{ width: railWidth }}
         aria-hidden={!isOpen}
@@ -136,12 +137,12 @@ export const SwipeDeleteRow = ({
         />
       </motion.div>
       <motion.div
-        className={cn(
-          'relative z-[1] touch-pan-y',
-          TOUCH_GESTURE_CONTENT_CLASS,
-          contentClassName,
-        )}
-        drag="x"
+        className={
+          enabled
+            ? cn('relative z-[1] touch-pan-y', TOUCH_GESTURE_CONTENT_CLASS, contentClassName)
+            : 'contents'
+        }
+        drag={enabled ? 'x' : false}
         dragConstraints={{ left: -SWIPE_DELETE_ACTION_WIDTH, right: 0 }}
         dragElastic={0.05}
         dragMomentum={false}

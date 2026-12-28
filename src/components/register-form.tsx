@@ -9,6 +9,7 @@ import Link from 'next/link';
 
 import { bumpDataVersion } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
+import { useClientMounted } from '@/hooks/use-client-mounted';
 import { ErrorBanner } from '@/components/error-banner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -48,6 +49,8 @@ export function RegisterForm({
   const searchParams = useSearchParams();
   const queryString = searchParams.toString();
   const loginHref = `/login${queryString ? `?${queryString}` : ''}`;
+  /** Until the page is live, a tap would send the form the plain browser way. */
+  const isLive = useClientMounted();
   const [apiError, setApiError] = useState<ApiError | null>(null);
 
   const form = useForm<RegisterValues>({
@@ -103,7 +106,8 @@ export function RegisterForm({
       }
 
       bumpDataVersion();
-      router.push(`/onboarding${queryString ? `?${queryString}` : ''}`);
+      // Back must not return to this form: the account already exists.
+      router.replace(`/onboarding${queryString ? `?${queryString}` : ''}`);
       router.refresh();
     } catch (e) {
       console.error(e);
@@ -133,6 +137,7 @@ export function RegisterForm({
       </AuthFormHeader>
 
       <form
+        method="post"
         onSubmit={form.handleSubmit(handleSubmit)}
         className="flex flex-col gap-3.5 sm:gap-[18px]"
         noValidate
@@ -185,9 +190,9 @@ export function RegisterForm({
             <p
               id="register-email-existing"
               role="alert"
-              className="mt-2 text-[13px] leading-[1.45] text-status-expense"
+              className="mt-2 text-[13px] leading-[1.45] text-status-overdue"
             >
-              {GENERIC_REGISTER_ERROR_MESSAGE}{' '}
+              No se pudo crear la cuenta con estos datos. Si ya tienes cuenta,{' '}
               <Link
                 href={loginHref}
                 className={cn(
@@ -195,8 +200,9 @@ export function RegisterForm({
                   'font-semibold text-foreground underline underline-offset-[3px]',
                 )}
               >
-                Iniciar sesión
+                inicia sesión
               </Link>
+              .
             </p>
           ) : null}
         </div>
@@ -214,7 +220,11 @@ export function RegisterForm({
           />
           <AuthFieldHint
             id="register-password-hint"
-            tone={passwordHint.met ? 'success' : errors.password ? 'error' : 'muted'}
+            tone={passwordHint.met
+                ? 'success'
+                : errors.password || passwordHint.tooLong
+                  ? 'error'
+                  : 'muted'}
           >
             {passwordHint.met ? <Check aria-hidden className="size-3.5" strokeWidth={2.5} /> : null}
             <span aria-live="polite">{passwordHint.text}</span>
@@ -235,7 +245,7 @@ export function RegisterForm({
           </ErrorBanner>
         ) : null}
 
-        <AuthPrimaryButton type="submit" disabled={isSubmitting}>
+        <AuthPrimaryButton type="submit" disabled={isSubmitting || !isLive}>
           {isSubmitting ? 'Creando cuenta…' : 'Crear cuenta y continuar'}
         </AuthPrimaryButton>
         <AuthConsentLine />

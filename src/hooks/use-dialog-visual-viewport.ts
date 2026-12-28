@@ -66,7 +66,9 @@ export function useDialogVisualViewport(enabled = true) {
     const update = () => {
       setLayout(
         computeDialogVisualViewportLayout(
-          window.innerHeight,
+          // Not `innerHeight`: with the keyboard open near the end of the page iOS
+          // shrinks it, while fixed elements keep the full layout height.
+          document.documentElement.clientHeight,
           visualViewport.height,
           visualViewport.offsetTop,
           window.innerWidth,
@@ -94,6 +96,30 @@ export function useDialogVisualViewport(enabled = true) {
 const FOCUSABLE_FIELD_SELECTOR =
   'input:not([type="hidden"]), textarea, select, [contenteditable="true"]';
 
+/** Space kept between the focused field and the edge of the scrolling area. */
+export const FIELD_REVEAL_MARGIN_PX = 8;
+
+type VerticalEdges = { top: number; bottom: number };
+
+/**
+ * How far a container must scroll so the field is inside it (positive = down).
+ * A field taller than the container shows its top.
+ */
+export function computeFieldScrollDelta(container: VerticalEdges, field: VerticalEdges): number {
+  const pastTop = field.top - container.top - FIELD_REVEAL_MARGIN_PX;
+  if (pastTop < 0) return pastTop;
+  const pastBottom = field.bottom - container.bottom + FIELD_REVEAL_MARGIN_PX;
+  return pastBottom > 0 ? Math.min(pastBottom, pastTop) : 0;
+}
+
+function revealField(container: HTMLElement, field: HTMLElement) {
+  const delta = computeFieldScrollDelta(
+    container.getBoundingClientRect(),
+    field.getBoundingClientRect(),
+  );
+  if (delta !== 0) container.scrollTop += delta;
+}
+
 /** Scroll focused fields into view inside a scrollable dialog shell. */
 export function scrollDialogFieldIntoView(
   container: HTMLElement,
@@ -102,16 +128,31 @@ export function scrollDialogFieldIntoView(
   if (!(target instanceof HTMLElement)) return;
   if (!target.matches(FOCUSABLE_FIELD_SELECTOR)) return;
 
-  requestAnimationFrame(() => {
-    const containerRect = container.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    const overflowBottom = targetRect.bottom - containerRect.bottom + 8;
-    const overflowTop = containerRect.top - targetRect.top + 8;
+  requestAnimationFrame(() => revealField(container, target));
+}
 
-    if (overflowBottom > 0) {
-      container.scrollTop += overflowBottom;
-    } else if (overflowTop > 0) {
-      container.scrollTop -= overflowTop;
-    }
-  });
+/**
+ * Focus arrives before iOS opens the keyboard, and the dialog then animates to
+ * its shorter height, so one measurement is always too early. While the keyboard
+ * is open this follows the container's size and keeps the focused field inside.
+ * Only a size change triggers it, so it never undoes the person's own scroll.
+ */
+export function useRevealFieldAboveKeyboard(
+  containerRef: React.RefObject<HTMLElement | null>,
+  layout: DialogVisualViewportLayout | null,
+) {
+  const keyboardOpen = layout !== null;
+
+  React.useEffect(() => {
+    const container = containerRef.current;
+    if (!keyboardOpen || !container) return;
+
+    const observer = new ResizeObserver(() => {
+      const field = document.activeElement;
+      if (!(field instanceof HTMLElement) || !container.contains(field)) return;
+      if (field.matches(FOCUSABLE_FIELD_SELECTOR)) revealField(container, field);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [containerRef, keyboardOpen]);
 }
