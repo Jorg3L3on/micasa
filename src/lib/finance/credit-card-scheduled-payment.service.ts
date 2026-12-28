@@ -117,6 +117,7 @@ export async function getNextUncoveredScheduledPayment(
   walletId: number,
   ownerFilter: OwnerFilter,
   asOfYmd: string = todayCalendarDate(),
+  untilYmd?: string,
 ): Promise<CreditCardScheduledPaymentItem | null> {
   const asOf = parseCalendarDate(asOfYmd);
   const row = await prisma.creditCardScheduledPayment.findFirst({
@@ -124,7 +125,9 @@ export async function getNextUncoveredScheduledPayment(
       credit_card_wallet_id: walletId,
       ...ownerFilter,
       status: 'SCHEDULED',
-      due_date: { gte: asOf },
+      due_date: untilYmd
+        ? wallClockDayRange(asOf, parseCalendarDate(untilYmd))
+        : { gte: asOf },
     },
     orderBy: [{ due_date: 'asc' }, { id: 'asc' }],
   });

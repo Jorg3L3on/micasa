@@ -33,6 +33,7 @@ import { applyPlannerLayerToDueItems } from '@/lib/finance/card-planner-obligati
 import {
   buildCardStatementObligation,
   mergeScheduledCalendarWithStatementDue,
+  isPastStatementWindow,
   resolveStatementPayoff,
   paymentAppliesToStatementPeriod,
   resolveCreditCardStatementWindow,
@@ -141,6 +142,7 @@ export async function getCreditCardStatementByOwner(
     card.cutoff_day,
     card.due_day,
   );
+  const isPastCycle = isPastStatementWindow(window);
   const paymentWhereBase = {
     ...ownerFilter,
     credit_card_wallet_id: creditCardId,
@@ -358,6 +360,7 @@ export async function getCreditCardStatementByOwner(
     currentCycleEndYmd: toDateOnlyString(window.currentCycleEnd),
     allowOutstandingBalanceFallback:
       statementImports.length === 0 || recentImport != null,
+    isPastCycle,
   });
 
   const statementDueDateYmd = recentImport?.payment_due_date
@@ -367,7 +370,9 @@ export async function getCreditCardStatementByOwner(
   const nextScheduled = await getNextUncoveredScheduledPayment(
     creditCardId,
     ownerFilter,
-    toDateOnlyString(normalizedAsOf),
+    toDateOnlyString(isPastCycle ? window.currentCycleStart : normalizedAsOf),
+    // A past cycle only owes its own cuotas, not the next one on the calendar.
+    isPastCycle ? toDateOnlyString(window.currentCycleEnd) : undefined,
   );
 
   const mergedDue = mergeScheduledCalendarWithStatementDue({
@@ -384,8 +389,11 @@ export async function getCreditCardStatementByOwner(
     statementPayoff: mergedDue.usedScheduledCalendar ? null : statementPayoff.amount,
     statementIsEstimate: statementPayoff.source === 'projection',
     statementMinimum: importedMinimumPayment,
+    // The saved minimum is today's; it says nothing about a past cycle.
     persistedMinimum:
-      card.minimum_payment == null ? null : Number(card.minimum_payment),
+      isPastCycle || card.minimum_payment == null
+        ? null
+        : Number(card.minimum_payment),
     scheduledAmount: mergedDue.usedScheduledCalendar ? mergedDue.amount : null,
     paymentsApplied: paymentsAppliedToStatementTotal,
     explicitZero: !mergedDue.usedScheduledCalendar && declaredZero,
