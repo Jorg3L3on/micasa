@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching transfers:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch transfers' },
+      { error: 'No se pudieron cargar las transferencias' },
       { status: 500 },
     );
   }
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
 
     console.error('Error creating transfer:', error);
     return NextResponse.json(
-      { error: 'Failed to create transfer' },
+      { error: 'No se pudo crear la transferencia' },
       { status: 500 },
     );
   }

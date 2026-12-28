@@ -23,7 +23,7 @@ import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { paidExpenseExceedsWalletBalance } from '@/lib/finance/expense-wallet-balance';
 import { InsufficientWalletExpenseDialog } from '@/components/expenses/insufficient-wallet-expense';
-import { formatCurrency } from '@/lib/utils';
+import { wholeAmount } from '@/lib/money';
 import { walletOptionAmount } from '@/lib/ui/wallet-option-amount';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
@@ -341,7 +341,7 @@ export function QuickExpenseSheet({
                       ? 'Se sumará a lo que debes en la tarjeta. Apaga esto si la deuda ya incluye la compra.'
                       : 'La deuda ya está al día: solo se registra el gasto.'
                     : exceedsFundingBalance && selectedWallet
-                    ? `${selectedWallet.name} tiene ${formatCurrency(fundingBalance)}. El gasto supera el saldo, así que se registra sin descontarlo.`
+                    ? `${selectedWallet.name} tiene ${wholeAmount(fundingBalance)}. El gasto supera el saldo, así que se registra sin descontarlo.`
                     : applyWalletDelta
                     ? 'Se restará del saldo. Apaga esto si el saldo ya incluye el pago.'
                     : 'El saldo ya está al día: solo se registra el gasto.'

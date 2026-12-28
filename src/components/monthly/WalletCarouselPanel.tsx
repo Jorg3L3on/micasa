@@ -78,6 +78,7 @@ import {
   parseWalletStripOrder,
   walletStripOrderStorageKey,
 } from '@/lib/ui/wallet-strip-order';
+import { wholeAmount } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import type {
   AddExpenseFormValues,
@@ -588,7 +589,7 @@ export const WalletCarouselPanel = ({
       <SectionHeader
         icon={Wallet}
         title="Billeteras"
-        subtitle={`${track.length} ${track.length === 1 ? 'billetera' : 'billeteras'} · ${formatCurrency(availableFunding)} disponibles`}
+        subtitle={`${track.length} ${track.length === 1 ? 'billetera' : 'billeteras'} · ${wholeAmount(availableFunding)} disponibles`}
         actions={
           activeWallet ? (
             <Tooltip>

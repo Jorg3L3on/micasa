@@ -24,6 +24,7 @@ import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { deleteIncome, editIncome, getIncomeDetail } from '@/lib/api/incomes';
 import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import { userFacingErrorMessage } from '@/lib/user-facing-error';
+import { wholeAmount } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import {
   editIncomeFormSchema,
@@ -79,7 +80,7 @@ export const incomeDeleteCopy = (income: IncomeDetailDto): string => {
     return 'El ingreso se borra. No se había sumado a una billetera, así que ningún saldo cambia. No se puede deshacer.';
   }
   const { name, amount } = income.wallet;
-  return `El ingreso se borra y se resta de ${name}: su saldo pasa de ${formatCurrency(amount)} a ${formatCurrency(amount - income.amount)}. No se puede deshacer.`;
+  return `El ingreso se borra y se resta de ${name}: su saldo pasa de ${wholeAmount(amount)} a ${wholeAmount(amount - income.amount)}. No se puede deshacer.`;
 };
 
 /** Edit form and delete confirmation of one income, for every list that shows incomes. */

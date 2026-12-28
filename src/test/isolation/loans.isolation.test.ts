@@ -52,6 +52,7 @@ vi.mock('@/lib/finance/loan.service', async (importOriginal) => {
 
 import { PATCH, DELETE } from '@/app/api/loans/[id]/route';
 import { PATCH as patchPayment } from '@/app/api/loans/payments/[id]/route';
+import { DomainError } from '@/lib/finance/domain-error';
 
 const foreignLoan = {
   id: RESOURCE_ID,
@@ -70,7 +71,7 @@ describe('isolation: loans', () => {
     updateLoanPaymentForOwner.mockImplementation(
       async (_id: number, filter: { user_id: number | null }) => {
         if (filter.user_id === USER_B) {
-          throw new Error('Pago de préstamo no encontrado');
+          throw new DomainError('NOT_FOUND', 'Pago de préstamo no encontrado');
         }
         return { id: RESOURCE_ID, name: 'SECRET_PAYMENT_A' };
       },

@@ -42,7 +42,7 @@ export async function GET(
       const walletId = Number(id);
       if (!Number.isFinite(walletId) || walletId <= 0) {
         return NextResponse.json(
-          { error: 'Invalid wallet id' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -52,7 +52,7 @@ export async function GET(
       });
       if (!wallet) {
         return NextResponse.json(
-          { error: 'Wallet not found' },
+          { error: 'Billetera no encontrada' },
           { status: 404 },
         );
       }
@@ -73,7 +73,7 @@ export async function GET(
       searchParams.get('to') ?? (latest ? latestTo : lastDayOfMonth(now));
     if (!DATE_RE.test(fromRaw) || !DATE_RE.test(toRaw)) {
       return NextResponse.json(
-        { error: 'Invalid from/to dates' },
+        { error: 'Fechas inválidas' },
         { status: 400 },
       );
     }
@@ -127,7 +127,7 @@ export async function GET(
   } catch (error) {
     console.error('Error fetching wallet movements:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch wallet movements' },
+      { error: 'No se pudieron cargar los movimientos' },
       { status: 500 },
     );
   }

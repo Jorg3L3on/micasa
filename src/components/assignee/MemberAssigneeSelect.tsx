@@ -43,19 +43,25 @@ export default function MemberAssigneeSelect({
   onOpenChange,
 }: MemberAssigneeSelectProps) {
   const { context } = useFinanceContext();
-  const [members, setMembers] = useState<HouseUserItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState<{
+    context: typeof context;
+    members: HouseUserItem[];
+  } | null>(null);
+  const members = loaded?.members ?? [];
+  const loading = loaded?.context !== context;
 
   useEffect(() => {
-    if (context.type !== 'house') {
-      setMembers([]);
-      return;
-    }
-    setLoading(true);
+    if (context.type !== 'house') return;
+    let current = true;
+    const finish = (members: HouseUserItem[]) => {
+      if (current) setLoaded({ context, members });
+    };
     clientFetchFromApi<{ users: HouseUserItem[] }>('/api/house-users', undefined, context)
-      .then((data) => setMembers(data.users))
-      .catch(() => setMembers([]))
-      .finally(() => setLoading(false));
+      .then((data) => finish(data.users))
+      .catch(() => finish([]));
+    return () => {
+      current = false;
+    };
   }, [context]);
 
   if (context.type !== 'house') {

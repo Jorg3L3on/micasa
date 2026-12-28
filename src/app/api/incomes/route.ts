@@ -29,7 +29,7 @@ import {
 const createIncomeSchema = z
   .object({
     fortnight_id: z.number().int().positive().optional(),
-    amount: z.number().positive('Amount must be greater than 0'),
+    amount: z.number().positive('El monto debe ser mayor a 0'),
     source: z.string().optional().nullable(),
     received_at: dateStringSchema,
     transfer_from_user_id: z.number().int().positive().optional(),
@@ -53,7 +53,7 @@ const createIncomeSchema = z
     if (data.fortnight_id == null) {
       ctx.addIssue({
         code: 'custom',
-        message: 'fortnight_id is required',
+        message: 'Falta la quincena',
         path: ['fortnight_id'],
       });
     }
@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
       const fortnightId = fortnightIdRaw ? parseInt(fortnightIdRaw, 10) : NaN;
       if (Number.isNaN(fortnightId) || fortnightId < 1) {
         return NextResponse.json(
-          { error: 'Valid fortnightId parameter is required' },
+          { error: 'Quincena inválida' },
           { status: 400 },
         );
       }
@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching incomes:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch incomes' },
+      { error: 'No se pudieron cargar los ingresos' },
       { status: 500 },
     );
   }
@@ -144,7 +144,7 @@ export async function PUT(request: NextRequest) {
       const id = idRaw ? parseInt(idRaw, 10) : NaN;
       if (Number.isNaN(id) || id < 1) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -158,7 +158,7 @@ export async function PUT(request: NextRequest) {
       });
       if (!income) {
         return NextResponse.json(
-          { error: 'Income not found' },
+          { error: 'Ingreso no encontrado' },
           { status: 404 },
         );
       }
@@ -270,13 +270,13 @@ export async function PUT(request: NextRequest) {
     }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
     console.error('Error updating income amount:', error);
     return NextResponse.json(
-      { error: 'Failed to update income amount' },
+      { error: 'No se pudo actualizar el ingreso' },
       { status: 500 },
     );
   }
@@ -369,7 +369,7 @@ export async function POST(request: NextRequest) {
         (fortnight.user_id != null && fortnight.house_id != null)
       ) {
         return NextResponse.json(
-          { error: 'Invalid fortnight for this income' },
+          { error: 'Quincena no válida para este ingreso' },
           { status: 400 },
         );
       }
@@ -379,7 +379,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               error:
-                'Fortnight does not belong to the same owner (user/house) as the income',
+                'La quincena no es de esta cuenta',
             },
             { status: 400 },
           );
@@ -388,7 +388,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'Fortnight does not belong to the same owner (user/house) as the income',
+              'La quincena no es de esta cuenta',
           },
           { status: 400 },
         );
@@ -406,7 +406,7 @@ export async function POST(request: NextRequest) {
 
         if (!membership) {
           return NextResponse.json(
-            { error: 'User is not a member of this house' },
+            { error: 'Esa persona no es miembro de esta casa' },
             { status: 400 },
           );
         }
@@ -515,14 +515,14 @@ export async function POST(request: NextRequest) {
     }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
 
     console.error('Error creating income:', error);
     return NextResponse.json(
-      { error: 'Failed to create income' },
+      { error: 'No se pudo registrar el ingreso' },
       { status: 500 },
     );
   }
@@ -535,7 +535,7 @@ export async function DELETE(request: NextRequest) {
       const id = Number(searchParams.get('id'));
       if (!Number.isInteger(id) || id < 1) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -551,7 +551,7 @@ export async function DELETE(request: NextRequest) {
     }
     console.error('Error deleting income:', error);
     return NextResponse.json(
-      { error: 'Failed to delete income' },
+      { error: 'No se pudo eliminar el ingreso' },
       { status: 500 },
     );
   }

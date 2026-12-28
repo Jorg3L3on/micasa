@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching active budget periods:', error);
-    return NextResponse.json({ error: 'Failed to fetch budgets' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron cargar los presupuestos' }, { status: 500 });
   }
 }
 
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validation error', details: error.issues }, { status: 400 });
+      return NextResponse.json({ error: 'Error de validación', details: error.issues }, { status: 400 });
     }
     if (
       error &&
@@ -57,6 +57,6 @@ export async function POST(request: NextRequest) {
       );
     }
     console.error('Error creating budget:', error);
-    return NextResponse.json({ error: 'Failed to create budget' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo crear el presupuesto' }, { status: 500 });
   }
 }

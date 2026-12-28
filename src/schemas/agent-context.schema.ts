@@ -1,3 +1,4 @@
+import '@/lib/zod-spanish';
 import { z } from 'zod';
 
 export const agentContextOwnerTypeSchema = z.enum(['user', 'house']);

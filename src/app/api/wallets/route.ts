@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error.message : 'Unknown error fetching wallets';
     console.error('Error fetching wallets:', message, error);
     return NextResponse.json(
-      { error: 'Failed to fetch wallets', detail: message },
+      { error: 'No se pudieron cargar las billeteras', detail: message },
       { status: 500 },
     );
   }
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -63,14 +63,14 @@ export async function POST(request: NextRequest) {
       error.code === 'P2002'
     ) {
       return NextResponse.json(
-        { error: 'Wallet with this name already exists' },
+        { error: 'Ya existe una con ese nombre. Usa otro.' },
         { status: 409 },
       );
     }
 
     console.error('Error creating wallet:', error);
     return NextResponse.json(
-      { error: 'Failed to create wallet', status: 500 },
+      { error: 'No se pudo crear la billetera', status: 500 },
       { status: 500 },
     );
   }
@@ -85,7 +85,7 @@ export async function PUT(request: NextRequest) {
       const idParam = searchParams.get('id');
       if (!idParam || isNaN(Number(idParam))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -101,7 +101,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -120,7 +120,7 @@ export async function PUT(request: NextRequest) {
       'code' in error &&
       error.code === 'P2025'
     ) {
-      return NextResponse.json({ error: 'Wallet not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Billetera no encontrada' }, { status: 404 });
     }
 
     if (
@@ -130,14 +130,14 @@ export async function PUT(request: NextRequest) {
       error.code === 'P2002'
     ) {
       return NextResponse.json(
-        { error: 'Wallet with this name already exists' },
+        { error: 'Ya existe una con ese nombre. Usa otro.' },
         { status: 409 },
       );
     }
 
     console.error('Error updating wallet:', error);
     return NextResponse.json(
-      { error: 'Failed to update wallet' },
+      { error: 'No se pudo actualizar la billetera' },
       { status: 500 },
     );
   }
@@ -152,7 +152,7 @@ export async function DELETE(request: NextRequest) {
       const idParam = searchParams.get('id');
       if (!idParam || isNaN(Number(idParam))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -181,7 +181,7 @@ export async function DELETE(request: NextRequest) {
       }
 
       return NextResponse.json(
-        { message: 'Wallet deleted successfully' },
+        { message: 'Billetera eliminada' },
         { status: 200 },
       );
     });
@@ -192,12 +192,12 @@ export async function DELETE(request: NextRequest) {
       'code' in error &&
       error.code === 'P2025'
     ) {
-      return NextResponse.json({ error: 'Wallet not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Billetera no encontrada' }, { status: 404 });
     }
 
     console.error('Error deleting Wallet:', error);
     return NextResponse.json(
-      { error: 'Failed to delete Wallet' },
+      { error: 'No se pudo eliminar la billetera' },
       { status: 500 },
     );
   }
@@ -212,7 +212,7 @@ export async function PATCH(request: NextRequest) {
       const idParam = searchParams.get('id');
       if (!idParam || isNaN(Number(idParam))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -229,7 +229,7 @@ export async function PATCH(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -244,21 +244,21 @@ export async function PATCH(request: NextRequest) {
 
     if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
       return NextResponse.json(
-        { error: 'Wallet not found' },
+        { error: 'Billetera no encontrada' },
         { status: 404 }
       )
     }
 
     if (error && typeof error === 'object' && 'code' in error && error.code === 'P2003') {
       return NextResponse.json(
-        { error: 'Cannot delete Wallet with related records' },
+        { error: 'La billetera tiene registros asociados y no puede eliminarse' },
         { status: 409 }
       )
     }
 
     console.error('Error deleting Wallet:', error)
     return NextResponse.json(
-      { error: 'Failed to update Wallet' },
+      { error: 'No se pudo actualizar la billetera' },
       { status: 500 }
     )
   }

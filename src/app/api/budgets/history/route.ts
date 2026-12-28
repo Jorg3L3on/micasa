@@ -24,6 +24,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching budget history:', error);
-    return NextResponse.json({ error: 'Failed to fetch budget history' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo cargar el historial de presupuestos' }, { status: 500 });
   }
 }

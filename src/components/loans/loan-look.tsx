@@ -94,7 +94,7 @@ export const LenderLogo = ({
 const RING_RADIUS = 22;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-/** Logo with a ring that fills as the lender is paid. */
+/** Logo with a ring that fills as the lender is paid. Empty at 0; any payment shows at least a dot. */
 export const LenderRing = ({
   name,
   providerIconKey,
@@ -116,16 +116,18 @@ export const LenderRing = ({
         strokeWidth="3"
         className="stroke-muted dark:stroke-white/[0.08]"
       />
-      <circle
-        cx="24"
-        cy="24"
-        r={RING_RADIUS}
-        fill="none"
-        strokeWidth="3"
-        strokeLinecap="round"
-        stroke={color}
-        strokeDasharray={`${Math.max(0.02, pct / 100) * RING_LENGTH} ${RING_LENGTH}`}
-      />
+      {pct > 0 ? (
+        <circle
+          cx="24"
+          cy="24"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          stroke={color}
+          strokeDasharray={`${Math.max(0.02, pct / 100) * RING_LENGTH} ${RING_LENGTH}`}
+        />
+      ) : null}
     </svg>
     <LenderLogo name={name} providerIconKey={providerIconKey} />
   </span>
