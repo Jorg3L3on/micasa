@@ -117,6 +117,19 @@ export function ToolbarFiltersControl({
         title="Filtros"
         description="Filtrar y ordenar la lista actual"
         contentClassName="sm:max-w-lg"
+        dismissLabel={filters.onClear ? 'Cerrar' : undefined}
+        headerAction={
+          filters.onClear && (filters.activeCount ?? 0) > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-9 px-2 text-primary-text"
+              onClick={filters.onClear}
+            >
+              Limpiar
+            </Button>
+          ) : undefined
+        }
       >
         {({ handleSelectOpenChange }) => (
           <div className="md:max-h-[min(70vh,32rem)] md:overflow-y-auto">

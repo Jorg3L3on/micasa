@@ -154,15 +154,39 @@ export const FormPageSkeleton = () => (
 );
 
 /** Préstamos: summary strip (Avance tile from md) plus two lender cards. */
+/** Same shapes as the page: total, quincena (phone), chart (desktop), lender rows. */
 export const LoansListSkeleton = () => (
-  <div className="space-y-3" aria-busy="true" aria-label="Cargando préstamos">
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Skeleton className="col-span-2 h-[5.5rem] rounded-2xl md:col-span-1" />
-      <Skeleton className="h-[5.5rem] rounded-2xl" />
-      <Skeleton className="h-[5.5rem] rounded-2xl" />
-      <Skeleton className="hidden h-[5.5rem] rounded-2xl md:block" />
+  <div
+    className="flex flex-col gap-3 xl:grid xl:grid-cols-6 xl:items-start xl:gap-4"
+    aria-busy="true"
+    aria-label="Cargando préstamos"
+  >
+    <div className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'space-y-3 p-3.5 xl:col-span-3 xl:h-full xl:p-5')}>
+      <Skeleton className="h-3 w-28" />
+      <Skeleton className="h-9 w-52" />
+      <Skeleton className="h-3.5 w-full rounded-full" />
+      <Skeleton className="h-3 w-40" />
     </div>
-    <PanelCardSkeleton bodyClassName="h-40" />
-    <PanelCardSkeleton bodyClassName="h-28" />
+    <Skeleton className="h-[4.75rem] rounded-2xl xl:hidden" />
+    <Skeleton className="h-64 rounded-2xl max-xl:hidden xl:col-span-3" />
+    <div className="flex flex-col gap-2.5 xl:col-span-4">
+      {Array.from({ length: 5 }, (_, index) => (
+        <div
+          key={index}
+          className={cn(
+            MONTHLY_LIQUID_PANEL_CLASS,
+            'flex h-[4.25rem] items-center gap-2.5 px-3 md:h-[4.5rem] md:px-4',
+          )}
+        >
+          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-20" />
+          </div>
+          <Skeleton className="h-5 w-24" />
+        </div>
+      ))}
+    </div>
+    <Skeleton className="h-72 rounded-2xl max-xl:hidden xl:col-span-2" />
   </div>
 );
