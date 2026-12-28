@@ -114,6 +114,57 @@ export function windowsSinceCreation(
   return windows.filter((window) => readWallClockYmd(window.end_date) >= createdYmd);
 }
 
+/** One change of `active`, `recurrent` or `frequency` in the audit log of a budget. */
+export type BudgetScheduleChange = {
+  /** Civil day of the change. */
+  ymd: string;
+  before: { active?: boolean; recurrent?: boolean };
+  after: { active?: boolean; recurrent?: boolean };
+  frequencyChanged: boolean;
+  /** First day of the period the budget resumed at, when the change moved it. */
+  startYmd: string | null;
+};
+
+/**
+ * Drops the windows that fall entirely while the budget was paused or did not
+ * repeat: pausing deletes its future periods, and resuming must not bring back
+ * the ones in between. Days and weeks from before a change of frequency are
+ * dropped too: that time was budgeted with the old one. (Not for BIWEEKLY, whose
+ * alignment replaces the old periods.) `changes` go from oldest to newest.
+ */
+export function windowsWhileRepeating(
+  windows: DateRange[],
+  frequency: BudgetFrequency,
+  changes: BudgetScheduleChange[],
+): DateRange[] {
+  const state = {
+    active: changes.find((c) => c.before.active !== undefined)?.before.active ?? true,
+    recurrent: changes.find((c) => c.before.recurrent !== undefined)?.before.recurrent ?? true,
+  };
+  /** Exclusive on both ends; '' is before any date. */
+  const stopped: Array<{ after: string; until: string }> = [];
+  let stoppedOn = state.active && state.recurrent ? null : '';
+  for (const change of changes) {
+    if (change.frequencyChanged && frequency !== 'BIWEEKLY') {
+      stopped.push({ after: '', until: change.startYmd ?? change.ymd });
+    }
+    Object.assign(state, change.after);
+    const repeating = state.active && state.recurrent;
+    if (!repeating) {
+      stoppedOn ??= change.ymd;
+    } else if (stoppedOn !== null) {
+      stopped.push({ after: stoppedOn, until: change.startYmd ?? change.ymd });
+      stoppedOn = null;
+    }
+  }
+  if (stopped.length === 0) return windows;
+  return windows.filter((window) => {
+    const start = readWallClockYmd(window.start_date);
+    const end = readWallClockYmd(window.end_date);
+    return !stopped.some((gap) => start > gap.after && end < gap.until);
+  });
+}
+
 /** Payday-aligned fortnight bounds for a named month (query-inclusive encoding). */
 export function getCalendarFortnightBoundsForMonth(
   year: number,

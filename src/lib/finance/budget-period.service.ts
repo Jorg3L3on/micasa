@@ -1,8 +1,10 @@
 import prisma from '@/lib/prisma';
 import {
+  addCalendarDays,
   calendarDayRange,
   endOfCalendarDay,
   formatCalendarDate,
+  fromDatabaseTimestamp,
   startOfCalendarDay,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
@@ -26,6 +28,8 @@ import {
   calendarWeeksOverlappingRange,
   readWallClockYmd,
   windowsSinceCreation,
+  windowsWhileRepeating,
+  type BudgetScheduleChange,
 } from '@/lib/finance/budget-period-windows';
 import { DomainError } from '@/lib/finance/domain-error';
 import {
@@ -123,6 +127,23 @@ async function loadBudgetForSnapshot(budgetId: number): Promise<SnapshotBudget |
   });
 }
 
+function snapshotAllocationRows<Amount>(
+  snapshotId: number,
+  budget: {
+    allocations: Array<Omit<SnapshotBudget['allocations'][number], 'amount'> & { amount: Amount }>;
+  },
+) {
+  return budget.allocations.map((allocation) => ({
+    snapshot_id: snapshotId,
+    wallet_id: allocation.wallet?.id ?? null,
+    wallet_name: allocation.wallet?.name ?? ANY_WALLET_LABEL,
+    category_id: allocation.category.id,
+    category_name: allocation.category.name,
+    category_icon: allocation.category.icon ?? null,
+    allocated_amount: allocation.amount,
+  }));
+}
+
 async function writePeriodSnapshot(
   tx: SnapshotTx,
   periodId: number,
@@ -151,15 +172,7 @@ async function writePeriodSnapshot(
   });
   if (budget.allocations.length > 0) {
     await tx.budgetPeriodSnapshotAllocation.createMany({
-      data: budget.allocations.map((allocation) => ({
-        snapshot_id: snapshot.id,
-        wallet_id: allocation.wallet?.id ?? null,
-        wallet_name: allocation.wallet?.name ?? ANY_WALLET_LABEL,
-        category_id: allocation.category.id,
-        category_name: allocation.category.name,
-        category_icon: allocation.category.icon ?? null,
-        allocated_amount: allocation.amount,
-      })),
+      data: snapshotAllocationRows(snapshot.id, budget),
     });
   }
 }
@@ -283,46 +296,183 @@ export async function generatePeriodsOnCreate(
   return total;
 }
 
+const windowKey = (budgetId: number, range: DateRange) =>
+  `${budgetId}:${readWallClockYmd(range.start_date)}:${readWallClockYmd(range.end_date)}`;
+
+type MissingWindow = DateRange & { budget_id: number };
+
+/** When each budget was paused, resumed, or changed how it repeats, from the audit log. */
+async function loadScheduleChanges(
+  budgetIds: number[],
+): Promise<Map<number, BudgetScheduleChange[]>> {
+  const rows = await prisma.auditLog.findMany({
+    where: {
+      entity_type: 'Budget',
+      entity_id: { in: budgetIds.map(String) },
+      action: 'UPDATE',
+      changed_fields: { hasSome: ['active', 'recurrent', 'frequency'] },
+    },
+    select: { entity_id: true, occurred_at: true, before: true, after: true },
+    orderBy: [{ occurred_at: 'asc' }, { id: 'asc' }],
+  });
+  const out = new Map<number, BudgetScheduleChange[]>();
+  for (const row of rows) {
+    const before = (row.before ?? {}) as Record<string, unknown>;
+    const after = (row.after ?? {}) as Record<string, unknown>;
+    const flags = (values: Record<string, unknown>) => ({
+      ...(typeof values.active === 'boolean' && { active: values.active }),
+      ...(typeof values.recurrent === 'boolean' && { recurrent: values.recurrent }),
+    });
+    const id = Number(row.entity_id);
+    const changes = out.get(id) ?? [];
+    changes.push({
+      ymd: formatCalendarDate(fromDatabaseTimestamp(row.occurred_at)),
+      before: flags(before),
+      after: flags(after),
+      frequencyChanged: 'frequency' in after,
+      // Stored as Mexico City wall clock, so the text starts with the civil day.
+      startYmd: typeof after.start_date === 'string' ? after.start_date.slice(0, 10) : null,
+    });
+    out.set(id, changes);
+  }
+  return out;
+}
+
+/**
+ * Inserts the windows with their snapshots in one transaction. It locks the
+ * budgets and reads their periods again, so two loads at once cannot create the
+ * same day or week twice.
+ */
+async function insertMissingPeriods(missing: MissingWindow[]): Promise<number> {
+  const budgetIds = [...new Set(missing.map((w) => w.budget_id))].sort((a, b) => a - b);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ANY(${budgetIds}) ORDER BY id FOR UPDATE`;
+    // Read after the lock: a budget paused or edited meanwhile no longer applies.
+    const budgets = await tx.budget.findMany({
+      where: { id: { in: budgetIds }, active: true, recurrent: true },
+      include: {
+        allocations: {
+          include: {
+            wallet: { select: { id: true, name: true } },
+            category: { select: { id: true, name: true, icon: true } },
+          },
+        },
+      },
+    });
+    const budgetById = new Map(budgets.map((budget) => [budget.id, budget]));
+    const stored = await tx.budgetPeriod.findMany({
+      where: {
+        budget_id: { in: budgetIds },
+        start_date: { lte: endOfCalendarDay(maxYmd(missing.map((w) => w.end_date))) },
+        end_date: { gte: startOfCalendarDay(minYmd(missing.map((w) => w.start_date))) },
+      },
+      select: { budget_id: true, start_date: true, end_date: true },
+    });
+    const storedKeys = new Set(stored.map((period) => windowKey(period.budget_id, period)));
+    const data = missing.filter(
+      (w) => budgetById.has(w.budget_id) && !storedKeys.has(windowKey(w.budget_id, w)),
+    );
+    if (data.length === 0) return 0;
+
+    const periods = await tx.budgetPeriod.createManyAndReturn({
+      data,
+      select: { id: true, budget_id: true },
+    });
+    const snapshots = await tx.budgetPeriodSnapshot.createManyAndReturn({
+      data: periods.map((period) => ({
+        budget_period_id: period.id,
+        budget_name: budgetById.get(period.budget_id)!.name,
+        total_amount: budgetById.get(period.budget_id)!.total_amount,
+      })),
+      select: { id: true, budget_period_id: true },
+    });
+    const budgetIdByPeriod = new Map(periods.map((period) => [period.id, period.budget_id]));
+    await tx.budgetPeriodSnapshotAllocation.createMany({
+      data: snapshots.flatMap((snapshot) =>
+        snapshotAllocationRows(
+          snapshot.id,
+          budgetById.get(budgetIdByPeriod.get(snapshot.budget_period_id)!)!,
+        ),
+      ),
+    });
+    return periods.length;
+  });
+}
+
+const minYmd = (dates: Date[]) => dates.map(readWallClockYmd).reduce((a, b) => (a < b ? a : b));
+const maxYmd = (dates: Date[]) => dates.map(readWallClockYmd).reduce((a, b) => (a > b ? a : b));
+
+/**
+ * Creates the periods each repeating budget is missing in a month, budget by
+ * budget: from the period it was created in, and not while it was paused or had
+ * another frequency. When nothing is missing it only reads (three queries,
+ * whatever the number of budgets).
+ */
 export async function generatePeriodsForMonth(
   year: number,
   month: number,
   ownerFilter: OwnerFilter,
 ): Promise<{ total: number }> {
   const budgets = await prisma.budget.findMany({
-    where: { ...ownerFilter, active: true, recurrent: true },
+    where: { ...ownerFilter, active: true, recurrent: true, frequency: { not: 'CUSTOM' } },
     select: { id: true, frequency: true, created_at: true },
   });
-
   if (budgets.length === 0) return { total: 0 };
 
-  const fortnights = await prisma.fortnight.findMany({
-    where: { ...ownerFilter, year, month },
-    select: { period: true, start_date: true, end_date: true },
-  });
+  const { first, second } = getCalendarFortnightBoundsForMonth(year, month);
+  const [fortnights, periods] = await Promise.all([
+    prisma.fortnight.findMany({
+      where: { ...ownerFilter, year, month },
+      select: { period: true },
+    }),
+    prisma.budgetPeriod.findMany({
+      where: {
+        budget_id: { in: budgets.map((budget) => budget.id) },
+        start_date: { lte: second.end_date },
+        end_date: { gte: first.start_date },
+      },
+      select: { budget_id: true, start_date: true, end_date: true },
+    }),
+  ]);
 
-  let total = 0;
+  // A week can fall in both quincenas: the key keeps it once.
+  const seen = new Set(periods.map((period) => windowKey(period.budget_id, period)));
+  const missingByBudget = new Map<number, DateRange[]>();
   for (const budget of budgets) {
-    if (budget.frequency === 'CUSTOM') continue;
-    for (const fortnight of fortnights) {
-      // Prefer year/month/period → canonical civil bounds so legacy Fortnight
-      // timestamps cannot poison WEEKLY/DAILY/BIWEEKLY window generation.
-      const windowSource = getCanonicalFortnightBounds(
-        year,
-        month,
-        fortnight.period,
-      );
+    for (const { period } of fortnights) {
+      // Canonical civil bounds, so legacy Fortnight timestamps cannot poison them.
       const windows = computeBudgetPeriodWindowsForFortnight(
         budget.frequency as BudgetFrequency,
-        windowSource,
+        getCanonicalFortnightBounds(year, month, period),
       );
-      total += await insertPeriods(
-        budget.id,
-        windowsSinceCreation(windows, budget.created_at),
-      );
+      for (const window of windowsSinceCreation(windows, budget.created_at)) {
+        const key = windowKey(budget.id, window);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        missingByBudget.set(budget.id, [...(missingByBudget.get(budget.id) ?? []), window]);
+      }
     }
   }
+  if (missingByBudget.size === 0) return { total: 0 };
 
-  return { total };
+  const changes = await loadScheduleChanges([...missingByBudget.keys()]);
+  const missing = budgets.flatMap(({ id, frequency }) =>
+    windowsWhileRepeating(
+      missingByBudget.get(id) ?? [],
+      frequency as BudgetFrequency,
+      changes.get(id) ?? [],
+    ).map((window) => ({ budget_id: id, ...window })),
+  );
+  if (missing.length === 0) return { total: 0 };
+  return { total: await insertMissingPeriods(missing) };
+}
+
+/** The quincena a stored range mostly covers (by its middle day). */
+function quincenaOfRange(range: DateRange): DateRange {
+  const start = readWallClockYmd(range.start_date);
+  const days = Math.round((range.end_date.getTime() - range.start_date.getTime()) / 86_400_000);
+  const ref = getCalendarFortnightRefForYmd(addCalendarDays(start, Math.floor(days / 2)));
+  return getCanonicalFortnightBounds(ref.year, ref.month, ref.period);
 }
 
 /**
@@ -364,7 +514,7 @@ async function reconcileBiweeklyCalendarAlignment(
 
   const budgets = await prisma.budget.findMany({
     where: { ...ownerFilter, active: true, frequency: 'BIWEEKLY' },
-    select: { id: true, start_date: true, end_date: true, created_at: true },
+    select: { id: true, start_date: true, end_date: true, recurrent: true },
   });
   if (budgets.length === 0) return;
 
@@ -406,6 +556,19 @@ async function reconcileBiweeklyCalendarAlignment(
       if (expectedWindows.some((window) => periodMatchesCalendarWindow(period, window))) {
         continue;
       }
+      if (!budget.recurrent) {
+        // Nothing would create its only period again: move it instead.
+        const quincena = quincenaOfRange(period);
+        const taken = periods.some(
+          (other) => other.id !== period.id && periodMatchesCalendarWindow(other, quincena),
+        );
+        if (!taken) {
+          if (!periodMatchesCalendarWindow(period, quincena)) {
+            await prisma.budgetPeriod.update({ where: { id: period.id }, data: quincena });
+          }
+          continue;
+        }
+      }
       toDelete.push(period.id);
     }
     if (toDelete.length > 0) {
@@ -414,10 +577,9 @@ async function reconcileBiweeklyCalendarAlignment(
       });
     }
 
-    await insertPeriods(
-      budget.id,
-      windowsSinceCreation(expectedWindows, budget.created_at),
-    );
+    // Only a repeating budget moves on to the next quincena; its missing
+    // periods are created by generatePeriodsForMonth.
+    if (!budget.recurrent) continue;
 
     // Keep template window on the current calendar fortnight when it falls in this month.
     const today = todayCalendarDate();
@@ -568,7 +730,7 @@ async function reconcileFixedRangeCalendarAlignment(
   }
 }
 
-/** Creates missing periods for a month when fortnights exist but no periods overlap yet. */
+/** Aligns the stored periods of a planned month and creates the missing ones. */
 export async function ensureBudgetPeriodsForMonth(
   ownerFilter: OwnerFilter,
   year: number,
@@ -579,40 +741,15 @@ export async function ensureBudgetPeriodsForMonth(
   if (inflight) return inflight;
 
   const run = (async () => {
-    const [fortnightCount, activeRecurrentCount] = await Promise.all([
-      prisma.fortnight.count({
-        where: { ...ownerFilter, year, month },
-      }),
-      prisma.budget.count({
-        where: {
-          ...ownerFilter,
-          active: true,
-          recurrent: true,
-          frequency: { not: 'CUSTOM' },
-        },
-      }),
-    ]);
+    const fortnightCount = await prisma.fortnight.count({
+      where: { ...ownerFilter, year, month },
+    });
     if (fortnightCount === 0) return;
 
     await reconcileBiweeklyCalendarAlignment(ownerFilter, year, month);
     await reconcileWeeklyCalendarAlignment(ownerFilter, year, month);
     await reconcileFixedRangeCalendarAlignment(ownerFilter, year, month, 'DAILY');
     await reconcileFixedRangeCalendarAlignment(ownerFilter, year, month, 'CUSTOM');
-
-    if (activeRecurrentCount === 0) return;
-
-    const { first, second } = getCalendarFortnightBoundsForMonth(year, month);
-    const monthStart = first.start_date;
-    const monthEnd = second.end_date;
-
-    const overlappingPeriodCount = await prisma.budgetPeriod.count({
-      where: {
-        start_date: { lte: monthEnd },
-        end_date: { gte: monthStart },
-        budget: { ...ownerFilter, active: true },
-      },
-    });
-    if (overlappingPeriodCount > 0) return;
 
     await generatePeriodsForMonth(year, month, ownerFilter);
   })().finally(() => {
@@ -704,9 +841,8 @@ export async function deleteFuturePeriods(
 }
 
 export async function listActivePeriods(ownerFilter: OwnerFilter, asOf: Date) {
-  const todayYmd = formatCalendarDate(asOf);
-  const year = Number(todayYmd.slice(0, 4));
-  const month = Number(todayYmd.slice(5, 7));
+  // The last day of a month already belongs to the 1ª quincena of the next one.
+  const { year, month } = getCalendarFortnightRefForYmd(todayCalendarDate(asOf));
   await ensureBudgetPeriodsForMonth(ownerFilter, year, month);
 
   const { start_date: todayStart, end_date: todayEnd } = activeDayBounds(asOf);
