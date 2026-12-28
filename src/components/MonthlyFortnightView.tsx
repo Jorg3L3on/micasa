@@ -72,6 +72,7 @@ type FortnightSummary = {
     templateSuggestedAmount: number | null;
     templateCategoryId: number | null;
     templateWalletId: number | null;
+    templateSource: string | null;
     walletId: number | null;
   }>;
   planningExpenseCount?: number;

@@ -218,7 +218,8 @@ export const createWalletSchema = z
 export const updateWalletSchema = z
   .object({
     name: requiredStringSchema.optional(),
-    amount: nonNegativeAmountSchema.optional(),
+    // Negative is allowed here; the service rejects it for goals and cards.
+    amount: z.number().optional(),
     credit_limit: nullableCreditLimitSchema.optional(),
     temporary_credit_limit: nullableCreditLimitSchema.optional(),
     type: paymentMethodType.optional(),

@@ -52,6 +52,7 @@ import {
   GLASS_TAB_ACTIVE_LABEL_CLASS,
   GLASS_TAB_TRACK_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
+import { IncomeFormFields } from '@/components/incomes/IncomeFormFields';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -565,125 +566,15 @@ export default function AddTransactionDialog({
                   <FormAmountHero value={field.value} onChange={field.onChange} />
                 )}
               />
-              <div className={OVERLAY_GROUPED_CARD_CLASS}>
-                <FormField
-                  control={incomeForm.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormGroupedRow label="Nombre">
-                      <div className="flex items-center gap-1">
-                        <FormControl>
-                          <Input
-                            placeholder="Ej. sueldo, reembolso"
-                            autoCapitalize="sentences"
-                            autoComplete="off"
-                            enterKeyHint="done"
-                            spellCheck
-                            className={OVERLAY_ROW_INPUT_CLASS}
-                            onKeyDown={saveOnEnter}
-                            {...field}
-                          />
-                        </FormControl>
-                        {field.value ? (
-                          <FieldClearButton
-                            label="Borrar nombre"
-                            onClear={() => field.onChange('')}
-                          />
-                        ) : null}
-                      </div>
-                    </FormGroupedRow>
-                  )}
-                />
-
-                <FormField
-                  control={incomeForm.control}
-                  name="date"
-                  render={({ field }) => (
-                    <FormGroupedRow label="Fecha">
-                      <DateStepper
-                        value={field.value}
-                        onChange={field.onChange}
-                      />
-                    </FormGroupedRow>
-                  )}
-                />
-
-                <FormField
-                  control={incomeForm.control}
-                  name="walletId"
-                  render={({ field }) => {
-                    const selected = incomeWallets.find(
-                      (pm) => pm.id === Number(field.value),
-                    );
-                    return (
-                      <FormGroupedRow label="Billetera">
-                        <Select
-                          value={field.value ? String(field.value) : undefined}
-                          onOpenChange={handleSelectOpenChange}
-                          onValueChange={(value) =>
-                            field.onChange(parseInt(value, 10))
-                          }
-                          disabled={loading || incomeWallets.length === 0}
-                        >
-                          <FormControl>
-                            <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS}>
-                              <SelectValue
-                                placeholder={walletPlaceholder(loading || loadFailed, incomeWallets)}
-                              >
-                                {selected ? (
-                                  <WalletIdentity
-                                    name={selected.name}
-                                    providerIconKey={selected.provider_icon_key}
-                                    iconClassName="h-8 w-8 rounded-lg"
-                                  />
-                                ) : null}
-                              </SelectValue>
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {incomeWallets.map((pm) => (
-                              <SelectItem key={pm.id} value={String(pm.id)}>
-                                <span className="flex w-full items-center justify-between gap-3">
-                                  <WalletIdentity
-                                    name={pm.name}
-                                    providerIconKey={pm.provider_icon_key}
-                                    iconClassName="h-5 w-5 rounded-md"
-                                  />
-                                  <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                                    {formatCurrency(pm.amount ?? 0)}
-                                  </span>
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormGroupedRow>
-                    );
-                  }}
-                />
-
-                <FormField
-                  control={incomeForm.control}
-                  name="categoryId"
-                  render={({ field }) => (
-                    <FormGroupedRow label="Categoría">
-                      <CategoryGroupedSelect
-                        categories={incomeCategories}
-                        value={field.value ? Number(field.value) : undefined}
-                        onValueChange={field.onChange}
-                        onOpenChange={handleSelectOpenChange}
-                        disabled={loading}
-                        includeCategoryId={
-                          field.value ? Number(field.value) : null
-                        }
-                        placeholder="Selecciona"
-                        ariaLabel="Categoría"
-                        triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
-                      />
-                    </FormGroupedRow>
-                  )}
-                />
-              </div>
+              <IncomeFormFields
+                form={incomeForm}
+                wallets={incomeWallets}
+                categories={incomeCategories}
+                loading={loading}
+                loadFailed={loadFailed}
+                onSelectOpenChange={handleSelectOpenChange}
+                onNameKeyDown={saveOnEnter}
+              />
             </div>
           </Form>
         </div>

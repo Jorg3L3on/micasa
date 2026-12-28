@@ -25,8 +25,6 @@ type EditFortnightAmountDialogProps = {
   onSave: (data: OverrideAmountFormValues) => Promise<void>;
   defaultAmount: number;
   fortnightLabel: string;
-  /** Income line being edited (e.g. "Nómina A"); omit for the fortnight total. */
-  sourceName?: string;
   error?: string | null;
 };
 
@@ -36,7 +34,6 @@ export default function EditFortnightAmountDialog({
   onSave,
   defaultAmount,
   fortnightLabel,
-  sourceName,
   error,
 }: EditFortnightAmountDialogProps) {
   const schema = useMemo(
@@ -65,16 +62,13 @@ export default function EditFortnightAmountDialog({
     onOpenChange(nextOpen);
   };
 
-  const title = sourceName ? `Modificar ${sourceName}` : 'Modificar ingresos';
-  const description = sourceName
-    ? `Modificar ${sourceName} en ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Solo aplica a esta quincena.`
-    : `Modificar ingresos de ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Este monto solo aplica a esta quincena.`;
+  const description = `Modificar ingresos de ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Este monto solo aplica a esta quincena.`;
 
   return (
     <ResponsiveOverlay
       open={open}
       onOpenChange={handleOpenChange}
-      title={title}
+      title="Modificar ingresos"
       description={description}
       busy={form.formState.isSubmitting}
     >
@@ -103,12 +97,6 @@ export default function EditFortnightAmountDialog({
                 )}
               />
             </div>
-            {sourceName ? (
-              <OverlayHint>
-                Solo cambia esta quincena. El ingreso programado y el saldo
-                no cambian.
-              </OverlayHint>
-            ) : null}
             <Button
               type="submit"
               disabled={form.formState.isSubmitting}

@@ -62,7 +62,7 @@ export const QuincenaChart = ({
   let maxP = 0;
   let maxN = 0;
   for (const u of units) {
-    for (const v of showBase ? [u.queda, u.sinCompra] : [u.queda]) {
+    for (const v of showBase ? [u.saldo, u.saldoSin] : [u.saldo]) {
       maxP = Math.max(maxP, v);
       maxN = Math.max(maxN, -v);
     }
@@ -75,7 +75,7 @@ export const QuincenaChart = ({
   const gap = units.length > 60 ? 1 : units.length > 30 ? 2 : 4;
   const selectedIndex = units.findIndex((u) => u.keys.some((k) => selectedKeys.has(k)));
   const selected = units[selectedIndex];
-  const bubble = selected ? formatMoney(selected.queda) : '';
+  const bubble = selected ? formatMoney(selected.saldo) : '';
   // Half of the bubble, so it stays inside the plot at both ends.
   const half = `${(bubble.length * 0.21 + 0.5).toFixed(2)}rem`;
   const canScrub = units.length <= SCRUB_LIMIT;
@@ -113,7 +113,7 @@ export const QuincenaChart = ({
               aria-hidden
               className={cn(
                 'absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-1.5 py-0.5 text-caption font-semibold tabular-nums shadow-panel',
-                selected.queda < 0 ? 'text-status-overdue' : 'text-foreground',
+                selected.saldo < 0 ? 'text-status-overdue' : 'text-foreground',
               )}
               style={{ left: `clamp(${half}, ${((selectedIndex + 0.5) / units.length) * 100}%, calc(100% - ${half}))` }}
             >
@@ -134,10 +134,10 @@ export const QuincenaChart = ({
           ))}
           <div className="absolute inset-x-0 top-0 flex" style={{ height: CHART_H, gap }}>
             {units.map((u) => {
-              const lo = Math.min(u.queda, u.sinCompra);
-              const hi = Math.max(u.queda, u.sinCompra);
+              const lo = Math.min(u.saldo, u.saldoSin);
+              const hi = Math.max(u.saldo, u.saldoSin);
               const sel = u.keys.some((k) => selectedKeys.has(k));
-              const title = `${u.label}: te ${u.queda < 0 ? 'faltarían' : 'quedarían'} ${formatMoney(Math.abs(u.queda))}${u.compra > 0 ? ` (sin la compra ${formatMoney(u.sinCompra)})` : ''}${u.estimated ? ' · estimado' : ''}`;
+              const title = `${u.label}: te ${u.saldo < 0 ? 'faltarían' : 'quedarían'} ${formatMoney(Math.abs(u.saldo))}${u.saldo !== u.saldoSin ? ` (sin la compra ${formatMoney(u.saldoSin)})` : ''}${u.estimated ? ' · estimado' : ''}`;
               return (
                 <button
                   key={u.key}
@@ -153,15 +153,15 @@ export const QuincenaChart = ({
                       'absolute inset-x-[14%] rounded-sm',
                       // Estimated quincenas are drawn hollow: they miss the expenses you have not registered yet.
                       u.estimated
-                        ? cn('border border-dashed', u.queda < 0 ? 'border-status-overdue bg-status-overdue/15' : 'border-primary/70 bg-primary/15')
-                        : u.queda < 0 ? 'bg-status-overdue' : 'bg-gradient-to-b from-[color-mix(in_oklch,var(--primary)_70%,white)] to-primary',
+                        ? cn('border border-dashed', u.saldo < 0 ? 'border-status-overdue bg-status-overdue/15' : 'border-primary/70 bg-primary/15')
+                        : u.saldo < 0 ? 'bg-status-overdue' : 'bg-gradient-to-b from-[color-mix(in_oklch,var(--primary)_70%,white)] to-primary',
                     )}
-                    style={{ top: u.queda >= 0 ? Y(u.queda) : y0, height: Math.max(2, Math.abs(u.queda) * scale) }}
+                    style={{ top: u.saldo >= 0 ? Y(u.saldo) : y0, height: Math.max(2, Math.abs(u.saldo) * scale) }}
                   />
-                  {showBase && u.compra > 0 ? (
+                  {showBase && u.saldo !== u.saldoSin ? (
                     <>
                       <span className={cn('absolute inset-x-[14%] rounded-sm border border-chart-2', u.estimated && 'opacity-50')} style={{ top: Y(hi), height: Math.max(2, (hi - lo) * scale), background: STRIPES }} />
-                      <span className="absolute inset-x-[2%] h-0.5 rounded-full bg-foreground" style={{ top: Y(u.sinCompra) - 1 }} />
+                      <span className="absolute inset-x-[2%] h-0.5 rounded-full bg-foreground" style={{ top: Y(u.saldoSin) - 1 }} />
                     </>
                   ) : null}
                   {u.keys.length > 1 && u.redCount > 0 ? <span className="absolute left-1/2 top-9 size-1.5 -translate-x-1/2 rounded-full bg-status-overdue" /> : null}
@@ -198,9 +198,10 @@ const LineRow = ({ name, meta, amount, tone }: { name: string; meta: string; amo
 
 const QuincenaDetail = ({ row, showBase, inset = true }: { row: QuincenaRow; showBase: boolean; inset?: boolean }) => {
   const [showAllLines, setShowAllLines] = useState(false);
+  const red = row.saldo < 0;
   const status =
-    row.queda < 0
-      ? row.sinCompra >= 0 ? 'queda en rojo por la compra' : 'ya estaba en rojo sin la compra'
+    red
+      ? row.saldoSin >= 0 ? 'queda en rojo por la compra' : 'ya estaba en rojo sin la compra'
       : row.compra > 0 ? 'la compra cabe aquí' : 'esta compra no tiene pagos aquí';
   return (
     <div className={cn(inset && PANEL_INSET_CLASS, 'p-3')}>
@@ -213,9 +214,13 @@ const QuincenaDetail = ({ row, showBase, inset = true }: { row: QuincenaRow; sho
           <p className="mt-0.5 text-caption text-muted-foreground">{quincenaRange(row)} · {status}</p>
         </div>
         <div className="sm:text-right">
-          <p className="text-caption text-muted-foreground">{row.queda < 0 ? 'Te faltarían' : 'Te quedarían'}</p>
-          <p className={cn('text-2xl font-bold tabular-nums', row.queda < 0 ? 'text-status-overdue' : 'text-status-success')}>{formatMoney(Math.abs(row.queda))}</p>
-          {showBase ? <p className="text-caption text-muted-foreground">{C.colSin}: {keepSign(formatMoney(row.sinCompra))}</p> : null}
+          <p className="text-caption text-muted-foreground">{red ? 'Te faltarían en tus cuentas' : 'Te quedarían en tus cuentas'}</p>
+          <p className={cn('text-2xl font-bold tabular-nums', red ? 'text-status-overdue' : 'text-status-success')}>{formatMoney(Math.abs(row.saldo))}</p>
+          {showBase ? <p className="text-caption text-muted-foreground">{C.colSin}: {keepSign(formatMoney(row.saldoSin))}</p> : null}
+          <p className="mt-1 text-caption text-muted-foreground">
+            {C.onlyThis}: {keepSign(formatMoney(row.queda))}
+            {showBase && row.compra > 0 ? ` · ${C.colSin.toLowerCase()} ${keepSign(formatMoney(row.sinCompra))}` : ''}
+          </p>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
@@ -354,8 +359,8 @@ export const QuincenaTable = ({ result, selectedKey, onSelect, dimmed }: Props) 
                   <span className="text-right tabular-nums text-status-income">{formatMoney(u.entra)}</span>
                   <span className="text-right tabular-nums text-muted-foreground">{formatMoney(u.comprometido)}</span>
                   <span className={cn('text-right tabular-nums', u.compra > 0 ? 'text-chart-2' : 'text-muted-foreground/60')}>{u.compra > 0 ? formatMoney(u.compra) : '—'}</span>
-                  <span className={cn('text-right font-bold tabular-nums', u.queda < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.queda)}</span>
-                  <span className="text-right tabular-nums text-muted-foreground">{formatMoney(u.sinCompra)}</span>
+                  <span className={cn('text-right font-bold tabular-nums', u.saldo < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.saldo)}</span>
+                  <span className="text-right tabular-nums text-muted-foreground">{formatMoney(u.saldoSin)}</span>
                 </button>
                 {renderDetail(u)}
               </div>
@@ -374,9 +379,9 @@ export const QuincenaTable = ({ result, selectedKey, onSelect, dimmed }: Props) 
             >
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 text-sm font-semibold">{u.label}{u.estimated ? <StatusChip tone="neutral">{C.estimated}</StatusChip> : null}</span>
-                <span className="block text-caption text-muted-foreground">{u.compra > 0 ? keepSign(`Esta compra ${formatMoney(u.compra)} · sin ella ${formatMoney(u.sinCompra)}`) : C.noPaymentsHere}</span>
+                <span className="block text-caption text-muted-foreground">{u.compra > 0 ? keepSign(`Esta compra ${formatMoney(u.compra)} · sin ella ${formatMoney(u.saldoSin)}`) : C.noPaymentsHere}</span>
               </span>
-              <span className={cn('shrink-0 text-base font-bold tabular-nums', u.queda < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.queda)}</span>
+              <span className={cn('shrink-0 text-base font-bold tabular-nums', u.saldo < 0 ? 'text-status-overdue' : 'text-foreground')}>{formatMoney(u.saldo)}</span>
             </button>
             {renderDetail(u)}
           </div>

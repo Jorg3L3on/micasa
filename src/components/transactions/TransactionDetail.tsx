@@ -5,6 +5,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import EditExpenseAmountDialog from '@/components/EditExpenseAmountDialog';
+import { IncomeDialogs } from '@/components/incomes/IncomeDialogs';
 import { CategoryLabel } from '@/components/categories/CategoryLabel';
 import { Money } from '@/components/money';
 import {
@@ -12,7 +13,6 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_SECONDARY_BUTTON_CLASS,
-  OverlayHint,
 } from '@/components/overlay/overlay-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,7 @@ type TransactionDetailProps = {
 
 const VALUE_CLASS = 'block min-w-0 text-right text-sm [overflow-wrap:anywhere]';
 
-/** One row of Operaciones: what it is, plus Editar and Eliminar for an expense. */
+/** One row of Operaciones: what it is, plus Editar and Eliminar. */
 export const TransactionDetail = ({
   row,
   step,
@@ -132,32 +132,26 @@ export const TransactionDetail = ({
             ) : null}
           </div>
 
-          {isExpense ? (
-            <>
-              <Button
-                type="button"
-                className={OVERLAY_PRIMARY_BUTTON_CLASS}
-                onClick={() => goTo('edit')}
-              >
-                <Pencil aria-hidden />
-                Editar
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className={cn(
-                  OVERLAY_SECONDARY_BUTTON_CLASS,
-                  'text-destructive hover:text-destructive',
-                )}
-                onClick={() => goTo('delete')}
-              >
-                <Trash2 aria-hidden />
-                Eliminar
-              </Button>
-            </>
-          ) : (
-            <OverlayHint>Los ingresos solo se pueden consultar aquí.</OverlayHint>
-          )}
+          <Button
+            type="button"
+            className={OVERLAY_PRIMARY_BUTTON_CLASS}
+            onClick={() => goTo('edit')}
+          >
+            <Pencil aria-hidden />
+            Editar
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={cn(
+              OVERLAY_SECONDARY_BUTTON_CLASS,
+              'text-destructive hover:text-destructive',
+            )}
+            onClick={() => goTo('delete')}
+          >
+            <Trash2 aria-hidden />
+            Eliminar
+          </Button>
         </div>
       </ResponsiveOverlay>
 
@@ -187,7 +181,14 @@ export const TransactionDetail = ({
             error={error}
           />
         </>
-      ) : null}
+      ) : (
+        <IncomeDialogs
+          incomeId={row.id}
+          step={step === 'view' ? null : step}
+          onStepChange={onStepChange}
+          onChanged={onChanged}
+        />
+      )}
     </>
   );
 };

@@ -6,6 +6,7 @@ import type { FinanceContextType } from '@/types/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ToggleField } from '@/components/ui/toggle';
 import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -30,9 +31,10 @@ export type WalletBalanceDialogProps = {
   onSuccess: (newAmount: number) => void;
   /**
    * `credit`: saldo utilizado en TC / tienda (no crea movimientos).
-   * `funding` (default): efectivo / débito.
+   * `funding` (default): efectivo / débito; solo aquí el saldo puede ser negativo.
+   * `goal`: lo ahorrado en una meta.
    */
-  variant?: 'funding' | 'credit';
+  variant?: 'funding' | 'credit' | 'goal';
   /** Si la tarjeta tiene límite, no permitir deuda mayor al límite. */
   creditLimit?: number | null;
 };
@@ -56,15 +58,21 @@ export default function WalletBalanceDialog({
   const [balanceInput, setBalanceInput] = useState<number | null>(null);
   const [savingBalance, setSavingBalance] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Efectivo / débito: el saldo puede quedar debajo de cero. */
+  const [negative, setNegative] = useState(false);
+
+  const isCredit = variant === 'credit';
+  const canBeNegative = variant === 'funding';
+  /** Money in the user's favor on a card (or a goal below zero): no positive figure stands for it. */
+  const belowZero = currentAmount < 0 && !canBeNegative;
 
   useEffect(() => {
     if (!open) return;
-    // A negative balance is not a valid new value: the field starts empty.
-    setBalanceInput(currentAmount < 0 ? null : currentAmount);
+    setBalanceInput(belowZero ? null : Math.abs(currentAmount));
+    setNegative(currentAmount < 0);
     setError(null);
-  }, [open, currentAmount]);
+  }, [open, currentAmount, belowZero]);
 
-  const isCredit = variant === 'credit';
   const dialogTitle = isCredit ? 'Ajustar deuda' : 'Ajustar saldo';
   const dialogDescription = isCredit
     ? `${walletName} — deuda actual en libros: ${formatCurrency(currentAmount)}. No registra movimientos ni pagos: solo alinea el saldo utilizado con el emisor si difiere de compras y pagos cargados en MiCasa.`
@@ -72,9 +80,11 @@ export default function WalletBalanceDialog({
   const amountLabel = isCredit ? 'Nueva deuda' : 'Nuevo saldo';
 
   const handleSaveBalance = useCallback(async () => {
-    const parsed = balanceInput;
-    if (parsed == null || !Number.isFinite(parsed) || parsed < 0) {
-      setError('Escribe un saldo de cero o más.');
+    const magnitude = balanceInput;
+    const parsed =
+      magnitude != null && negative && canBeNegative ? -magnitude : magnitude;
+    if (parsed == null || !Number.isFinite(parsed)) {
+      setError('Escribe un monto válido.');
       return;
     }
 
@@ -110,9 +120,11 @@ export default function WalletBalanceDialog({
     }
   }, [
     balanceInput,
+    canBeNegative,
     context,
     creditLimit,
     isCredit,
+    negative,
     onOpenChange,
     onSuccess,
     walletId,
@@ -149,6 +161,29 @@ export default function WalletBalanceDialog({
             ariaLabel={isCredit ? 'Nueva deuda utilizada' : 'Nuevo saldo'}
           />
         </div>
+
+        {canBeNegative ? (
+          <div className={`${OVERLAY_GROUPED_CARD_CLASS} px-3 py-2`}>
+            <ToggleField
+              label="Saldo negativo"
+              helper="Actívalo si debes dinero en esta cuenta."
+              checked={negative}
+              disabled={savingBalance}
+              onCheckedChange={(next) => {
+                setNegative(next);
+                setError(null);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {belowZero ? (
+          <OverlayHint>
+            {isCredit
+              ? `Tienes ${formatCurrency(-currentAmount)} a favor en esta tarjeta. Escribe una deuda solo si quieres reemplazar ese saldo.`
+              : `Esta meta está ${formatCurrency(-currentAmount)} debajo de cero. Escribe lo que tienes ahorrado.`}
+          </OverlayHint>
+        ) : null}
 
         {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
         {balanceInput === 0 && currentAmount !== 0 ? (

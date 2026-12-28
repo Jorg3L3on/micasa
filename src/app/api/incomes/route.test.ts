@@ -59,7 +59,7 @@ vi.mock('@/lib/finance/wallet-accounting', async (importOriginal) => {
   };
 });
 
-import { POST, PUT } from './route';
+import { DELETE, POST, PUT } from './route';
 import {
   INCOME_WALLET_REQUIRED_MESSAGE,
   INCOME_WALLET_TYPE_MESSAGE,
@@ -331,4 +331,70 @@ describe('POST /api/incomes credited', () => {
       expect(applyWalletAmountDelta).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('DELETE /api/incomes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getOwnerContext.mockResolvedValue(ownerContext);
+  });
+
+  it('reverses the wallet credit and deletes the income', async () => {
+    incomeFindFirst.mockResolvedValue({
+      id: 12,
+      amount: 500,
+      source: 'Nómina',
+      wallet_id: 3,
+      wallet_credited: true,
+    });
+    const tx = {
+      income: { findFirst: incomeFindFirst, delete: vi.fn().mockResolvedValue({}) },
+    };
+    transactionFn.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+
+    const res = await DELETE(
+      new Request('http://localhost/api/incomes?id=12', {
+        method: 'DELETE',
+      }) as Parameters<typeof DELETE>[0],
+    );
+
+    expect(res.status).toBe(200);
+    expect(applyWalletAmountDelta).toHaveBeenCalledWith(tx, 3, -500);
+    expect(tx.income.delete).toHaveBeenCalledWith({
+      where: { id: 12, amount: 500, wallet_id: 3, wallet_credited: true },
+    });
+  });
+
+  it.each([
+    ['the manual override', { source: '__OVERRIDE__' }, /ajuste manual/],
+    ['an income from a transfer', { transferAsHouse: { id: 4 } }, /transferencia/],
+  ])('keeps %s and moves nothing', async (_label, extra, message) => {
+    incomeFindFirst.mockResolvedValue({
+      id: 12, amount: 500, source: 'Nómina', wallet_id: 3, wallet_credited: true, ...extra,
+    });
+    const tx = { income: { findFirst: incomeFindFirst, delete: vi.fn() } };
+    transactionFn.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    const res = await DELETE(
+      new Request('http://localhost/api/incomes?id=12', {
+        method: 'DELETE',
+      }) as Parameters<typeof DELETE>[0],
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(message);
+    expect(tx.income.delete).not.toHaveBeenCalled();
+    expect(applyWalletAmountDelta).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the income does not exist', async () => {
+    incomeFindFirst.mockResolvedValue(null);
+    transactionFn.mockImplementation(async (fn: (t: unknown) => unknown) =>
+      fn({ income: { findFirst: incomeFindFirst } }),
+    );
+    const res = await DELETE(
+      new Request('http://localhost/api/incomes?id=99', {
+        method: 'DELETE',
+      }) as Parameters<typeof DELETE>[0],
+    );
+    expect(res.status).toBe(404);
+  });
 });

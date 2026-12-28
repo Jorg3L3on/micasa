@@ -5,7 +5,6 @@ import { toast } from 'sonner';
 import WalletForm from '@/components/WalletForm';
 import { GoalCloseDialog, type GoalCloseAction } from '@/components/wallets/GoalCloseDialog';
 import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
-import WalletQuickIncomeDialog from '@/components/wallets/WalletQuickIncomeDialog';
 import WalletTransferDialog from '@/components/wallets/WalletTransferDialog';
 import type { GoalWallet } from '@/components/wallets/goal-view';
 import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
@@ -142,11 +141,11 @@ export const useGoalActions = ({
   const dialogs =
     dialog && goal ? (
       <>
-        <WalletQuickIncomeDialog
+        <WalletTransferDialog
           open={isShown('save')}
           onOpenChange={setIsOpen}
-          walletId={goal.id}
-          walletName={goal.name}
+          wallets={wallets}
+          defaultToWalletId={goal.id}
           context={context}
           onSuccess={async () => {
             await reload();
@@ -166,6 +165,7 @@ export const useGoalActions = ({
           walletId={goal.id}
           walletName={goal.name}
           currentAmount={goal.amount}
+          variant="goal"
           context={context}
           onSuccess={() => void reload()}
         />

@@ -50,6 +50,8 @@ export type WalletTransferDialogProps = {
   wallets: WalletTransferOption[];
   /** Pre-select source wallet when opened from a card/detail. */
   defaultFromWalletId?: number | null;
+  /** Pre-select the destination (e.g. "Ahorrar" on a goal). */
+  defaultToWalletId?: number | null;
   context: FinanceContextType;
   onSuccess: () => Promise<void> | void;
 };
@@ -99,6 +101,7 @@ const WalletTransferDialog = ({
   onOpenChange,
   wallets,
   defaultFromWalletId = null,
+  defaultToWalletId = null,
   context,
   onSuccess,
 }: WalletTransferDialogProps) => {
@@ -133,11 +136,18 @@ const WalletTransferDialog = ({
       defaultFromWalletId != null &&
       fundingWallets.some((w) => w.id === defaultFromWalletId)
         ? defaultFromWalletId
-        : fundingWallets[0]?.id;
+        : fundingWallets.find(
+            (w) => w.id !== defaultToWalletId && !isGoalWalletType(w.type),
+          )?.id ?? fundingWallets.find((w) => w.id !== defaultToWalletId)?.id;
     setFromWalletId(preferredFrom != null ? String(preferredFrom) : '');
-    // The destination is never guessed: money sent to the wrong one is hard to spot.
-    setToWalletId('');
-  }, [open, defaultFromWalletId, fundingWallets]);
+    // The destination is only preset when the caller names it (Ahorrar on a goal).
+    setToWalletId(
+      defaultToWalletId != null &&
+        fundingWallets.some((w) => w.id === defaultToWalletId)
+        ? String(defaultToWalletId)
+        : '',
+    );
+  }, [open, defaultFromWalletId, defaultToWalletId, fundingWallets]);
 
   const fromWallet = fundingWallets.find((w) => String(w.id) === fromWalletId);
   const toWallet = fundingWallets.find((w) => String(w.id) === toWalletId);
@@ -201,6 +211,7 @@ const WalletTransferDialog = ({
   };
 
   const canTransfer = fundingWallets.length >= 2;
+  const savingInto = wallets.find((w) => w.id === defaultToWalletId);
 
   const renderFormBody = (
     handleSelectOpenChange: (nextOpen: boolean) => void,
@@ -208,8 +219,9 @@ const WalletTransferDialog = ({
     <div className="flex flex-col gap-3">
       {!canTransfer ? (
         <OverlayHint>
-          Necesitas al menos dos billeteras activas de efectivo o débito, o una
-          meta, para transferir.
+          {savingInto
+            ? `Para ahorrar en ${savingInto.name} necesitas otra cuenta de donde sacar el dinero. Agrega o activa una billetera de efectivo o débito.`
+            : 'Necesitas al menos dos billeteras activas de efectivo o débito, o una meta, para transferir.'}
         </OverlayHint>
       ) : (
         <>

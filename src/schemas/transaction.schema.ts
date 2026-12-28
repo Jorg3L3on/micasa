@@ -137,7 +137,7 @@ export const quickExpenseSchema = z
   .refine(
     (data) => data.paymentMethodId != null && data.paymentMethodId > 0,
     {
-      message: 'Selecciona la billetera de efectivo o débito',
+      message: 'Selecciona la billetera o tarjeta',
       path: ['paymentMethodId'],
     },
   );

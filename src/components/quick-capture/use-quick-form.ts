@@ -3,14 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { useFinanceContext } from '@/context/finance-context';
-import { isGoalWalletType } from '@/domain/payment-method';
+import { isCreditOrStoreCardWalletType, isGoalWalletType } from '@/domain/payment-method';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import type { QuickExpenseFormValues, QuickIncomeFormValues } from '@/schemas/transaction.schema';
 import type { CategoryOption, PaymentMethodOption } from '@/types/catalog';
 
 /** Categories plus cash and debit wallets, read each time the sheet opens. */
-export const useQuickCatalogs = (open: boolean, categoriesPath: string) => {
+export const useQuickCatalogs = (
+  open: boolean,
+  categoriesPath: string,
+  /** Expenses can be charged to a card; incomes cannot land on one. */
+  options: { includeCards?: boolean } = {},
+) => {
+  const includeCards = options.includeCards === true;
   const { context } = useFinanceContext();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,9 +55,12 @@ export const useQuickCatalogs = (open: boolean, categoriesPath: string) => {
     () =>
       (paymentMethods ?? []).filter(
         (pm) =>
-          !isGoalWalletType(pm.type) && (pm.type === 'CASH' || pm.type === 'DEBIT_CARD'),
+          !isGoalWalletType(pm.type) &&
+          (pm.type === 'CASH' ||
+            pm.type === 'DEBIT_CARD' ||
+            (includeCards && isCreditOrStoreCardWalletType(pm.type))),
       ),
-    [paymentMethods],
+    [paymentMethods, includeCards],
   );
 
   return {

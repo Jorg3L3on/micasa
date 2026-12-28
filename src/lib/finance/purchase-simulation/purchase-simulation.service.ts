@@ -39,9 +39,9 @@ const overlapDays = (start: string, end: string, from: string, to: string): numb
 };
 
 /**
- * One created quincena as Panel computes it: incomes recorded in it (today's
- * leaves out the ones already credited to a wallet, which today's balance
- * already holds), unpaid planning rows (gastos, pending card dues, wallet loan
+ * One created quincena as Panel computes it: incomes recorded in it (leaving out
+ * the ones already credited to a wallet, even ahead of time: today's balance
+ * already holds them), unpaid planning rows (gastos, pending card dues, wallet loan
  * cuotas; cuotas a meses excluded) and payroll deductions.
  */
 const panelQuincenas = async (
@@ -49,15 +49,13 @@ const panelQuincenas = async (
   refs: CalendarFortnightRef[],
   idByKey: Map<string, number>,
   todayYmd: string,
-  currentKey: string,
 ): Promise<BaselineFlow[]> => {
   const out: BaselineFlow[] = [];
   for (let i = 0; i < refs.length; i += 4) {
     const batch = refs.slice(i, i + 4);
     const results = await Promise.all(
       batch.map(async (ref) => {
-        const key = quincenaKey(ref);
-        const id = idByKey.get(key)!;
+        const id = idByKey.get(quincenaKey(ref))!;
         const params = {
           ownerFilter,
           year: String(ref.year),
@@ -69,11 +67,9 @@ const panelQuincenas = async (
         const [summary, rows, credited] = await Promise.all([
           getReportSummary(params),
           listPlanningTransactions({ ...params, type: 'expense' }),
-          key === currentKey
-            ? prisma.income.findMany({ where: { ...ownerFilter, fortnight_id: id, wallet_credited: true }, select: { id: true } })
-            : Promise.resolve([] as { id: number }[]),
+          prisma.income.findMany({ where: { ...ownerFilter, fortnight_id: id, wallet_credited: true }, select: { id: true } }),
         ]);
-        return { ref, key, summary, rows, creditedIds: new Set(credited.map((c) => c.id)) };
+        return { ref, summary, rows, creditedIds: new Set(credited.map((c) => c.id)) };
       }),
     );
     for (const { ref, summary, rows, creditedIds } of results) {
@@ -184,7 +180,7 @@ export const loadSimulationBaseline = async (
     fortnights.map((f) => [quincenaKey({ year: f.year, month: f.month, period: f.period }), f.id]),
   );
   const createdInRange = refs.filter((r) => createdKeys.has(quincenaKey(r)));
-  const panelRows = await panelQuincenas(ownerFilter, createdInRange, fortnightIdByKey, todayYmd, firstKey);
+  const panelRows = await panelQuincenas(ownerFilter, createdInRange, fortnightIdByKey, todayYmd);
   baseline.push(...panelRows);
 
   const walletName = new Map(wallets.map((w) => [w.id, w]));
@@ -274,6 +270,9 @@ export const loadSimulationBaseline = async (
     flows: baseline,
     created_keys: [...createdKeys],
     card_consumption: consumption,
+    opening_balance: cents(
+      wallets.reduce((sum, w) => (w.isCard ? sum : sum + (w.balance ?? 0)), 0),
+    ),
   };
 };
 
