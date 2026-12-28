@@ -386,10 +386,19 @@ const DaySheetBody = ({
         </OverlayHint>
       ) : null}
 
-      <OverlayHint>
-        Aquí solo consultas. Para registrar un pago, búscalo en el Panel, en
-        «Gastos de la quincena».
-      </OverlayHint>
+      {items.some((item) => item.type !== 'template') ? (
+        <OverlayHint>
+          Aquí solo consultas. Para registrar un pago, búscalo en el Panel, en
+          «Gastos de la quincena».
+        </OverlayHint>
+      ) : null}
+      {items.some((item) => item.type === 'template') ? (
+        <OverlayHint>
+          Los gastos fijos de esta lista aún no están en su quincena. Para
+          agregarlos, abre el menú ⋯ del Panel y elige «Regenerar desde
+          plantillas».
+        </OverlayHint>
+      ) : null}
     </div>
   );
 };
