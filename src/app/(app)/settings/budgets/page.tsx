@@ -214,6 +214,7 @@ const BudgetMenu = ({
 
 const BudgetRow = ({
   period,
+  closed,
   expanded,
   onToggle,
   actions,
@@ -221,6 +222,8 @@ const BudgetRow = ({
   expenseCache,
 }: {
   period: BudgetPeriodItem;
+  /** From the history: its adjustment can no longer be removed. */
+  closed: boolean;
   expanded: boolean;
   onToggle: () => void;
   actions: BudgetActions;
@@ -256,7 +259,7 @@ const BudgetRow = ({
       </span>
       {period.adjustment ? (
         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <StatusChip tone="info">Ajustado esta quincena</StatusChip>
+          <StatusChip tone="info">{closed ? 'Ajustado' : 'Ajustado esta quincena'}</StatusChip>
           {period.template_amount != null
             ? `Normalmente ${formatCurrency(period.template_amount)}`
             : null}
@@ -274,7 +277,7 @@ const BudgetRow = ({
       name={period.name}
       recurrent={period.recurrent}
       active={period.active}
-      adjusted={period.adjustment != null}
+      adjusted={!closed && period.adjustment != null}
       actions={actions}
       className="absolute right-1 top-1 sm:right-2"
     />
@@ -423,27 +426,11 @@ export default function BudgetsPage() {
         const year = Number(month.slice(0, 4));
         const monthNumber = Number(month.slice(5, 7));
         const history = await fetchBudgetHistory(year, monthNumber, context);
-        periodsResult = history.flatMap((group) =>
-          group.periods.map((period) => ({
-            ...period,
-            budget_id: group.budget_id,
-            active: false,
-            recurrent: false,
-          })),
-        );
+        periodsResult = history.flatMap((group) => group.periods);
       }
       const templatesResult = await templatesPromise;
       if (isStale()) return;
       setTemplates(templatesResult);
-      if (status === 'history') {
-        // History periods do not say if their budget is recurrent or still active.
-        const byId = new Map(templatesResult.map((template) => [template.id, template]));
-        periodsResult = periodsResult.map((period) => ({
-          ...period,
-          active: byId.get(period.budget_id)?.active ?? false,
-          recurrent: byId.get(period.budget_id)?.recurrent ?? false,
-        }));
-      }
       setPeriods(periodsResult);
       setLoadFailed(false);
     } catch (err) {
@@ -715,6 +702,7 @@ export default function BudgetsPage() {
             <BudgetRow
               key={period.period_id}
               period={period}
+              closed={status === 'history'}
               expanded={expandedPeriodId === period.period_id}
               onToggle={() =>
                 setExpandedPeriodId((current) =>

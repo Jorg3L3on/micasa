@@ -783,10 +783,9 @@ export async function ensureBudgetPeriodsForMonth(
 
 /**
  * Creates the periods a budget still misses, from the month it was created in to
- * the current one. Called before its frequency changes: afterwards nothing would
- * know how the months nobody opened were budgeted.
+ * the current one.
  */
-export async function ensureBudgetPeriodsUntilToday(
+async function ensureBudgetPeriodsUntilToday(
   ownerFilter: OwnerFilter,
   createdAt: Date,
 ): Promise<void> {
@@ -806,6 +805,29 @@ export async function ensureBudgetPeriodsUntilToday(
   for (const { year, month } of planned) {
     await ensureBudgetPeriodsForMonth(ownerFilter, year, month);
   }
+}
+
+/**
+ * Saves how the budget's closed periods were budgeted, before an edit: the months
+ * nobody had opened, and any closed period stored without its amounts.
+ * Afterwards only the new amounts would be known.
+ */
+export async function saveClosedPeriods(
+  ownerFilter: OwnerFilter,
+  budget: { id: number; active: boolean; recurrent: boolean; created_at: Date },
+): Promise<void> {
+  if (budget.active && budget.recurrent) {
+    await ensureBudgetPeriodsUntilToday(ownerFilter, budget.created_at);
+  }
+  const unsaved = await prisma.budgetPeriod.findMany({
+    where: {
+      budget_id: budget.id,
+      end_date: { lt: startOfCalendarDay(todayCalendarDate()) },
+      snapshot: { is: null },
+    },
+    select: { id: true },
+  });
+  for (const period of unsaved) await syncPeriodSnapshot(period.id, budget.id);
 }
 
 /**
@@ -1159,6 +1181,17 @@ export async function listHistoryPeriods(
     orderBy: [{ budget_id: 'asc' }, { start_date: 'asc' }],
   });
 
+  const [first, second] = await Promise.all([
+    loadAdjustmentsForQuincena(ownerFilter, { year, month, period: 'FIRST' }),
+    loadAdjustmentsForQuincena(ownerFilter, { year, month, period: 'SECOND' }),
+  ]);
+  /** An adjustment belongs to a whole quincena, so only to a period that is one. */
+  const adjustmentOf = (period: (typeof periods)[number]) => {
+    if (!periodFitsFrequency(period, 'BIWEEKLY')) return null;
+    const ref = getCalendarFortnightRefForYmd(readWallClockYmd(period.start_date));
+    return (ref.period === 'FIRST' ? first : second).get(period.budget.id) ?? null;
+  };
+
   const grouped = new Map<
     number,
     {
@@ -1166,92 +1199,20 @@ export async function listHistoryPeriods(
       name: string;
       frequency: string;
       allocated_amount: number;
-      periods: Array<{
-        period_id: number;
-        name: string;
-        frequency: string;
-        start_date: string;
-        end_date: string;
-        allocated_amount: number;
-        spent_amount: number;
-        remaining_amount: number;
-        allocations: Array<{
-          id: number;
-          wallet_id: number | null;
-          wallet_name: string;
-          category_id: number;
-          category_name: string;
-          category_icon: string | null;
-          amount: number;
-          spent_amount: number;
-        }>;
-      }>;
+      periods: Array<Awaited<ReturnType<typeof mapBudgetPeriodItem>>>;
     }
   >();
-
   for (const period of periods) {
-    const { budget } = period;
-    if (!grouped.has(budget.id)) {
-      grouped.set(budget.id, {
-        budget_id: budget.id,
-        name: period.snapshot?.budget_name ?? budget.name,
-        frequency: budget.frequency,
-        allocated_amount: Number(period.snapshot?.total_amount ?? budget.total_amount),
-        periods: [],
-      });
-    }
-
-    const snapshotAllocations =
-      period.snapshot?.allocations ??
-      budget.allocations.map((allocation) => ({
-        id: allocation.id,
-        wallet_id: allocation.wallet_id,
-        wallet_name: allocation.wallet?.name ?? ANY_WALLET_LABEL,
-        category_id: allocation.category_id,
-        category_name: allocation.category.name,
-        category_icon: allocation.category.icon ?? null,
-        allocated_amount: allocation.amount,
-      }));
-    const allocationInputs = snapshotAllocations.map((a) => ({
-      wallet_id: a.wallet_id,
-      category_id: a.category_id,
-      amount: Number(a.allocated_amount),
-    }));
-
-    const spend =
-      allocationInputs.length > 0
-        ? await computePeriodSpendByAllocations(
-            prisma,
-            allocationInputs,
-            {
-              start_date: period.start_date,
-              end_date: period.end_date,
-            },
-            ownerFilter,
-          )
-        : { total_spent: 0, by_allocation: [] };
-
-    const allocatedAmount = Number(period.snapshot?.total_amount ?? budget.total_amount);
-    grouped.get(budget.id)!.periods.push({
-      period_id: period.id,
-      name: period.snapshot?.budget_name ?? budget.name,
-      frequency: budget.frequency,
-      start_date: period.start_date.toISOString(),
-      end_date: period.end_date.toISOString(),
-      allocated_amount: allocatedAmount,
-      spent_amount: spend.total_spent,
-      remaining_amount: allocatedAmount - spend.total_spent,
-      allocations: snapshotAllocations.map((a, index) => ({
-        id: a.id,
-        wallet_id: a.wallet_id,
-        wallet_name: a.wallet_name,
-        category_id: a.category_id,
-        category_name: a.category_name,
-        category_icon: a.category_icon ?? null,
-        amount: Number(a.allocated_amount),
-        spent_amount: spend.by_allocation[index]?.spent_amount ?? 0,
-      })),
-    });
+    const item = await mapBudgetPeriodItem(period, ownerFilter, adjustmentOf(period));
+    const group = grouped.get(item.budget_id) ?? {
+      budget_id: item.budget_id,
+      name: item.name,
+      frequency: item.frequency,
+      allocated_amount: item.allocated_amount,
+      periods: [],
+    };
+    group.periods.push(item);
+    grouped.set(item.budget_id, group);
   }
 
   return Array.from(grouped.values());

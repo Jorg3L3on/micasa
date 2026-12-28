@@ -332,6 +332,7 @@ describe('upsert_budget', () => {
       id: 7,
       name: 'Comida',
       total_amount: '3000',
+      created_at: new Date('2026-10-20T12:00:00.000Z'),
       frequency: 'BIWEEKLY',
       recurrent: true,
       active: true,

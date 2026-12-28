@@ -8,6 +8,7 @@ import {
 } from '@/lib/fortnight-calendar';
 import { DomainError } from '@/lib/finance/domain-error';
 import { splitTotalAcrossAllocations } from '@/lib/finance/budget-fortnight-effective';
+import { getMonthlyBudgetPanel } from '@/lib/finance/monthly-budget-panel.service';
 import type { BudgetFortnightAdjustmentInput } from '@/schemas/budget.schema';
 
 /**
@@ -50,6 +51,35 @@ async function findOwnedBudget(budgetId: number, ownerFilter: OwnerFilter) {
   return budget;
 }
 
+type AdjustedAllocation = { wallet_id: number | null; category_id: number; amount: number };
+
+/**
+ * The categories a new total is split across. In the quincena in progress a week
+ * or day that closed keeps the categories it had, and those count too.
+ */
+async function loadQuincenaShares(
+  budget: Awaited<ReturnType<typeof findOwnedBudget>>,
+  ownerFilter: OwnerFilter,
+  ref: CalendarFortnightRef,
+  isCurrent: boolean,
+): Promise<AdjustedAllocation[]> {
+  const shares = budget.allocations.map((a) => ({
+    wallet_id: a.wallet_id,
+    category_id: a.category_id,
+    amount: Number(a.amount),
+  }));
+  if (!isCurrent || (budget.frequency !== 'WEEKLY' && budget.frequency !== 'DAILY')) return shares;
+  const panel = await getMonthlyBudgetPanel(ownerFilter, ref.year, ref.month);
+  const scope = ref.period === 'FIRST' ? panel.first : panel.second;
+  const rows = scope.budgets.find((b) => b.budgetId === budget.id)?.categories ?? [];
+  if (rows.length === 0) return shares;
+  return rows.map((row) => ({
+    wallet_id: row.walletId,
+    category_id: row.categoryId,
+    amount: row.templateBudgeted,
+  }));
+}
+
 export async function setBudgetFortnightAdjustment(
   budgetId: number,
   ownerFilter: OwnerFilter,
@@ -74,20 +104,15 @@ export async function setBudgetFortnightAdjustment(
     );
   }
 
-  const allocations =
-    input.kind === 'PAUSE'
-      ? []
-      : (() => {
-          const parts = splitTotalAcrossAllocations(
-            input.total ?? 0,
-            budget.allocations.map((a) => Number(a.amount)),
-          );
-          return budget.allocations.map((a, i) => ({
-            wallet_id: a.wallet_id,
-            category_id: a.category_id,
-            amount: parts[i] ?? 0,
-          }));
-        })();
+  let allocations: AdjustedAllocation[] = [];
+  if (input.kind !== 'PAUSE') {
+    const shares = await loadQuincenaShares(budget, ownerFilter, ref, isCurrent);
+    const parts = splitTotalAcrossAllocations(
+      input.total ?? 0,
+      shares.map((share) => share.amount),
+    );
+    allocations = shares.map((share, i) => ({ ...share, amount: parts[i] ?? 0 }));
+  }
 
   return prisma.$transaction(async (tx) => {
     await tx.budgetFortnightAdjustment.deleteMany({
