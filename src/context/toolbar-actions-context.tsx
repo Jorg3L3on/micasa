@@ -23,6 +23,8 @@ export type ToolbarFiltersConfig = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activeCount?: number;
+  /** Shows "Limpiar" in the panel header while filters are active. */
+  onClear?: () => void;
 };
 
 export type ToolbarPrimaryAction = {
@@ -119,7 +121,8 @@ function sameFilters(
   return (
     a.open === b.open &&
     a.activeCount === b.activeCount &&
-    a.onOpenChange === b.onOpenChange
+    a.onOpenChange === b.onOpenChange &&
+    a.onClear === b.onClear
   );
 }
 
@@ -308,6 +311,7 @@ export function useRegisterToolbarActions(
   const filtersOpen = registration.filters?.open;
   const filtersActiveCount = registration.filters?.activeCount;
   const filtersOnOpenChange = registration.filters?.onOpenChange;
+  const filtersOnClear = registration.filters?.onClear;
   const primaryLabel = registration.primaryAction?.label;
   const primaryOnClick = registration.primaryAction?.onClick;
   const primaryIcon = registration.primaryAction?.icon;
@@ -341,6 +345,7 @@ export function useRegisterToolbarActions(
               open: Boolean(filtersOpen),
               onOpenChange: filtersOnOpenChange,
               activeCount: filtersActiveCount,
+              onClear: filtersOnClear,
             }
           : null,
       primaryAction:
@@ -378,6 +383,7 @@ export function useRegisterToolbarActions(
     filtersOpen,
     filtersActiveCount,
     filtersOnOpenChange,
+    filtersOnClear,
     primaryLabel,
     primaryOnClick,
     primaryIcon,

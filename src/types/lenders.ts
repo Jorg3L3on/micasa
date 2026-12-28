@@ -1,3 +1,4 @@
+import type { LenderPayoffSummary } from '@/lib/finance/lender-payoff';
 import type { LoanListItem, LoanPaymentListItem } from '@/types/loans';
 
 export type LenderPaymentModeValue = 'WALLET' | 'EXTERNAL';
@@ -31,6 +32,8 @@ export type LenderPaymentListItem = {
   expenseId: number | null;
   note: string | null;
   installmentCount: number;
+  /** Set when the payment closed whole loans (Liquidar). */
+  payoff: LenderPayoffSummary | null;
 };
 
 export type LenderListItem = {

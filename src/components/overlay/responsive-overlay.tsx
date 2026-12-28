@@ -74,6 +74,10 @@ type ResponsiveOverlayProps = {
   contentClassName?: string;
   /** Header dismiss copy; read-only surfaces pass `Cerrar`. */
   dismissLabel?: string;
+  /** Icon-size control at the right of the header ("…" menu). */
+  headerAction?: ReactNode;
+  /** Hides the header row; the title stays for screen readers. */
+  hideHeader?: boolean;
 };
 
 /**
@@ -87,7 +91,7 @@ const SHEET_MAX_HEIGHT_CLASS =
 
 /** Dismiss + title. The title is centred when it fits; a long one moves over and truncates. */
 const OVERLAY_HEADER_CLASS =
-  'grid min-h-11 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-2 md:min-h-10';
+  'grid min-h-11 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 md:min-h-10';
 
 /** Focus the surface, not Cancelar. A field with `autoFocus` still wins. */
 const focusSurface = (event: Event) => {
@@ -118,6 +122,8 @@ export const ResponsiveOverlay = ({
   busy = false,
   contentClassName,
   dismissLabel = 'Cancelar',
+  headerAction,
+  hideHeader = false,
 }: ResponsiveOverlayProps) => {
   const isMobile = useIsMobile();
   const nestedSelectOpenRef = useRef(false);
@@ -181,23 +187,39 @@ export const ResponsiveOverlay = ({
     </Button>
   );
 
-  const dialogHeader = (
+  const headerEnd = headerAction ? (
+    <div className="flex items-center justify-self-end">{headerAction}</div>
+  ) : null;
+
+  const dialogHeader = hideHeader ? (
+    <div className="sr-only">
+      <DialogTitle>{title}</DialogTitle>
+      <DialogDescription>{description}</DialogDescription>
+    </div>
+  ) : (
     <div className={OVERLAY_HEADER_CLASS}>
       {cancelButton}
       <DialogTitle className="truncate text-base leading-normal font-semibold" title={title}>
         {title}
       </DialogTitle>
       <DialogDescription className="sr-only">{description}</DialogDescription>
+      {headerEnd}
     </div>
   );
 
-  const sheetHeader = (
+  const sheetHeader = hideHeader ? (
+    <div className="sr-only">
+      <SheetTitle>{title}</SheetTitle>
+      <SheetDescription>{description}</SheetDescription>
+    </div>
+  ) : (
     <div className={OVERLAY_HEADER_CLASS}>
       {cancelButton}
       <SheetTitle className="truncate text-base font-semibold" title={title}>
         {title}
       </SheetTitle>
       <SheetDescription className="sr-only">{description}</SheetDescription>
+      {headerEnd}
     </div>
   );
 
@@ -232,10 +254,14 @@ export const ResponsiveOverlay = ({
           onFocusOutside={preventDismissWhileSelectOpen}
           onInteractOutside={preventDismissWhileSelectOpen}
         >
-          <div className="shrink-0 touch-none border-b border-border/50 px-4 pt-2 pb-2">
-            <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-foreground/20" aria-hidden />
-            {sheetHeader}
-          </div>
+          {hideHeader ? (
+            sheetHeader
+          ) : (
+            <div className="shrink-0 touch-none border-b border-border/50 px-4 pt-2 pb-2">
+              <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-foreground/20" aria-hidden />
+              {sheetHeader}
+            </div>
+          )}
           <div
             ref={bodyRef}
             onFocusCapture={handleBodyFocus}

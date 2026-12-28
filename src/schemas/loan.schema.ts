@@ -113,6 +113,8 @@ export const updateLoanPaymentSchema = z
 
 export const updateLoanSchema = z.object({
   name: z.string().trim().min(1, 'El nombre es obligatorio').optional(),
+  /** How much was lent. Changing it never moves installments. */
+  principalAmount: positiveAmountFromForm.optional(),
   lender: z.string().trim().min(1, 'El prestamista es obligatorio').optional(),
   lenderId: nullablePositiveIntFromForm.optional(),
   linkedWalletId: nullablePositiveIntFromForm.optional(),

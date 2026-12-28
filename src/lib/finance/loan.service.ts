@@ -444,6 +444,10 @@ export async function updateLoanForOwner(
 
   const data: Prisma.LoanUncheckedUpdateInput = {};
   if (input.name !== undefined) data.name = input.name;
+  // Corrects how much was lent; installments stay as they are.
+  if (input.principalAmount !== undefined) {
+    data.principal_amount = input.principalAmount.toString();
+  }
   if (input.lender !== undefined || input.lenderId !== undefined) {
     const owner = ownerFromFilter(ownerFilter);
     const lender = await resolveLenderForLoanInput(
@@ -595,6 +599,7 @@ type LoanPaymentUpdateRow = {
   status: string;
   paid_at: Date | null;
   source_wallet_id: number | null;
+  lender_payment_id?: number | null;
   note: string | null;
   linked_expense: {
     id: number;
@@ -622,6 +627,15 @@ async function applyLoanPaymentUpdateInTransaction(
     note?: string | null;
   },
 ): Promise<LoanPaymentListItem> {
+  // Its money lives in the lender payment: changing one installment alone
+  // would refund the wallet while the shared expense stays.
+  if (existing.lender_payment_id != null) {
+    throw new DomainError(
+      'VALIDATION',
+      `Esta cuota es parte de un pago a ${existing.loan.lender}. Deshaz ese pago completo desde Préstamos.`,
+    );
+  }
+
   const isExternalPaid = action === 'MARK_PAID_EXTERNAL';
   const willDebitWallet = action === 'MARK_PAID';
   const walletIdForAction =
@@ -784,39 +798,29 @@ export async function batchUpdateLoanPaymentsForOwner(
   }
 
   if (action === 'MARK_PAID') {
-    let totalDebit = 0;
-    let debitWalletId: number | null = walletIdForAction ?? null;
-
+    // With no wallet chosen, each installment leaves its own loan's wallet.
+    const debitByWallet = new Map<number, number>();
     for (const payment of payments) {
       const defaultSourceWalletId =
         payment.loan.payment_source === 'WALLET'
           ? payment.source_wallet_id
           : null;
       const nextSourceWalletId = walletIdForAction ?? defaultSourceWalletId;
-
       if (payment.loan.payment_source === 'WALLET' && !nextSourceWalletId) {
         throw new DomainError('VALIDATION', 'Selecciona la billetera que paga el lote');
       }
-
       if (nextSourceWalletId) {
-        if (debitWalletId == null) {
-          debitWalletId = nextSourceWalletId;
-        } else if (debitWalletId !== nextSourceWalletId && !walletIdForAction) {
-          throw new DomainError('VALIDATION', 'Selecciona una billetera para pagar todo el lote');
-        }
-        totalDebit += decimalToNumber(payment.amount);
+        debitByWallet.set(
+          nextSourceWalletId,
+          (debitByWallet.get(nextSourceWalletId) ?? 0) + decimalToNumber(payment.amount),
+        );
       }
     }
 
-    if (totalDebit > 0) {
-      const walletId = walletIdForAction ?? debitWalletId;
-      if (!walletId) {
-        throw new DomainError('VALIDATION', 'Selecciona la billetera que paga el lote');
-      }
-
+    for (const [walletId, debit] of debitByWallet) {
       const sourceWallet = await prisma.wallet.findFirst({
         where: { id: walletId, ...ownerFilter },
-        select: { id: true, amount: true, type: true },
+        select: { id: true, name: true, amount: true, type: true },
       });
       if (!sourceWallet) {
         throw new DomainError('NOT_FOUND', 'Billetera de origen no encontrada');
@@ -824,7 +828,7 @@ export async function batchUpdateLoanPaymentsForOwner(
       if (!isFundingWalletType(sourceWallet.type)) {
         throw new DomainError('VALIDATION', 'El préstamo debe pagarse desde efectivo o débito');
       }
-      if (decimalToNumber(sourceWallet.amount) < totalDebit) {
+      if (decimalToNumber(sourceWallet.amount) + 0.001 < debit) {
         throw new DomainError('VALIDATION', 'Saldo insuficiente en la billetera de origen');
       }
     }
@@ -877,6 +881,8 @@ async function listLoanPaymentsForPlannerMonthImpl(
     where: {
       due_date: { gte: from, lte: to },
       loan: { ...ownerFilter, status: { in: ['ACTIVE', 'PAID_OFF'] } },
+      // Closed by Liquidar: nothing left to plan or show for them.
+      NOT: { status: 'CANCELLED', lender_payment_id: { not: null } },
     },
     include: {
       source_wallet: { select: { name: true } },
