@@ -9,17 +9,12 @@ import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import { WalletSelect } from '@/components/glass/WalletSelect';
 import { Money } from '@/components/money';
 import {
-  DateStepper,
-  FormAmountHero,
-  FormGroupedRow,
   GroupedRow,
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
-  OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_SECONDARY_BUTTON_CLASS,
   OverlayErrorBanner,
   OverlayHint,
-  OverlayWarning,
 } from '@/components/overlay/overlay-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -29,18 +24,20 @@ import {
   wholeAmount,
   type TransferWallet,
 } from '@/components/transfers/house-transfer-copy';
+import { HouseTransferForm } from '@/components/transfers/HouseTransferForm';
+import {
+  loadFundingWallets,
+  toSelectable,
+  toTransferWallet,
+} from '@/components/transfers/house-transfer-wallets';
 import { Button } from '@/components/ui/button';
-import { Form, FormControl, FormField } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
 import { useFinanceContext } from '@/context/finance-context';
-import { isGoalWalletType, isTransferableWalletType } from '@/domain/payment-method';
 import {
   correctHouseTransfer,
   getHouseTransfer,
   receiveHouseTransfer,
   undoHouseTransfer,
 } from '@/lib/api/house-transfers';
-import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import { userFacingErrorMessage } from '@/lib/user-facing-error';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import {
@@ -70,12 +67,6 @@ const toFormValues = (transfer: HouseTransferDetailDto): HouseTransferFormValues
   houseWalletId: transfer.house?.walletId ?? null,
 });
 
-/** Active cash and debit wallets, the ones a transfer can use. */
-const loadFundingWallets = async (type: 'user' | 'house', id: number) =>
-  (await getPaymentMethodOptions({ type, id })).filter(
-    (wallet) => isTransferableWalletType(wallet.type) && !isGoalWalletType(wallet.type),
-  );
-
 /** The wallet the transfer has stays in the menu even if it is archived or of another type. */
 const withCurrent = (
   options: PaymentMethodOption[],
@@ -84,24 +75,6 @@ const withCurrent = (
   current == null || options.some(({ id }) => id === current.walletId)
     ? options
     : [{ id: current.walletId, name: current.walletName, amount: current.balance }, ...options];
-
-const toSelectable = (wallet: PaymentMethodOption) => ({
-  id: wallet.id,
-  name: wallet.name,
-  isCard: false,
-  providerIconKey: wallet.provider_icon_key ?? null,
-  balance: wallet.amount,
-});
-
-const toTransferWallet = (
-  options: PaymentMethodOption[],
-  id: number | null,
-): TransferWallet | null => {
-  const wallet = options.find((option) => option.id === id);
-  return wallet
-    ? { walletId: wallet.id, walletName: wallet.name, balance: wallet.amount ?? 0 }
-    : null;
-};
 
 /** A member-to-house transfer, from either side: what it is, plus Corregir, Deshacer and Recibir. */
 export const HouseTransferDialogs = ({
@@ -378,99 +351,26 @@ export const HouseTransferDialogs = ({
         description="Cambia el monto, la fecha, la nota o las billeteras en tu cuenta y en la casa."
         busy={isSaving}
       >
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleCorrect)} className="flex flex-col gap-3">
-            {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
-            <FormField
-              control={form.control}
-              name="amount"
-              render={({ field }) => (
-                <FormAmountHero value={field.value} onChange={field.onChange} />
-              )}
-            />
-            <div className={OVERLAY_GROUPED_CARD_CLASS}>
-              <FormField
-                control={form.control}
-                name="note"
-                render={({ field }) => (
-                  <FormGroupedRow label="Nota">
-                    <FormControl>
-                      <Input
-                        placeholder="Ej. renta, súper"
-                        autoCapitalize="sentences"
-                        autoComplete="off"
-                        enterKeyHint="done"
-                        spellCheck
-                        className={OVERLAY_ROW_INPUT_CLASS}
-                        {...field}
-                      />
-                    </FormControl>
-                  </FormGroupedRow>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="date"
-                render={({ field }) => (
-                  <FormGroupedRow label="Fecha">
-                    <DateStepper value={field.value} onChange={field.onChange} />
-                  </FormGroupedRow>
-                )}
-              />
-            </div>
-            {ownWallets.length > 0 ? (
-              <FormField
-                control={form.control}
-                name="userWalletId"
-                render={({ field }) => (
-                  <WalletSelect
-                    label="Sale de"
-                    wallets={ownWallets.map(toSelectable)}
-                    value={field.value}
-                    onChange={field.onChange}
-                    showInfo={false}
-                  />
-                )}
-              />
-            ) : null}
-            {transfer && transfer.personal == null && formUserWalletId == null ? (
+        <HouseTransferForm
+          form={form}
+          onSubmit={handleCorrect}
+          error={error}
+          ownWallets={ownWallets}
+          houseWallets={wallets ?? []}
+          ownWalletNote={
+            transfer && transfer.personal == null && formUserWalletId == null ? (
               <OverlayHint>
                 No salió de ninguna billetera tuya. Elige una solo si falta descontarle el dinero.
               </OverlayHint>
-            ) : null}
-            {wallets && wallets.length > 0 ? (
-              <FormField
-                control={form.control}
-                name="houseWalletId"
-                render={({ field }) => (
-                  <WalletSelect
-                    label="Entra a"
-                    wallets={wallets.map(toSelectable)}
-                    value={field.value}
-                    onChange={field.onChange}
-                    showInfo={false}
-                  />
-                )}
-              />
-            ) : null}
-            {negativeWarnings.map((warning) => (
-              <OverlayWarning key={warning}>{warning}</OverlayWarning>
-            ))}
-            <OverlayHint role="status">
-              {balanceChanges.length > 0
-                ? balanceChanges.join(' ')
-                : 'Se corrige en tu cuenta y en la casa. Con otra fecha, pasa a la quincena de ese día.'}
-            </OverlayHint>
-            <Button
-              type="submit"
-              disabled={isSaving}
-              aria-busy={isSaving}
-              className={OVERLAY_PRIMARY_BUTTON_CLASS}
-            >
-              {isSaving ? 'Guardando…' : 'Guardar'}
-            </Button>
-          </form>
-        </Form>
+            ) : null
+          }
+          warnings={negativeWarnings}
+          summary={
+            balanceChanges.length > 0
+              ? balanceChanges.join(' ')
+              : 'Se corrige en tu cuenta y en la casa. Con otra fecha, pasa a la quincena de ese día.'
+          }
+        />
       </ResponsiveOverlay>
 
       <ResponsiveOverlay
