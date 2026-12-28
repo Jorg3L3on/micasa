@@ -365,7 +365,7 @@ export async function updateWalletMetadataForOwner(
     where: { id, ...ownerFilter },
   });
   if (!existing) {
-    throw new DomainError('P2025', 'Wallet not found');
+    throw new DomainError('P2025', 'Billetera no encontrada');
   }
 
   const {
@@ -496,7 +496,7 @@ export async function deleteWalletIfUnusedForOwner(
     where: { id, ...ownerFilter },
   });
   if (!existing) {
-    throw new DomainError('P2025', 'Wallet not found');
+    throw new DomainError('P2025', 'Billetera no encontrada');
   }
   const usage = await findWalletUsage(id);
   if (usage.length > 0) {

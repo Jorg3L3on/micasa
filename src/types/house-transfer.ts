@@ -6,6 +6,7 @@ export type HouseTransferDetailDto = {
   date: string;
   note: string | null;
   userName: string;
+  userId: number;
   houseId: number;
   houseName: string;
   /** Sent back with a correction or an undo, so neither acts on something the person did not see. */
@@ -17,7 +18,7 @@ export type HouseTransferDetailDto = {
   /** Why it cannot be corrected or undone; null when it can. */
   lockedReason: string | null;
   /** Wallet the money left. Null when it left none, and for anybody but its owner. */
-  personal: { walletName: string; balance: number } | null;
+  personal: { walletId: number; walletName: string; balance: number } | null;
   /** Wallet the money entered. Null when it entered none, and for who is not in the house. */
-  house: { walletName: string; balance: number } | null;
+  house: { walletId: number; walletName: string; balance: number } | null;
 };

@@ -8,6 +8,8 @@ const transferAmountSchema = z
 
 const transferNoteSchema = z.string().trim().max(500, 'La nota es demasiado larga');
 
+const walletIdSchema = z.number().int().positive('Elige una billetera');
+
 /** What the person saw when they decided: another state on the server refuses the change. */
 export const transferVersionSchema = z.string().min(1).max(100);
 
@@ -17,17 +19,22 @@ export const correctHouseTransferSchema = z.object({
   amount: transferAmountSchema.optional(),
   date: dateStringSchema.optional(),
   note: transferNoteSchema.optional(),
+  user_wallet_id: walletIdSchema.optional(),
+  house_wallet_id: walletIdSchema.optional(),
 });
 
 /** POST /api/transfers/[id]/receive */
 export const receiveHouseTransferSchema = z.object({
-  wallet_id: z.number().int().positive('Elige una billetera'),
+  wallet_id: walletIdSchema,
 });
 
 export const houseTransferFormSchema = z.object({
   amount: transferAmountSchema,
   date: dateStringSchema,
   note: transferNoteSchema,
+  /** Null while the money left, or entered, no wallet. */
+  userWalletId: walletIdSchema.nullable(),
+  houseWalletId: walletIdSchema.nullable(),
 });
 
 export type CorrectHouseTransferPayload = z.infer<typeof correctHouseTransferSchema>;

@@ -19,11 +19,14 @@ import {
   OVERLAY_SECONDARY_BUTTON_CLASS,
   OverlayErrorBanner,
   OverlayHint,
+  OverlayWarning,
 } from '@/components/overlay/overlay-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   transferBalanceChanges,
+  transferNegativeWarnings,
   undoTransferCopy,
+  type TransferWallet,
 } from '@/components/transfers/house-transfer-copy';
 import { Button } from '@/components/ui/button';
 import { Form, FormControl, FormField } from '@/components/ui/form';
@@ -62,7 +65,42 @@ const toFormValues = (transfer: HouseTransferDetailDto): HouseTransferFormValues
   amount: transfer.amount,
   date: transfer.date,
   note: transfer.note ?? '',
+  userWalletId: transfer.personal?.walletId ?? null,
+  houseWalletId: transfer.house?.walletId ?? null,
 });
+
+/** Active cash and debit wallets, the ones a transfer can use. */
+const loadFundingWallets = async (type: 'user' | 'house', id: number) =>
+  (await getPaymentMethodOptions({ type, id })).filter(
+    (wallet) => isTransferableWalletType(wallet.type) && !isGoalWalletType(wallet.type),
+  );
+
+/** The wallet the transfer has stays in the menu even if it is archived or of another type. */
+const withCurrent = (
+  options: PaymentMethodOption[],
+  current: TransferWallet | null,
+): PaymentMethodOption[] =>
+  current == null || options.some(({ id }) => id === current.walletId)
+    ? options
+    : [{ id: current.walletId, name: current.walletName, amount: current.balance }, ...options];
+
+const toSelectable = (wallet: PaymentMethodOption) => ({
+  id: wallet.id,
+  name: wallet.name,
+  isCard: false,
+  providerIconKey: wallet.provider_icon_key ?? null,
+  balance: wallet.amount,
+});
+
+const toTransferWallet = (
+  options: PaymentMethodOption[],
+  id: number | null,
+): TransferWallet | null => {
+  const wallet = options.find((option) => option.id === id);
+  return wallet
+    ? { walletId: wallet.id, walletName: wallet.name, balance: wallet.amount ?? 0 }
+    : null;
+};
 
 /** A member-to-house transfer, from either side: what it is, plus Corregir, Deshacer and Recibir. */
 export const HouseTransferDialogs = ({
@@ -75,6 +113,7 @@ export const HouseTransferDialogs = ({
   const [step, setStep] = useState<Step>('view');
   const [transfer, setTransfer] = useState<HouseTransferDetailDto | null>(null);
   const [wallets, setWallets] = useState<PaymentMethodOption[] | null>(null);
+  const [ownWallets, setOwnWallets] = useState<PaymentMethodOption[]>([]);
   const [walletId, setWalletId] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,13 +121,17 @@ export const HouseTransferDialogs = ({
   const [attempt, setAttempt] = useState(0);
   const form = useForm<HouseTransferFormValues>({
     resolver: zodResolver(houseTransferFormSchema),
-    defaultValues: { amount: 0, date: '', note: '' },
+    defaultValues: { amount: 0, date: '', note: '', userWalletId: null, houseWalletId: null },
   });
-  const formAmount = useWatch({ control: form.control, name: 'amount' });
+  const [formAmount, formUserWalletId, formHouseWalletId] = useWatch({
+    control: form.control,
+    name: ['amount', 'userWalletId', 'houseWalletId'],
+  });
 
   const forget = () => {
     setTransfer(null);
     setWallets(null);
+    setOwnWallets([]);
     setWalletId(null);
     setLoadError(null);
     setError(null);
@@ -109,15 +152,16 @@ export const HouseTransferDialogs = ({
     const load = async () => {
       try {
         const loaded = await getHouseTransfer(transferId, context);
-        const options = loaded.canReceive
-          ? await getPaymentMethodOptions({ type: 'house', id: loaded.houseId })
-          : [];
+        const [funding, own] = await Promise.all([
+          loaded.canReceive || loaded.canChange
+            ? loadFundingWallets('house', loaded.houseId)
+            : [],
+          loaded.canChange ? loadFundingWallets('user', loaded.userId) : [],
+        ]);
         if (cancelled) return;
-        const funding = options.filter(
-          ({ type }) => isTransferableWalletType(type) && !isGoalWalletType(type),
-        );
         form.reset(toFormValues(loaded));
-        setWallets(funding);
+        setWallets(withCurrent(funding, loaded.house));
+        setOwnWallets(withCurrent(own, loaded.personal));
         setWalletId(funding.length === 1 ? funding[0].id : null);
         setTransfer(loaded);
       } catch (err) {
@@ -165,6 +209,12 @@ export const HouseTransferDialogs = ({
       ...(values.amount !== before.amount ? { amount: values.amount } : {}),
       ...(values.date !== before.date ? { date: values.date } : {}),
       ...(values.note !== before.note ? { note: values.note } : {}),
+      ...(values.userWalletId != null && values.userWalletId !== before.userWalletId
+        ? { user_wallet_id: values.userWalletId }
+        : {}),
+      ...(values.houseWalletId != null && values.houseWalletId !== before.houseWalletId
+        ? { house_wallet_id: values.houseWalletId }
+        : {}),
     };
     if (Object.keys(changes).length === 0) {
       onClose();
@@ -199,7 +249,13 @@ export const HouseTransferDialogs = ({
 
   const isIncome = context.type === 'house';
   const isSaving = form.formState.isSubmitting;
-  const balanceChanges = transfer ? transferBalanceChanges(transfer, Number(formAmount) || 0) : [];
+  const target = {
+    amount: Number(formAmount) || 0,
+    personal: toTransferWallet(ownWallets, formUserWalletId),
+    house: toTransferWallet(wallets ?? [], formHouseWalletId),
+  };
+  const balanceChanges = transfer ? transferBalanceChanges(transfer, target) : [];
+  const negativeWarnings = transfer ? transferNegativeWarnings(transfer, target) : [];
   const receiver = wallets?.find(({ id }) => id === walletId) ?? null;
 
   return (
@@ -318,7 +374,7 @@ export const HouseTransferDialogs = ({
         open={open && step === 'correct'}
         onOpenChange={closeWhenDone}
         title="Corregir transferencia"
-        description="Cambia el monto, la fecha o la nota en tu cuenta y en la casa."
+        description="Cambia el monto, la fecha, la nota o las billeteras en tu cuenta y en la casa."
         busy={isSaving}
       >
         <Form {...form}>
@@ -361,6 +417,44 @@ export const HouseTransferDialogs = ({
                 )}
               />
             </div>
+            {ownWallets.length > 0 ? (
+              <FormField
+                control={form.control}
+                name="userWalletId"
+                render={({ field }) => (
+                  <WalletSelect
+                    label="Sale de"
+                    wallets={ownWallets.map(toSelectable)}
+                    value={field.value}
+                    onChange={field.onChange}
+                    showInfo={false}
+                  />
+                )}
+              />
+            ) : null}
+            {transfer && transfer.personal == null && formUserWalletId == null ? (
+              <OverlayHint>
+                No salió de ninguna billetera tuya. Elige una solo si falta descontarle el dinero.
+              </OverlayHint>
+            ) : null}
+            {wallets && wallets.length > 0 ? (
+              <FormField
+                control={form.control}
+                name="houseWalletId"
+                render={({ field }) => (
+                  <WalletSelect
+                    label="Entra a"
+                    wallets={wallets.map(toSelectable)}
+                    value={field.value}
+                    onChange={field.onChange}
+                    showInfo={false}
+                  />
+                )}
+              />
+            ) : null}
+            {negativeWarnings.map((warning) => (
+              <OverlayWarning key={warning}>{warning}</OverlayWarning>
+            ))}
             <OverlayHint role="status">
               {balanceChanges.length > 0
                 ? balanceChanges.join(' ')
@@ -394,13 +488,7 @@ export const HouseTransferDialogs = ({
           ) : (
             <WalletSelect
               label="Billetera de la casa"
-              wallets={(wallets ?? []).map((wallet) => ({
-                id: wallet.id,
-                name: wallet.name,
-                isCard: false,
-                providerIconKey: wallet.provider_icon_key ?? null,
-                balance: wallet.amount,
-              }))}
+              wallets={(wallets ?? []).map(toSelectable)}
               value={walletId}
               onChange={setWalletId}
               showInfo={false}
