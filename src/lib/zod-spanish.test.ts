@@ -16,7 +16,8 @@ describe('Zod messages in Spanish', () => {
     ['a long text', z.string().max(5), 'abcdef', 'Usa 5 caracteres o menos'],
     ['an empty list', z.array(z.string()).min(1), [], 'Elige al menos 1'],
     ['a bad email', z.email(), 'x', 'Escribe un correo válido'],
-    ['an unknown option', z.enum(['a', 'b']), 'c', 'Elige una opción válida: a, b'],
+    ['an unknown option', z.enum(['a', 'b']), 'c', 'Elige una opción válida'],
+    ['a missing option', z.enum(['a', 'b']), undefined, 'Falta un dato'],
     ['an unknown key', z.strictObject({}), { x: 1 }, 'Datos que no se esperaban: x'],
   ])('%s', (_name, schema, value, expected) => {
     expect(messageOf(schema, value)).toBe(expected);

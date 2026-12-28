@@ -52,7 +52,7 @@ export const zodSpanishMessage: z.core.$ZodErrorMap = (issue) => {
     case 'invalid_format':
       return FORMAT_MESSAGES[issue.format] ?? 'Formato inválido';
     case 'invalid_value':
-      return `Elige una opción válida: ${issue.values.map(String).join(', ')}`;
+      return issue.input == null ? 'Falta un dato' : 'Elige una opción válida';
     case 'unrecognized_keys':
       return `Datos que no se esperaban: ${issue.keys.join(', ')}`;
     default:
