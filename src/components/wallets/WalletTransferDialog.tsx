@@ -211,6 +211,7 @@ const WalletTransferDialog = ({
   };
 
   const canTransfer = fundingWallets.length >= 2;
+  const savingInto = wallets.find((w) => w.id === defaultToWalletId);
 
   const renderFormBody = (
     handleSelectOpenChange: (nextOpen: boolean) => void,
@@ -218,8 +219,9 @@ const WalletTransferDialog = ({
     <div className="flex flex-col gap-3">
       {!canTransfer ? (
         <OverlayHint>
-          Necesitas al menos dos billeteras activas de efectivo o débito, o una
-          meta, para transferir.
+          {savingInto
+            ? `Para ahorrar en ${savingInto.name} necesitas otra cuenta de donde sacar el dinero. Agrega o activa una billetera de efectivo o débito.`
+            : 'Necesitas al menos dos billeteras activas de efectivo o débito, o una meta, para transferir.'}
         </OverlayHint>
       ) : (
         <>

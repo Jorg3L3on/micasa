@@ -127,12 +127,18 @@ const rateFromPercent = (value: number | null): number | null => {
   return Math.round((value / 100) * 1_000_000) / 1_000_000;
 };
 
+/** The money field cannot show a minus sign, so a negative balance stays out of the form. */
+const isBelowZero = (
+  mode: 'create' | 'edit',
+  defaultValues?: Partial<WalletFormValues>,
+): boolean => mode === 'edit' && toNumericAmount(defaultValues?.amount) < 0;
+
 const buildWalletFormDefaults = (
   mode: 'create' | 'edit',
   defaultValues?: Partial<WalletFormValues>,
 ): WalletFormInput => ({
   name: defaultValues?.name ?? '',
-  amount: toNumericAmount(defaultValues?.amount),
+  amount: isBelowZero(mode, defaultValues) ? undefined : toNumericAmount(defaultValues?.amount),
   credit_limit: toNumericOrNull(defaultValues?.credit_limit),
   temporary_credit_limit: toNumericOrNull(defaultValues?.temporary_credit_limit),
   type: defaultValues?.type ?? 'CASH',
@@ -512,7 +518,7 @@ export default function WalletForm({
             </>
           ) : null}
 
-          {showAmountField && !isGoalType ? (
+          {showAmountField && !isGoalType && !isBelowZero(mode, defaultValues) ? (
             <FormField
               control={form.control}
               name="amount"

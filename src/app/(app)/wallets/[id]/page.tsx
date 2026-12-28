@@ -28,6 +28,7 @@ import WalletForm from '@/components/WalletForm';
 import { useWalletDelete } from '@/components/wallets/use-wallet-delete';
 import LinkedLoansCard from '@/components/loans/LinkedLoansCard';
 import { CreditCardPlannedPaymentSection } from '@/components/credit-cards/CreditCardPlannedPaymentSection';
+import { IncomeDialogs, type IncomeDialogStep } from '@/components/incomes/IncomeDialogs';
 import AddTransactionDialog from '@/components/transactions/AddTransactionDialog';
 import type {
   AddExpenseFormValues,
@@ -159,6 +160,10 @@ export default function WalletDetailPage() {
     if (qFrom && qTo) return { from: qFrom, to: qTo };
     return currentMonthRange(todayCalendarDate());
   });
+  const [incomeDialog, setIncomeDialog] = useState<{
+    id: number;
+    step: IncomeDialogStep | null;
+  } | null>(null);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferWallets, setTransferWallets] = useState<
@@ -759,6 +764,7 @@ export default function WalletDetailPage() {
                   ownerQueryString={ownerQueryString}
                   canRegister={isFundingWallet}
                   onAddTransaction={handleOpenExpense}
+                  onEditIncome={(id) => setIncomeDialog({ id, step: 'edit' })}
                 />
               </TabsContent>
             )}
@@ -796,6 +802,15 @@ export default function WalletDetailPage() {
         </Tabs>
       )}
 
+      {incomeDialog ? (
+        <IncomeDialogs
+          incomeId={incomeDialog.id}
+          step={incomeDialog.step}
+          onStepChange={(step) => setIncomeDialog({ id: incomeDialog.id, step })}
+          onChanged={() => void loadData()}
+        />
+      ) : null}
+
       {isFundingWallet ? (
         <AddTransactionDialog
           open={transactionOpen}
@@ -826,7 +841,7 @@ export default function WalletDetailPage() {
         currentAmount={wallet.amount}
         context={context}
         onSuccess={() => loadData()}
-        variant={isCreditWallet ? 'credit' : 'funding'}
+        variant={isCreditWallet ? 'credit' : wallet.type === 'GOAL' ? 'goal' : 'funding'}
         creditLimit={wallet.credit_limit}
       />
 

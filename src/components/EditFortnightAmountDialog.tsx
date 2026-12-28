@@ -25,11 +25,7 @@ type EditFortnightAmountDialogProps = {
   onSave: (data: OverrideAmountFormValues) => Promise<void>;
   defaultAmount: number;
   fortnightLabel: string;
-  /** Income line being edited (e.g. "Nómina A"); omit for the fortnight total. */
-  sourceName?: string;
   error?: string | null;
-  /** When set (income line edit), shows an Eliminar button. */
-  onDelete?: () => Promise<void>;
 };
 
 export default function EditFortnightAmountDialog({
@@ -38,9 +34,7 @@ export default function EditFortnightAmountDialog({
   onSave,
   defaultAmount,
   fortnightLabel,
-  sourceName,
   error,
-  onDelete,
 }: EditFortnightAmountDialogProps) {
   const schema = useMemo(
     () => createOverrideAmountFormSchema({ requireCategory: false }),
@@ -68,16 +62,13 @@ export default function EditFortnightAmountDialog({
     onOpenChange(nextOpen);
   };
 
-  const title = sourceName ? `Modificar ${sourceName}` : 'Modificar ingresos';
-  const description = sourceName
-    ? `Modificar ${sourceName} en ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Solo aplica a esta quincena.`
-    : `Modificar ingresos de ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Este monto solo aplica a esta quincena.`;
+  const description = `Modificar ingresos de ${fortnightLabel}. Monto actual: ${formatCurrency(defaultAmount)}. Este monto solo aplica a esta quincena.`;
 
   return (
     <ResponsiveOverlay
       open={open}
       onOpenChange={handleOpenChange}
-      title={title}
+      title="Modificar ingresos"
       description={description}
       busy={form.formState.isSubmitting}
     >
@@ -106,12 +97,6 @@ export default function EditFortnightAmountDialog({
                 )}
               />
             </div>
-            {sourceName ? (
-              <OverlayHint>
-                Solo cambia esta quincena. El ingreso programado y el saldo
-                no cambian.
-              </OverlayHint>
-            ) : null}
             <Button
               type="submit"
               disabled={form.formState.isSubmitting}
@@ -119,20 +104,6 @@ export default function EditFortnightAmountDialog({
             >
               {form.formState.isSubmitting ? 'Guardando…' : 'Guardar'}
             </Button>
-            {onDelete ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive"
-                disabled={form.formState.isSubmitting}
-                onClick={async () => {
-                  await onDelete();
-                  onOpenChange(false);
-                }}
-              >
-                Eliminar ingreso
-              </Button>
-            ) : null}
           </form>
         </Form>
       )}

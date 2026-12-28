@@ -24,6 +24,8 @@ export type ConfirmDeleteDialogProps = {
   tone?: 'destructive' | 'default';
   /** Parent-owned pending state (when `onConfirm` does not await the work). */
   busy?: boolean;
+  /** Keeps the dialog open to read and close, but the action cannot run. */
+  confirmDisabled?: boolean;
 };
 
 export default function ConfirmDeleteDialog({
@@ -38,6 +40,7 @@ export default function ConfirmDeleteDialog({
   loadingLabel = 'Eliminando…',
   tone = 'destructive',
   busy = false,
+  confirmDisabled = false,
 }: ConfirmDeleteDialogProps) {
   const [isConfirming, setIsConfirming] = useState(false);
   const isDeleting = isConfirming || busy;
@@ -79,7 +82,7 @@ export default function ConfirmDeleteDialog({
         <Button
           type="button"
           onClick={() => void handleConfirm()}
-          disabled={isDeleting}
+          disabled={isDeleting || confirmDisabled}
           variant={tone === 'destructive' ? 'destructive' : 'default'}
           className={OVERLAY_PRIMARY_BUTTON_CLASS}
         >

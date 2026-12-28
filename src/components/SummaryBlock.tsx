@@ -47,6 +47,7 @@ import {
   isCalendarFortnightCurrent,
   isCalendarFortnightNext,
 } from '@/lib/fortnight-calendar';
+import { incomeLabel } from '@/lib/finance/income-label';
 import type { PendingLiquidityLineItem } from '@/lib/finance/pending-liquidity-items';
 
 export type IncomeItemBySource = {
@@ -60,6 +61,7 @@ export type IncomeItemBySource = {
   templateSuggestedAmount: number | null;
   templateCategoryId: number | null;
   templateWalletId: number | null;
+  templateSource: string | null;
   walletId: number | null;
 };
 
@@ -101,7 +103,7 @@ type SummaryBlockProps = {
   /** Desglose por billetera (solo resumen expandido). */
   fundingWalletBreakdown?: FundingWalletBreakdownItem[];
   onEditIncome?: () => void;
-  onEditIncomeSource?: (incomeId: number, amount: number, label: string) => void;
+  onEditIncomeSource?: (incomeId: number) => void;
   /** Unpaid cash gastos, card cortes, and wallet cuotas inside the pending row. */
   pendingExpenseItems?: PendingLiquidityLineItem[];
 };
@@ -342,7 +344,7 @@ export default function SummaryBlock({
                       const label =
                         item.source === '__OVERRIDE__'
                           ? 'Ingreso manual'
-                          : item.templateName || item.source || 'Ingreso';
+                          : incomeLabel(item);
                       const displayLabel = item.userName
                         ? `${item.userName}: ${label}`
                         : label;
@@ -358,14 +360,12 @@ export default function SummaryBlock({
                             <span className="font-sans text-sm font-semibold tabular-nums text-foreground">
                               {formatCurrency(item.amount)}
                             </span>
-                            {onEditIncomeSource && item.incomeTemplateId != null ? (
+                            {onEditIncomeSource && item.source !== '__OVERRIDE__' ? (
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
-                                onClick={() =>
-                                  onEditIncomeSource(item.id, item.amount, label)
-                                }
+                                onClick={() => onEditIncomeSource(item.id)}
                                 aria-label={`Modificar ${displayLabel}`}
                               >
                                 <Pencil className="size-3.5" aria-hidden />

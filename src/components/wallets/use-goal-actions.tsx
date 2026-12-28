@@ -165,6 +165,7 @@ export const useGoalActions = ({
           walletId={goal.id}
           walletName={goal.name}
           currentAmount={goal.amount}
+          variant="goal"
           context={context}
           onSuccess={() => void reload()}
         />

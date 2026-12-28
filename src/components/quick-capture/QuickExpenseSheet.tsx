@@ -238,15 +238,20 @@ export function QuickExpenseSheet({
                       <Select
                         value={field.value ? String(field.value) : undefined}
                         onOpenChange={handleSelectOpenChange}
-                        onValueChange={(value) =>
-                          field.onChange(parseInt(value, 10))
-                        }
+                        onValueChange={(value) => {
+                          if (!value) return;
+                          const id = parseInt(value, 10);
+                          field.onChange(id);
+                          // A card is charged at the moment of buying, as in Agregar movimiento.
+                          const type = expenseWallets.find((pm) => pm.id === id)?.type;
+                          if (isCreditOrStoreCardWalletType(type)) form.setValue('isPaid', true);
+                        }}
                         disabled={loading || submitting}
                       >
                         <FormControl>
                           <SelectTrigger
                             className={OVERLAY_ROW_TRIGGER_CLASS}
-                            aria-label="Billetera de efectivo o débito"
+                            aria-label="Billetera o tarjeta"
                           >
                             <SelectValue placeholder="Selecciona">
                               {selected ? (
@@ -309,16 +314,19 @@ export function QuickExpenseSheet({
             <ToggleField
               layout="row"
               className="px-3"
-              label="¿Ya se pagó?"
+              label={isCardSelected ? '¿Ya se cargó a la tarjeta?' : '¿Ya se pagó?'}
               helper={
-                isPaid
-                  ? 'Se registra como pagado en esa fecha'
-                  : 'Queda planificado en esa quincena; la billetera no se mueve hasta pagarlo'
+                isCardSelected
+                  ? isPaid
+                    ? 'Se registra como compra de la tarjeta en esa fecha'
+                    : 'Queda planificado en esa quincena; la deuda no cambia hasta marcarlo pagado'
+                  : isPaid
+                    ? 'Se registra como pagado en esa fecha'
+                    : 'Queda planificado en esa quincena; la billetera no se mueve hasta pagarlo'
               }
               checked={Boolean(isPaid)}
               onCheckedChange={(checked) => form.setValue('isPaid', checked)}
               disabled={loading || submitting}
-              aria-label="Gasto pagado"
             />
 
             {isPaid ? (
@@ -342,7 +350,6 @@ export function QuickExpenseSheet({
                   form.setValue('applyWalletDelta', checked)
                 }
                 disabled={loading || submitting || exceedsFundingBalance}
-                aria-label="Descontar de la billetera"
               />
             ) : null}
 

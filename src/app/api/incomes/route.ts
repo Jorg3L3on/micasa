@@ -16,6 +16,7 @@ import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import {
   assertIncomeFundingWallet,
   deleteIncomeForOwner,
+  INCOME_OVERRIDE_LOCKED_MESSAGE,
   IncomeServiceError,
   resolveIncomeWalletId,
 } from '@/lib/finance/income.service';
@@ -154,6 +155,10 @@ export async function PUT(request: NextRequest) {
           { error: 'Income not found' },
           { status: 404 },
         );
+      }
+
+      if (income.source === '__OVERRIDE__') {
+        throw new IncomeServiceError(INCOME_OVERRIDE_LOCKED_MESSAGE);
       }
 
       const oldAmount = Number(income.amount);

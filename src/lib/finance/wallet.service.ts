@@ -392,7 +392,13 @@ export async function updateWalletMetadataForOwner(
   }
 
   const effectiveType = (data.type ?? existing.type) as PaymentMethodType;
-  assertWalletBalanceAllowed(effectiveType, data.amount ?? Number(existing.amount));
+  const storedAmount = Number(existing.amount);
+  const nextAmount = data.amount ?? storedAmount;
+  // A balance that was already there (a card with money in favor) never blocks
+  // other edits: only a new amount or a new type can leave a disallowed balance.
+  if (nextAmount !== storedAmount || effectiveType !== existing.type) {
+    assertWalletBalanceAllowed(effectiveType, nextAmount);
+  }
   const {
     goal_amount: goalAmountPatch,
     goal_due_date: goalDueDatePatch,

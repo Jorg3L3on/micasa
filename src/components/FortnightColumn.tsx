@@ -68,7 +68,8 @@ import {
 import { createCreditCardPayment } from '@/lib/api/credit-cards';
 import { cardChargeErrorMessage } from '@/components/credit-cards/over-debt-reason';
 import { createExpenseTemplate } from '@/lib/api/expense-templates';
-import { createWalletIncome, deleteIncome, updateIncomeAmount } from '@/lib/api/incomes';
+import type { IncomeDialogStep } from '@/components/incomes/IncomeDialogs';
+import { createWalletIncome } from '@/lib/api/incomes';
 import {
   createExpenseTransaction,
   updateFortnightOverrideAmount,
@@ -96,6 +97,7 @@ import { getPendingLiquidityLineItems } from '@/lib/finance/pending-liquidity-it
 
 // Form dialogs (zod, react-hook-form, schemas) load on first open, not with the Panel.
 const EditFortnightAmountDialog = dynamic(() => import('@/components/EditFortnightAmountDialog'), { ssr: false });
+const IncomeDialogs = dynamic(() => import('@/components/incomes/IncomeDialogs').then((m) => m.IncomeDialogs), { ssr: false });
 const ConfirmDeleteDialog = dynamic(() => import('@/components/ConfirmDeleteDialog'), { ssr: false });
 const AddTransactionDialog = dynamic(() => import('@/components/transactions/AddTransactionDialog'), { ssr: false });
 const CreditCardPaymentDialog = dynamic(() => import('@/components/credit-cards/CreditCardPaymentDialog'), { ssr: false });
@@ -118,6 +120,7 @@ type IncomeItemBySource = {
   templateSuggestedAmount: number | null;
   templateCategoryId: number | null;
   templateWalletId: number | null;
+  templateSource: string | null;
   walletId: number | null;
 };
 
@@ -201,10 +204,9 @@ export default function FortnightColumn({
     useState<DuePaymentItem[]>(initialCardDueItems);
   const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
   const [overrideError, setOverrideError] = useState<string | null>(null);
-  const [editingIncome, setEditingIncome] = useState<{
+  const [incomeDialog, setIncomeDialog] = useState<{
     id: number;
-    amount: number;
-    label: string;
+    step: IncomeDialogStep | null;
   } | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -559,28 +561,18 @@ export default function FortnightColumn({
   const handleOverrideAmount = async (data: OverrideAmountFormValues) => {
     try {
       setOverrideError(null);
-      if (editingIncome != null) {
-        await updateIncomeAmount(editingIncome.id, data.amount, context, {
-          planned: true,
-        });
-        await refreshData();
-        setOverrideDialogOpen(false);
-        toast.success(`${editingIncome.label} actualizado solo para esta quincena.`);
-        setEditingIncome(null);
-      } else {
-        await updateFortnightOverrideAmount(
-          fortnightId,
-          {
-            amount: data.amount,
-            year,
-            month,
-          },
-          context,
-        );
-        await refreshData();
-        setOverrideDialogOpen(false);
-        toast.success('Ingresos actualizados para esta quincena.');
-      }
+      await updateFortnightOverrideAmount(
+        fortnightId,
+        {
+          amount: data.amount,
+          year,
+          month,
+        },
+        context,
+      );
+      await refreshData();
+      setOverrideDialogOpen(false);
+      toast.success('Ingresos actualizados para esta quincena.');
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Error al guardar el monto';
@@ -589,34 +581,7 @@ export default function FortnightColumn({
     }
   };
 
-  const handleDeleteIncome = async () => {
-    if (editingIncome == null) return;
-    try {
-      setOverrideError(null);
-      await deleteIncome(editingIncome.id, context);
-      await refreshData();
-      toast.success(`${editingIncome.label} eliminado.`);
-      setEditingIncome(null);
-    } catch (err) {
-      setOverrideError(
-        err instanceof Error ? err.message : 'No se pudo eliminar el ingreso',
-      );
-      throw err;
-    }
-  };
-
   const handleOpenOverrideDialog = () => {
-    setEditingIncome(null);
-    setOverrideError(null);
-    setOverrideDialogOpen(true);
-  };
-
-  const handleOpenEditIncomeSource = (
-    incomeId: number,
-    amount: number,
-    label: string,
-  ) => {
-    setEditingIncome({ id: incomeId, amount, label });
     setOverrideError(null);
     setOverrideDialogOpen(true);
   };
@@ -1100,7 +1065,7 @@ export default function FortnightColumn({
             },
           )}
           onEditIncome={handleOpenOverrideDialog}
-          onEditIncomeSource={handleOpenEditIncomeSource}
+          onEditIncomeSource={(id) => setIncomeDialog({ id, step: 'edit' })}
         />
 
         <section
@@ -1268,17 +1233,19 @@ export default function FortnightColumn({
         open={overrideDialogOpen}
         onOpenChange={(open) => {
           setOverrideDialogOpen(open);
-          if (!open) {
-            setEditingIncome(null);
-          }
           setOverrideError(null);
         }}
         onSave={handleOverrideAmount}
-        onDelete={editingIncome != null ? handleDeleteIncome : undefined}
-        defaultAmount={editingIncome?.amount ?? tenemos}
+        defaultAmount={tenemos}
         fortnightLabel={label}
-        sourceName={editingIncome?.label}
         error={overrideError && overrideDialogOpen ? overrideError : null}
+      /> : null}
+
+      {incomeDialog ? <IncomeDialogs
+        incomeId={incomeDialog.id}
+        step={incomeDialog.step}
+        onStepChange={(step) => setIncomeDialog({ id: incomeDialog.id, step })}
+        onChanged={() => void refreshData()}
       /> : null}
 
       {/* Add Expense Dialog */}

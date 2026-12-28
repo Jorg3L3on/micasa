@@ -7,6 +7,7 @@ import {
   ArrowDownLeft,
   ArrowUp,
   ArrowUpRight,
+  Pencil,
   SearchX,
 } from 'lucide-react';
 import { CategoryLabel } from '@/components/categories/CategoryLabel';
@@ -110,11 +111,13 @@ const MovementRow = ({
   movement: m,
   ownerQueryString,
   showDate,
+  onEditIncome,
 }: {
   movement: WalletMovement;
   ownerQueryString: string;
   /** The row says its own day when the list is not grouped by date. */
   showDate: boolean;
+  onEditIncome?: (incomeId: number) => void;
 }) => {
   const isIn = m.direction === 'in';
   const kind = kindLabel(m);
@@ -161,6 +164,18 @@ const MovementRow = ({
         ) : null}
       </div>
       <Money value={isIn ? m.amount : -m.amount} size="row" className="font-bold" />
+      {m.kind === 'income' && onEditIncome ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="-my-2.5 -mr-1 size-11 shrink-0 text-muted-foreground hover:text-foreground sm:-my-1 sm:size-8"
+          onClick={() => onEditIncome(m.id)}
+          aria-label={`Modificar ${m.description}`}
+        >
+          <Pencil className="size-3.5" aria-hidden />
+        </Button>
+      ) : null}
     </li>
   );
 };
@@ -171,6 +186,8 @@ type WalletMovementsFeedProps = {
   onAddTransaction?: () => void;
   addTransactionLabel?: string;
   canRegister?: boolean;
+  /** Opens the edit form of one income, which also deletes it. */
+  onEditIncome?: (incomeId: number) => void;
 };
 
 export const WalletMovementsFeed = ({
@@ -179,6 +196,7 @@ export const WalletMovementsFeed = ({
   onAddTransaction,
   addTransactionLabel = 'Agregar movimiento',
   canRegister = false,
+  onEditIncome,
 }: WalletMovementsFeedProps) => {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -320,6 +338,7 @@ export const WalletMovementsFeed = ({
                           movement={m}
                           ownerQueryString={ownerQueryString}
                           showDate={false}
+                          onEditIncome={onEditIncome}
                         />
                       ))}
                     </ul>
@@ -335,6 +354,7 @@ export const WalletMovementsFeed = ({
                       movement={m}
                       ownerQueryString={ownerQueryString}
                       showDate
+                      onEditIncome={onEditIncome}
                     />
                   ))}
                 </ul>
