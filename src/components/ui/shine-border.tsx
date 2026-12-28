@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useInView } from "framer-motion"
 
 import { cn } from "@/lib/utils"
 
@@ -26,6 +27,8 @@ interface ShineBorderProps extends React.HTMLAttributes<HTMLDivElement> {
  * Shine Border
  *
  * An animated background border effect component with configurable properties.
+ * The shine goes around once when the border comes into view, then rests where
+ * it started: each frame repaints the border, so do not make it loop.
  */
 export function ShineBorder({
   borderWidth = 1,
@@ -35,8 +38,12 @@ export function ShineBorder({
   style,
   ...props
 }: ShineBorderProps) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const inView = useInView(ref, { once: true, amount: 0.5 })
+
   return (
     <div
+      ref={ref}
       style={
         {
           "--border-width": `${borderWidth}px`,
@@ -54,7 +61,8 @@ export function ShineBorder({
         } as React.CSSProperties
       }
       className={cn(
-        "motion-safe:animate-shine pointer-events-none absolute inset-0 size-full rounded-[inherit] will-change-[background-position]",
+        "pointer-events-none absolute inset-0 size-full rounded-[inherit]",
+        inView && "motion-safe:animate-shine",
         className
       )}
       {...props}

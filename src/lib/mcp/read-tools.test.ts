@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthInfo } from '@modelcontextprotocol/server';
 
 /**
@@ -375,18 +375,24 @@ const camelKeys = (value: unknown, path = '$'): string[] => {
 
 let tools: ListedTool[] = [];
 
-beforeEach(async () => {
+// One server for the whole file: building the registry (41 zod schemas) is the
+// expensive part and tools hold no per-connection state.
+let client: Awaited<ReturnType<typeof connectInMemoryMcp>>;
+
+beforeAll(async () => {
+  client = await connectInMemoryMcp(registerMcpTools, { authInfo });
+  tools = await client.listTools();
+});
+
+afterAll(() => client.close());
+
+beforeEach(() => {
   vi.clearAllMocks();
   seedFixtures();
-  const client = await connectInMemoryMcp(registerMcpTools, { authInfo });
-  tools = await client.listTools();
-  await client.close();
 });
 
 const call = async (name: string, args: Record<string, unknown>) => {
-  const client = await connectInMemoryMcp(registerMcpTools, { authInfo });
   const result = await client.callTool(name, args);
-  await client.close();
   return result as typeof result & { structuredContent?: Record<string, unknown> };
 };
 

@@ -36,9 +36,11 @@ Migrations read the same `DATABASE_URL` (`prisma.config.ts`). PgBouncer in trans
 
 `npm run build` runs `scripts/migrate-on-deploy.ts` before `next build`. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local, CI and preview builds skip it (the script prints "skipped" and exits 0).
 
+- **Build command:** `vercel.json` sets `buildCommand` to `npm run build`, which overrides the Build Command in Vercel's project settings. Keep it. Any other command, such as `prisma generate && next build`, skips the migrations and the build still succeeds, so production runs new code on the old database (this broke the Panel on 2026-12-24).
 - **Variable:** set `DATABASE_URL_UNPOOLED` in Vercel (Production) to Neon's **direct** host, the same URL as `DATABASE_URL` without `-pooler`. There is no fallback to `DATABASE_URL`: Prisma's advisory lock needs a direct connection. If the variable is missing, is not a `postgresql://` URL, or points at a `-pooler` host, the build fails with a message naming the variable (never its value).
 - **Idempotent:** a second run with nothing pending changes nothing.
 - **Before a release with migrations:** take a Neon backup (branch or snapshot).
+- **After a release with migrations:** a successful build does not prove they ran. Check that the Vercel build log shows `Running "npm run build"` and then `[migrate-on-deploy] applying pending migrations`, and open the Panel signed in.
 - **Failure:** a failing migration exits non-zero, `next build` never starts and Vercel keeps serving the previous deployment.
 - **Recovering:** read the failure in the Vercel build log. Prisma marks the migration as failed and blocks every later deploy (P3009) until it is resolved. A migration that stops halfway can leave the statements before the error applied, so with the direct URL:
   1. Compare the database with the migration file and undo what it left behind (for example a table created before the error). Back up first.

@@ -360,41 +360,132 @@ export const batchSummary = (b: Pick<
   return `${rowSummary(b.first_action, b.first_entity_type, b.first_entity_label)} y ${b.total - 1} cambios más`;
 };
 
-export const listAuditBatches = async (
-  scope: AnyScope,
-  q: Partial<AuditQuery> & { limit: number },
-): Promise<AuditPage<AuditBatchDto>> => {
-  const cursor = decodeCursor(q.cursor);
-  const having = cursor
-    ? Prisma.sql`HAVING (max(a.occurred_at), max(a.id)) < (${cursor.at}::timestamp, ${BigInt(cursor.id)})`
-    : Prisma.empty;
-  const rows = await prisma.$queryRaw<BatchRow[]>`
-    SELECT ${batchKeySql} AS batch_key,
-           max(a.occurred_at) AS occurred_at,
-           min(a.occurred_at) AS started_at,
-           max(a.id) AS last_id,
-           count(*)::int AS total,
-           (count(*) FILTER (WHERE a.action = 'CREATE'))::int AS creates,
-           (count(*) FILTER (WHERE a.action = 'UPDATE'))::int AS updates,
-           (count(*) FILTER (WHERE a.action = 'DELETE'))::int AS deletes,
-           (array_agg(a.source::text ORDER BY a.id))[1] AS source,
-           (array_agg(a.actor_user_id ORDER BY a.id))[1] AS actor_user_id,
-           (array_agg(a.actor_name ORDER BY a.id))[1] AS actor_name,
-           max(a.label) AS label,
-           (array_agg(a.session_id ORDER BY a.id))[1] AS session_id,
-           (array_agg(a.entity_type ORDER BY a.id))[1] AS first_entity_type,
-           (array_agg(a.entity_label ORDER BY a.id))[1] AS first_entity_label,
-           (array_agg(a.action::text ORDER BY a.id))[1] AS first_action,
-           count(DISTINCT a.entity_type)::int AS entity_types,
-           bool_or(coalesce(a.metadata->>'missing_actor', 'false') = 'true') AS missing_actor,
-           max(a.metadata->>'agent') AS agent,
-           max(a.metadata->>'tool') AS tool
+const BATCH_COLUMNS = Prisma.sql`
+  max(a.occurred_at) AS occurred_at,
+  min(a.occurred_at) AS started_at,
+  max(a.id) AS last_id,
+  count(*)::int AS total,
+  (count(*) FILTER (WHERE a.action = 'CREATE'))::int AS creates,
+  (count(*) FILTER (WHERE a.action = 'UPDATE'))::int AS updates,
+  (count(*) FILTER (WHERE a.action = 'DELETE'))::int AS deletes,
+  (array_agg(a.source::text ORDER BY a.id))[1] AS source,
+  (array_agg(a.actor_user_id ORDER BY a.id))[1] AS actor_user_id,
+  (array_agg(a.actor_name ORDER BY a.id))[1] AS actor_name,
+  max(a.label) AS label,
+  (array_agg(a.session_id ORDER BY a.id))[1] AS session_id,
+  (array_agg(a.entity_type ORDER BY a.id))[1] AS first_entity_type,
+  (array_agg(a.entity_label ORDER BY a.id))[1] AS first_entity_label,
+  (array_agg(a.action::text ORDER BY a.id))[1] AS first_action,
+  count(DISTINCT a.entity_type)::int AS entity_types,
+  bool_or(coalesce(a.metadata->>'missing_actor', 'false') = 'true') AS missing_actor,
+  max(a.metadata->>'agent') AS agent,
+  max(a.metadata->>'tool') AS tool`;
+
+type BatchCursor = { at: string; id: string } | null;
+
+/** Groups every matching row of the scope. Always right, but reads the whole log. */
+const queryAllBatches = (scope: AnyScope, q: Partial<AuditQuery> & { limit: number }, cursor: BatchCursor) =>
+  prisma.$queryRaw<BatchRow[]>`
+    SELECT ${batchKeySql} AS batch_key, ${BATCH_COLUMNS}
       FROM ${auditSourceSql(scope)} a
      WHERE ${auditFilterSql(scope, q)}
      GROUP BY 1
-     ${having}
+     ${cursor ? Prisma.sql`HAVING (max(a.occurred_at), max(a.id)) < (${cursor.at}::timestamp, ${BigInt(cursor.id)})` : Prisma.empty}
      ORDER BY max(a.occurred_at) DESC, max(a.id) DESC
      LIMIT ${q.limit + 1}`;
+
+/** Newest rows read to find a page of batches; the next size is tried when large batches fill one. */
+export const BATCH_WINDOWS: readonly number[] = [500, 4000, 16000];
+
+/**
+ * The same page as `queryAllBatches`, from the owner's newest `size` rows only
+ * (owner, occurred_at, id index). The window only finds the batches: each one is
+ * then aggregated from all its rows, also those outside the window. Batches at
+ * the window's oldest timestamp wait for a larger one, as others may tie with them.
+ */
+const queryRecentBatches = async (
+  scope: AuditScope,
+  q: Partial<AuditQuery> & { limit: number },
+  cursor: BatchCursor,
+  size: number,
+): Promise<{ rows: BatchRow[]; complete: boolean; matched: number }> => {
+  const where = auditFilterSql(scope, q);
+  const range = auditFilterSql(scope, { from: q.from, to: q.to, includeFortnights: true });
+  // Every row of batch `h`, as `a`. BETWEEN repeats the equality on purpose: when the
+  // statistics know few batch ids, the planner would otherwise scan the table per batch.
+  const batchRows = Prisma.sql`(
+    SELECT * FROM "AuditLog" r WHERE r.batch_id = h.batch_id AND r.batch_id BETWEEN h.batch_id AND h.batch_id
+    UNION ALL
+    SELECT * FROM "AuditLog" r WHERE h.batch_id IS NULL AND r.batch_id IS NULL AND r.txid = h.txid
+  ) a`;
+  // Same as (max(occurred_at), max(id)) < cursor, stopping at the first row that breaks it.
+  const afterCursor = cursor
+    ? Prisma.sql`AND NOT EXISTS (
+        SELECT 1 FROM ${batchRows}
+         WHERE ${where}
+           AND (a.occurred_at > ${cursor.at}::timestamp
+                OR (h.occurred_at = ${cursor.at}::timestamp AND a.id >= ${BigInt(cursor.id)})))`
+    : Prisma.empty;
+  const found = await prisma.$queryRaw<(BatchRow & { batch_key: string | null; scanned: number; matched: number })[]>`
+    WITH recent AS MATERIALIZED (
+      SELECT a.occurred_at, a.batch_id, CASE WHEN a.batch_id IS NULL THEN a.txid END AS txid, (${where}) AS matches
+        FROM (SELECT * FROM "AuditLog" a
+               WHERE ${range} ${cursor ? Prisma.sql`AND a.occurred_at <= ${cursor.at}::timestamp` : Prisma.empty}
+               ORDER BY a.occurred_at DESC, a.id DESC
+               LIMIT ${size}) a
+    ), edge AS MATERIALIZED (
+      SELECT count(*)::int AS scanned, (count(*) FILTER (WHERE matches))::int AS matched, min(occurred_at) AS oldest
+        FROM recent
+    ), heads AS MATERIALIZED (
+      SELECT h.*
+        FROM (SELECT batch_id, txid, max(occurred_at) AS occurred_at
+                FROM recent WHERE matches GROUP BY 1, 2 ORDER BY 3 DESC OFFSET 0) h
+       WHERE ((SELECT scanned FROM edge) < ${size} OR h.occurred_at > (SELECT oldest FROM edge)) ${afterCursor}
+       ORDER BY h.occurred_at DESC
+       FETCH FIRST (${q.limit + 1}) ROWS WITH TIES
+    ), page AS MATERIALIZED (
+      -- Nothing when the window falls short, so an incomplete page is not aggregated.
+      SELECT * FROM heads
+       WHERE (SELECT scanned FROM edge) < ${size} OR (SELECT count(*) FROM heads) > ${q.limit}
+    )
+    SELECT edge.scanned, edge.matched, b.*
+      FROM edge
+      LEFT JOIN (
+        SELECT coalesce(h.batch_id, 'tx:' || h.txid::text) AS batch_key, s.*
+          FROM page h
+         CROSS JOIN LATERAL (SELECT ${BATCH_COLUMNS} FROM ${batchRows} WHERE ${where}) s
+      ) b ON TRUE
+     ORDER BY b.occurred_at DESC, b.last_id DESC
+     LIMIT ${q.limit + 1}`;
+  const rows = found.filter((row) => row.batch_key !== null);
+  const { scanned, matched } = found[0]!;
+  return { rows, complete: rows.length > q.limit || scanned < size, matched };
+};
+
+const queryBatches = async (
+  scope: AnyScope,
+  q: Partial<AuditQuery> & { limit: number },
+  cursor: BatchCursor,
+  windows: readonly number[],
+): Promise<BatchRow[]> => {
+  // Those three filters already leave few rows (batch and session have an index); the admin view merges two tables.
+  if (!isAdminScope(scope) && !q.batchId && !q.entityId && !q.sessionId) {
+    for (const size of windows) {
+      const { rows, complete, matched } = await queryRecentBatches(scope, q, cursor, size);
+      if (complete) return rows;
+      // Too few matches for a page even at one row per batch: a rare filter, not large batches.
+      if (matched <= q.limit) break;
+    }
+  }
+  return queryAllBatches(scope, q, cursor);
+};
+
+export const listAuditBatches = async (
+  scope: AnyScope,
+  q: Partial<AuditQuery> & { limit: number },
+  windows: readonly number[] = BATCH_WINDOWS,
+): Promise<AuditPage<AuditBatchDto>> => {
+  const rows = await queryBatches(scope, q, decodeCursor(q.cursor), windows);
   const page = rows.slice(0, q.limit);
   const last = page[page.length - 1];
   return {

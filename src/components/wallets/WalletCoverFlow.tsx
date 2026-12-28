@@ -126,7 +126,7 @@ const FlowCard = ({
         share="morph"
         default="none"
       >
-        <WalletFlowFace wallet={wallet} drift={drift} />
+        <WalletFlowFace wallet={wallet} drift={drift} artEntrance={isFront} />
       </ViewTransition>
       {attention ? (
         <span

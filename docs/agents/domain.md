@@ -30,13 +30,7 @@ Use these terms in issue titles and acceptance criteria.
 
 ## Verify commands
 
-```bash
-npm run lint
-npm test
-npm run build
-```
-
-Full CI: `npm run ci` (metric-strip validate + prisma generate + test + build).
+See [CONTRIBUTING.md → Before you open a PR](../../CONTRIBUTING.md#before-you-open-a-pr): lint, the related tests, and one build when needed. Full CI: `npm run ci` (validators + prisma generate + tests + build); GitHub runs the same on every PR.
 
 ## Schema changes
 

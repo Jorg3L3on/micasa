@@ -224,7 +224,6 @@ const WalletFace = memo(function WalletFace({
           shineColor={auraColors.shine}
           borderWidth={1.5}
           duration={11}
-          style={{ animationDelay: `-${(wallet.id % 7) * 1.6}s` }}
         />
       ) : null}
       {/* The type tabs above already say the type, so the name gets the whole

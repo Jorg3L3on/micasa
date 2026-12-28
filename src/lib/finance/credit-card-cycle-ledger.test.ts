@@ -65,6 +65,8 @@ describe('buildCreditCardCycleLedger', () => {
         file_name: 'estado.pdf',
         has_file: true,
         expense_count: 12,
+        debt_recorded: true,
+        debt_synced: true,
         parse_warnings: [],
       },
     ],

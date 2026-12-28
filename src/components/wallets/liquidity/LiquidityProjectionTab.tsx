@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { LiquidityProjectionResponse } from '@/types/catalog';
+import {
+  liquidityPanelDebtItems,
+  type LiquidityPanelResponse,
+} from '@/lib/finance/liquidity-panel-view';
 import { LiquidityChromeHeader } from '@/components/wallets/liquidity/LiquidityChromeHeader';
 import { LiquidityFutureTimeline } from '@/components/wallets/liquidity/LiquidityFutureTimeline';
 import {
@@ -30,7 +33,6 @@ import {
   resolveLiquidityChartRange,
   type LiquidityChartPresetId,
 } from '@/lib/finance/liquidity-chart-range';
-import { monthDebtPaymentsTotal } from '@/lib/finance/liquidity-month-debt-items';
 import { cn } from '@/lib/utils';
 
 const CHROME_SHELL_CLASS = cn(
@@ -41,7 +43,7 @@ const CHROME_SHELL_CLASS = cn(
 );
 
 export type LiquidityProjectionTabProps = {
-  data: LiquidityProjectionResponse | null;
+  data: LiquidityPanelResponse | null;
   loading: boolean;
   error: string | null;
   onReload: () => void;
@@ -86,7 +88,7 @@ export function LiquidityProjectionTab({
       resolveDebtPayoffMonthKey(
         (data?.monthly_series ?? []).map((month) => ({
           monthKey: month.month_key,
-          paymentsDue: monthDebtPaymentsTotal(month.debt_items ?? []),
+          paymentsDue: month.payments_total,
         })),
       ),
     [data?.monthly_series],
@@ -114,6 +116,10 @@ export function LiquidityProjectionTab({
       : resolveInitialMonthKey(availableMonthKeys, data?.as_of ?? '');
   const selectedMonth =
     data?.monthly_series.find((month) => month.month_key === resolvedMonthKey) ?? null;
+  const selectedDebtItems = useMemo(
+    () => (data ? liquidityPanelDebtItems(data, resolvedMonthKey) : []),
+    [data, resolvedMonthKey],
+  );
 
   /**
    * The month stepper walks every projected month. When the pick lands outside
@@ -169,6 +175,7 @@ export function LiquidityProjectionTab({
                 <div className="my-2.5 h-px w-full bg-border/50 sm:my-3" aria-hidden />
                 <LiquidityMonthMetrics
                   month={selectedMonth}
+                  debtItems={selectedDebtItems}
                   previousMonth={
                     data.monthly_series[
                       data.monthly_series.findIndex(
@@ -207,7 +214,7 @@ export function LiquidityProjectionTab({
               {selectedMonth ? (
                 <LiquidityMonthDebtTabs
                   monthKey={selectedMonth.month_key}
-                  items={selectedMonth.debt_items ?? []}
+                  items={selectedDebtItems}
                   outstandingTotal={selectedMonth.outstanding_debt_total ?? 0}
                 />
               ) : null}

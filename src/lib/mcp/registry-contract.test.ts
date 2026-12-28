@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Contract over the whole registry: annotations are coherent with what each
@@ -26,26 +26,28 @@ import { stampedAuthInfo } from '@/lib/mcp/behavior/harness';
 /** Tools that delete data or overwrite balances: confirm + destructiveHint. */
 const CONFIRM_TOOLS = ['adjust_balance', 'delete', 'regenerate_from_templates'];
 
+// Building the registry is the expensive part (41 zod schemas), so one server
+// serves the whole file. Tools hold no per-connection state.
+let client: Awaited<ReturnType<typeof connectInMemoryMcp>>;
 let tools: ListedTool[] = [];
 
-beforeEach(async () => {
+beforeAll(async () => {
+  client = await connectInMemoryMcp(registerMcpTools, { authInfo: stampedAuthInfo });
+  tools = await client.listTools();
+});
+
+afterAll(() => client.close());
+
+beforeEach(() => {
   vi.clearAllMocks();
   m.houseMemberFindFirst.mockResolvedValue({ role: 'OWNER' });
   // The connection may only act on house 42.
   m.allowedContextsFindMany.mockResolvedValue([{ owner_type: 'HOUSE', owner_id: 42 }]);
-  const client = await connectInMemoryMcp(registerMcpTools);
-  tools = await client.listTools();
-  await client.close();
 });
 
 const call = async (name: string, args: Record<string, unknown>) => {
-  const client = await connectInMemoryMcp(registerMcpTools, { authInfo: stampedAuthInfo });
-  try {
-    const result = await client.callTool(name, args);
-    return { isError: result.isError, body: JSON.parse(result.content[0]!.text) };
-  } finally {
-    await client.close();
-  }
+  const result = await client.callTool(name, args);
+  return { isError: result.isError, body: JSON.parse(result.content[0]!.text) };
 };
 
 const ownerTools = () => tools.filter((t) => t.name !== 'list_houses');

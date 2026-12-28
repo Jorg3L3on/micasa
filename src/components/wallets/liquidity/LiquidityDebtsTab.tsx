@@ -1,6 +1,6 @@
 'use client';
 
-import type { LiquidityProjectionResponse } from '@/types/catalog';
+import type { LiquidityPanelResponse } from '@/lib/finance/liquidity-panel-view';
 import { LiquidityAccountsToday } from '@/components/wallets/liquidity/LiquidityAccountsToday';
 import { LiquidityFundingWalletsMenu } from '@/components/wallets/liquidity/LiquidityFundingWalletsMenu';
 import { MONTHLY_PANEL_MAIN_COLUMN_CLASS } from '@/components/monthly/MonthlyPanelLayout';
@@ -9,7 +9,7 @@ import { PlannerPageSkeleton } from '@/components/loading/page-skeletons';
 import { Button } from '@/components/ui/button';
 
 type LiquidityDebtsTabProps = {
-  data: LiquidityProjectionResponse | null;
+  data: LiquidityPanelResponse | null;
   loading: boolean;
   error: string | null;
   onReload: () => void;

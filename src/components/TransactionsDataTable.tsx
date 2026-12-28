@@ -4,7 +4,8 @@ import { FilterChip } from '@/components/filter-chip';
 
 import { useMemo, useState, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef, SortingState } from '@tanstack/react-table';
+import EmptyState from '@/components/EmptyState';
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -30,13 +31,16 @@ import { formatMonthPhrase } from '@/lib/calendar-dates';
 import { formatDate, cn } from '@/lib/utils';
 import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
 import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
-import { useFinanceContext } from '@/context/finance-context';
 import { resolveTransactionCreateAction } from '@/lib/ui/page-create-action';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import type { TransactionRow } from '@/types/catalog';
+import { useTransactionPages } from '@/hooks/use-transaction-pages';
+import type {
+  TransactionsLoad,
+  TransactionsPageRow,
+} from '@/types/transactions-page';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  CloudOff,
   Plus,
   Wallet,
 } from 'lucide-react';
@@ -54,9 +58,7 @@ const TYPE_FILTER_CHIPS = [
   { value: 'expense', label: 'Gasto' },
 ] as const;
 
-const TRANSACTION_SERVER_FILTER_KEYS = ['month', 'year', 'period', 'type'] as const;
-
-const TransactionMobileRow = ({ transaction }: { transaction: TransactionRow }) => {
+const TransactionMobileRow = ({ transaction }: { transaction: TransactionsPageRow }) => {
   const isExpense = transaction.type === 'expense';
   const amount = Math.abs(Number(transaction.amount));
 
@@ -107,38 +109,14 @@ const TransactionMobileRow = ({ transaction }: { transaction: TransactionRow }) 
 };
 
 type TransactionsDataTableProps = {
-  transactions: TransactionRow[];
+  load: TransactionsLoad;
 };
 
 export default function TransactionsDataTable({
-  transactions: serverTransactions,
+  load,
 }: TransactionsDataTableProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { context } = useFinanceContext();
-  const [transactions, setTransactions] = useState(serverTransactions);
-  const [syncedServerTransactions, setSyncedServerTransactions] =
-    useState(serverTransactions);
-
-  if (syncedServerTransactions !== serverTransactions) {
-    setSyncedServerTransactions(serverTransactions);
-    setTransactions(serverTransactions);
-  }
-
-  const handlePullRefresh = useCallback(async () => {
-    const params = new URLSearchParams();
-    for (const key of TRANSACTION_SERVER_FILTER_KEYS) {
-      const value = searchParams.get(key);
-      if (value) params.append(key, value);
-    }
-    params.append('is_paid', 'true');
-    const rows = await clientFetchFromApi<TransactionRow[]>(
-      `/api/transactions?${params.toString()}`,
-      undefined,
-      context,
-    );
-    setTransactions(rows);
-  }, [context, searchParams]);
 
   const month = searchParams.get('month') || '';
   const year = searchParams.get('year') || '';
@@ -148,7 +126,15 @@ export default function TransactionsDataTable({
   const [categoryFilter, setCategoryFilter] = useState(ALL_VALUE);
   const [paymentMethodFilter, setPaymentMethodFilter] = useState(ALL_VALUE);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const pages = useTransactionPages(load, {
+    search: searchQuery,
+    category: categoryFilter === ALL_VALUE ? null : categoryFilter,
+    paymentMethod: paymentMethodFilter === ALL_VALUE ? null : paymentMethodFilter,
+    sort: sorting[0] ?? null,
+  });
 
   const currentYear = new Date().getFullYear();
   const yearOptions = useMemo(
@@ -156,29 +142,13 @@ export default function TransactionsDataTable({
     [currentYear],
   );
 
-  const categories = useMemo(
-    () =>
-      [...new Set(transactions.map((t) => t.category).filter(Boolean))].sort(),
-    [transactions],
-  );
-  const categoryIcons = useMemo(() => {
-    const icons = new Map<string, string | null>();
-    for (const transaction of transactions) {
-      if (transaction.category && !icons.has(transaction.category)) {
-        icons.set(transaction.category, transaction.categoryIcon ?? null);
-      }
-    }
-    return icons;
-  }, [transactions]);
+  const categories = pages.first?.categories ?? [];
+  const paymentMethods = pages.first?.paymentMethods ?? [];
 
-  const paymentMethods = useMemo(
-    () =>
-      [...new Set(transactions.map((t) => t.paymentMethod).filter(Boolean))].sort(),
-    [transactions],
-  );
-
+  // Short histories arrive whole, so filtering them needs no request.
+  const allRows = pages.complete ? pages.first?.rows : undefined;
   const filteredTransactions = useMemo(() => {
-    let result = transactions;
+    let result = allRows ?? [];
     const query = searchQuery.trim().toLowerCase();
     if (query) {
       result = result.filter((t) =>
@@ -192,7 +162,7 @@ export default function TransactionsDataTable({
       result = result.filter((t) => t.paymentMethod === paymentMethodFilter);
     }
     return result;
-  }, [transactions, searchQuery, categoryFilter, paymentMethodFilter]);
+  }, [allRows, searchQuery, categoryFilter, paymentMethodFilter]);
 
   const handleServerFilter = useCallback(
     (field: string, value: string) => {
@@ -289,7 +259,7 @@ export default function TransactionsDataTable({
       : null,
   });
 
-  const columns = useMemo<ColumnDef<TransactionRow>[]>(
+  const columns = useMemo<ColumnDef<TransactionsPageRow>[]>(
     () => [
       {
         accessorKey: 'date',
@@ -400,8 +370,28 @@ export default function TransactionsDataTable({
     [],
   );
 
+  const emptyMessage = pages.failed ? (
+    <EmptyState
+      icon={CloudOff}
+      message="No se pudieron cargar los movimientos."
+      description="Revisa tu conexión e intenta de nuevo."
+      className="py-8"
+      action={{
+        label: pages.retrying ? 'Reintentando…' : 'Reintentar',
+        onClick: pages.retry,
+        variant: 'outline',
+      }}
+    />
+  ) : pages.loading ? (
+    'Cargando movimientos…'
+  ) : hasActiveFilters ? (
+    'No se encontraron movimientos con los filtros seleccionados.'
+  ) : (
+    'No hay movimientos registrados.'
+  );
+
   return (
-    <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Operaciones">
+    <MobilePullToRefresh onRefresh={pages.reload} ariaLabel="Operaciones">
     <div className="space-y-5">
       <ToolbarFiltersPortal>
         <div className="flex flex-col gap-4">
@@ -513,9 +503,9 @@ export default function TransactionsDataTable({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_VALUE}>Todas las categorías</SelectItem>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {formatCategoryLabel(cat, categoryIcons.get(cat))}
+                  {categories.map(({ name, icon }) => (
+                    <SelectItem key={name} value={name}>
+                      {formatCategoryLabel(name, icon)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -566,16 +556,29 @@ export default function TransactionsDataTable({
         </div>
       </ToolbarFiltersPortal>
 
-      <div className="max-w-full overflow-hidden rounded-xl border border-border/60 bg-card shadow-card">
+      <div
+        className={cn(
+          'max-w-full overflow-hidden rounded-xl border border-border/60 bg-card shadow-card transition-opacity',
+          pages.loading && 'opacity-60 delay-150',
+        )}
+        aria-busy={pages.loading}
+      >
         <DataTable
           embedded
-          data={filteredTransactions}
+          data={pages.complete ? filteredTransactions : pages.rows}
           columns={columns}
-          emptyMessage={
-            hasActiveFilters
-              ? 'No se encontraron movimientos con los filtros seleccionados.'
-              : 'No hay movimientos registrados.'
+          sorting={sorting}
+          onSortingChange={setSorting}
+          serverPaging={
+            pages.complete
+              ? undefined
+              : {
+                  pageIndex: pages.pageIndex,
+                  rowCount: pages.total,
+                  onPageChange: pages.goToPage,
+                }
           }
+          emptyMessage={emptyMessage}
           columnVisibility
           renderMobileRow={(transaction) => (
             <TransactionMobileRow transaction={transaction} />

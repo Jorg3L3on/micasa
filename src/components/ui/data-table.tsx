@@ -13,6 +13,7 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type ExpandedState,
+  type OnChangeFn,
   type Row,
   type SortingState,
   type VisibilityState,
@@ -39,6 +40,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+
+export const DATA_TABLE_PAGE_SIZE = 10;
 
 const MAX_MD_QUERY = '(max-width: 767px)';
 
@@ -82,6 +85,15 @@ export type DataTableProps<TData> = {
   renderMobileRow?: (row: TData) => React.ReactNode;
   /** Inside a Card: the card owns the border, so the table does not draw a second one. */
   embedded?: boolean;
+  /** Opt-in: `data` is one page that the server already filtered and sorted. */
+  serverPaging?: {
+    pageIndex: number;
+    rowCount: number;
+    onPageChange: (pageIndex: number) => void;
+  };
+  /** Opt-in controlled sorting. Without it the table keeps its own sorting state. */
+  sorting?: SortingState;
+  onSortingChange?: OnChangeFn<SortingState>;
 };
 
 export function DataTable<TData>({
@@ -101,8 +113,12 @@ export function DataTable<TData>({
   enableMultiRowExpansion = false,
   renderMobileRow,
   embedded = false,
+  serverPaging,
+  sorting: controlledSorting,
+  onSortingChange,
 }: DataTableProps<TData>) {
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [ownSorting, setOwnSorting] = React.useState<SortingState>([]);
+  const sorting = controlledSorting ?? ownSorting;
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
   const [visibility, setVisibility] = React.useState<VisibilityState>({});
   const [expanded, setExpanded] = React.useState<ExpandedState>({});
@@ -120,7 +136,7 @@ export function DataTable<TData>({
   const table = useReactTable({
     data,
     columns,
-    onSortingChange: setSorting,
+    onSortingChange: onSortingChange ?? setOwnSorting,
     onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -140,12 +156,21 @@ export function DataTable<TData>({
     }),
     ...(pagination && {
       getPaginationRowModel: getPaginationRowModel(),
-      initialState: { pagination: { pageSize: 10 } },
+      initialState: { pagination: { pageSize: DATA_TABLE_PAGE_SIZE } },
     }),
+    ...(serverPaging && { manualPagination: true, manualSorting: true }),
   });
 
   const filterValue =
     (filterColumn && (table.getColumn(filterColumn)?.getFilterValue() as string)) ?? '';
+
+  const pageIndex =
+    serverPaging?.pageIndex ?? table.getState().pagination.pageIndex;
+  const rowCount =
+    serverPaging?.rowCount ?? table.getFilteredRowModel().rows.length;
+  const pageCount = serverPaging
+    ? Math.ceil(serverPaging.rowCount / DATA_TABLE_PAGE_SIZE)
+    : table.getPageCount();
 
   const isMaxMd = useIsMaxMd();
   const showMobileList = Boolean(renderMobileRow) && isMaxMd;
@@ -335,19 +360,23 @@ export function DataTable<TData>({
         </Table>
       </div>
       )}
-      {pagination && table.getPageCount() > 1 && (
+      {pagination && pageCount > 1 && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
-            Página {table.getState().pagination.pageIndex + 1} de{' '}
-            {table.getPageCount()} ({table.getFilteredRowModel().rows.length}{' '}
-            filas)
+            Página {pageIndex + 1} de {pageCount} ({rowCount} filas)
           </p>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              onClick={() =>
+                serverPaging
+                  ? serverPaging.onPageChange(pageIndex - 1)
+                  : table.previousPage()
+              }
+              disabled={
+                serverPaging ? pageIndex <= 0 : !table.getCanPreviousPage()
+              }
               aria-label="Página anterior"
             >
               <ChevronLeft className="h-4 w-4" data-icon="inline-start" />
@@ -355,8 +384,16 @@ export function DataTable<TData>({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
+              onClick={() =>
+                serverPaging
+                  ? serverPaging.onPageChange(pageIndex + 1)
+                  : table.nextPage()
+              }
+              disabled={
+                serverPaging
+                  ? pageIndex >= pageCount - 1
+                  : !table.getCanNextPage()
+              }
               aria-label="Página siguiente"
             >
               <ChevronRight className="h-4 w-4" data-icon="inline-end" />

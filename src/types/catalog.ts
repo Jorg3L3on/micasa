@@ -297,6 +297,10 @@ export type CreditCardStatementImportListItem = {
   file_name: string | null;
   has_file: boolean;
   expense_count: number;
+  /** False on imports made before the debt change was recorded. */
+  debt_recorded: boolean;
+  /** The import replaced the debt with the statement's total. */
+  debt_synced: boolean;
   parse_warnings: string[];
 };
 

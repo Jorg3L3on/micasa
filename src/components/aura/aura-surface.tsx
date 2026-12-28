@@ -63,8 +63,6 @@ export const AuraSurface = ({
           height={16}
           numSquares={animated && !shouldReduceMotion ? 5 : 0}
           maxOpacity={0.35}
-          duration={3}
-          repeatDelay={1.5}
           className="-z-10 fill-transparent stroke-foreground/[0.05] [mask-image:linear-gradient(115deg,white_5%,transparent_80%)] dark:stroke-white/[0.05]"
           style={{ color: hexWithAlpha(color, 0.5) }}
         />

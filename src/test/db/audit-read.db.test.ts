@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { AuditBatchDto, AuditPage, AuditRowDto, AuthEventDto } from '@/types/audit'
-import { DB_URL, closeTestPool } from './db-test-utils'
+import { fromDatabaseTimestamp } from '@/lib/calendar-dates'
+import type { AuditQuery } from '@/schemas/audit.schema'
+import type { AuditActionDto, AuditBatchDto, AuditPage, AuditRowDto, AuditSourceDto, AuthEventDto } from '@/types/audit'
+import { DB_URL, closeTestPool, testPool } from './db-test-utils'
 
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ auth }))
@@ -185,5 +187,300 @@ describe.skipIf(!DB_URL)('audit read API (DB)', () => {
     const fromList = new Set(list.body.items.map((r) => `${r.occurredAt}|${r.entityId}`))
     expect(fromCsv).toEqual(fromList)
     expect(list.body.items.length).toBeGreaterThan(0)
+  })
+})
+
+type LogRow = {
+  id: number
+  at: string
+  txid: number
+  batch_id: string | null
+  label: string | null
+  session_id: string | null
+  source: AuditSourceDto
+  actor_user_id: number | null
+  actor_name: string | null
+  owner_type: 'HOUSE' | 'USER'
+  owner_id: number
+  entity_type: string
+  entity_id: string
+  entity_label: string | null
+  action: AuditActionDto
+  metadata: Record<string, unknown> | null
+}
+
+/** Same numbers on every run, so a failure can be repeated. */
+const seeded = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+/**
+ * The batch list reads only the newest rows of a log. Here every page is compared
+ * with a plain in-memory reference that groups all of them.
+ */
+describe.skipIf(!DB_URL)('listAuditBatches against a full grouping (DB)', () => {
+  let service: typeof import('@/lib/server/audit/audit-read.service')
+  let nextOwner = 1_000_000 + Math.floor(Math.random() * 1_000_000_000)
+
+  beforeAll(async () => {
+    service = await import('@/lib/server/audit/audit-read.service')
+  })
+  afterAll(closeTestPool)
+
+  const insert = async (rows: Omit<LogRow, 'id'>[]): Promise<LogRow[]> => {
+    const { rows: ids } = await testPool().query<{ id: string }>(
+      `INSERT INTO "AuditLog" (occurred_at, txid, batch_id, label, session_id, source, actor_user_id, actor_name,
+                               owner_type, owner_id, entity_type, entity_id, entity_label, action, metadata)
+       SELECT r.at, r.txid, r.batch_id, r.label, r.session_id, r.source::"AuditSource", r.actor_user_id, r.actor_name,
+              r.owner_type::"AuditOwnerType", r.owner_id, r.entity_type, r.entity_id, r.entity_label,
+              r.action::"AuditAction", r.metadata
+         FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (at timestamp, txid bigint, batch_id text, label text,
+              session_id text, source text, actor_user_id int, actor_name text, owner_type text, owner_id int,
+              entity_type text, entity_id text, entity_label text, action text, metadata jsonb)) WITH ORDINALITY r
+        ORDER BY r.ordinality
+       RETURNING id::text`,
+      [JSON.stringify(rows)],
+    )
+    return rows.map((row, i) => ({ ...row, id: Number(ids[i]!.id) }))
+  }
+
+  const keyOf = (r: LogRow) => r.batch_id ?? `tx:${r.txid}`
+  const greatest = (values: unknown[]) => (values.filter((v) => v != null) as string[]).sort().at(-1) ?? null
+  const iso = (at: string) => fromDatabaseTimestamp(new Date(`${at.replace(' ', 'T')}Z`)).toISOString()
+
+  /** Every batch of the owner, newest first, as the list should show them. */
+  const reference = (all: LogRow[], owner: number, q: Partial<AuditQuery>): AuditBatchDto[] => {
+    const groups = new Map<string, LogRow[]>()
+    for (const r of all) {
+      if (r.owner_type !== 'HOUSE' || r.owner_id !== owner) continue
+      if (q.batchId && keyOf(r) !== q.batchId) continue
+      if (q.entityType && r.entity_type !== q.entityType) continue
+      if (q.entityId && r.entity_id !== q.entityId) continue
+      if (q.actorUserId && r.actor_user_id !== q.actorUserId) continue
+      if (q.sessionId && r.session_id !== q.sessionId) continue
+      if (q.source && r.source !== q.source) continue
+      if (q.action && r.action !== q.action) continue
+      if (q.from && r.at.slice(0, 10) < q.from) continue
+      if (q.to && r.at.slice(0, 10) > q.to) continue
+      if (!q.includeFortnights && !q.entityType && r.entity_type === 'Fortnight' && r.action === 'CREATE') continue
+      groups.set(keyOf(r), [...(groups.get(keyOf(r)) ?? []), r])
+    }
+    return [...groups]
+      .map(([batchKey, unsorted]) => {
+        const rows = unsorted.sort((a, b) => a.id - b.id)
+        const first = rows[0]!
+        const times = rows.map((r) => r.at).sort()
+        const count = (action: AuditActionDto) => rows.filter((r) => r.action === action).length
+        const counts = { total: rows.length, create: count('CREATE'), update: count('UPDATE'), delete: count('DELETE') }
+        const label = greatest(rows.map((r) => r.label))
+        return {
+          at: times.at(-1)!,
+          lastId: rows.at(-1)!.id,
+          dto: {
+            batchKey,
+            occurredAt: iso(times.at(-1)!),
+            startedAt: iso(times[0]!),
+            label,
+            sessionId: first.session_id,
+            actor: {
+              userId: first.actor_user_id,
+              name: first.actor_name,
+              source: first.source,
+              agent: greatest(rows.map((r) => r.metadata?.agent)),
+              tool: greatest(rows.map((r) => r.metadata?.tool)),
+              missingActor: rows.some((r) => r.metadata?.missing_actor === true),
+            },
+            counts,
+            summary: service.batchSummary({
+              total: counts.total,
+              creates: counts.create,
+              updates: counts.update,
+              deletes: counts.delete,
+              label,
+              first_entity_type: first.entity_type,
+              first_entity_label: first.entity_label,
+              first_action: first.action,
+              entity_types: new Set(rows.map((r) => r.entity_type)).size,
+            }),
+          },
+        }
+      })
+      .sort((a, b) => (a.at === b.at ? b.lastId - a.lastId : a.at < b.at ? 1 : -1))
+      .map((b) => b.dto)
+  }
+
+  /** Walks every page and checks each one, its size and the last cursor. */
+  const expectSamePages = async (
+    rows: LogRow[],
+    owner: number,
+    q: Partial<AuditQuery> & { limit: number },
+    windows?: readonly number[],
+    admin = false,
+  ): Promise<number> => {
+    const scope = { ownerType: 'HOUSE', ownerId: owner } as const
+    const expected = reference(rows, owner, q)
+    let cursor: string | undefined
+    let seen = 0
+    do {
+      const page = await service.listAuditBatches(admin ? { kind: 'admin', owner: scope } : scope, { ...q, cursor }, windows)
+      expect(page.items).toEqual(expected.slice(seen, seen + q.limit))
+      seen += page.items.length
+      expect(page.nextCursor !== null).toBe(seen < expected.length)
+      cursor = page.nextCursor ?? undefined
+    } while (cursor)
+    expect(seen).toBe(expected.length)
+    return expected.length
+  }
+
+  const DAYS = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']
+  const row = (owner: number, over: Partial<LogRow>): Omit<LogRow, 'id'> => ({
+    at: `${DAYS[0]} 10:00:00.000`,
+    txid: 1,
+    batch_id: null,
+    label: null,
+    session_id: null,
+    source: 'WEB',
+    actor_user_id: null,
+    actor_name: null,
+    owner_type: 'HOUSE',
+    owner_id: owner,
+    entity_type: 'Expense',
+    entity_id: '1',
+    entity_label: null,
+    action: 'CREATE',
+    metadata: null,
+    ...over,
+  })
+
+  /** Interleaved batches, few distinct times, ids unrelated to time, and a second owner in the same batches. */
+  const randomLog = (random: () => number, owner: number, users: number[], size: number) => {
+    const pick = <T,>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!
+    const batches = Array.from({ length: Math.ceil(size / 4) }, () => ({
+      batch_id: random() < 0.7 ? randomUUID() : null,
+      txid: 1 + Math.floor(random() * 1e12),
+      second: Math.floor(random() * 40),
+      day: pick(DAYS),
+    }))
+    return Array.from({ length: size }, () => {
+      // One batch takes a fifth of the log; txid also repeats between batches with and without a batch id.
+      const b = random() < 0.2 ? batches[0]! : pick(batches)
+      const second = Math.min(59, b.second + (random() < 0.3 ? Math.floor(random() * 20) : 0))
+      return row(random() < 0.85 ? owner : owner + 1, {
+        at: `${random() < 0.95 ? b.day : pick(DAYS)} 10:00:${String(second).padStart(2, '0')}.${pick(['000', '001', '999'])}`,
+        txid: random() < 0.9 ? b.txid : batches[1]!.txid,
+        batch_id: b.batch_id,
+        label: random() < 0.2 ? pick(['alfa', 'beta', 'gama']) : null,
+        session_id: pick([null, 's1', 's2']),
+        source: pick(['WEB', 'WEB', 'WEB', 'AGENT', 'SYSTEM'] as const),
+        actor_user_id: pick([null, ...users]),
+        actor_name: pick([null, 'Ana', 'Beto']),
+        owner_type: random() < 0.95 ? 'HOUSE' : 'USER',
+        entity_type: pick(['Expense', 'Expense', 'Wallet', 'Fortnight', ...(random() < 0.05 ? ['Loan'] : [])]),
+        entity_id: String(Math.floor(random() * 5)),
+        entity_label: pick([null, 'Luz', 'Agua']),
+        action: pick(['CREATE', 'CREATE', 'UPDATE', 'UPDATE', 'UPDATE', 'DELETE'] as const),
+        metadata: pick([null, {}, { agent: 'claude', tool: 'add' }, { tool: 'edit' }, { missing_actor: true }]),
+      })
+    })
+  }
+
+  it('matches on random logs: each filter alone and combined, every page, several window sizes', async () => {
+    const { rows: users } = await testPool().query<{ id: number }>(
+      `INSERT INTO "User" (name, email, password)
+       SELECT 'Lote', 'lote-' || i || '-' || $1 || '@example.test', 'x' FROM generate_series(1, 2) i RETURNING id`,
+      [randomUUID()],
+    )
+    const userIds = users.map((u) => u.id)
+    let batches = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const random = seeded(seed)
+      const pick = <T,>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!
+      const owner = (nextOwner += 2)
+      const rows = await insert(randomLog(random, owner, userIds, 300))
+      const mine = rows.filter((r) => r.owner_id === owner && r.owner_type === 'HOUSE')
+      const filters: Partial<AuditQuery>[] = [
+        {},
+        { includeFortnights: true },
+        { entityType: 'Wallet' },
+        { entityType: 'Fortnight' },
+        { entityType: 'Loan' },
+        { entityType: 'Nada' },
+        { entityId: '3' },
+        { action: 'DELETE' },
+        { source: 'AGENT' },
+        { source: 'ADMIN' },
+        { actorUserId: userIds[0] },
+        { sessionId: 's1' },
+        { from: DAYS[2] },
+        { to: DAYS[1] },
+        { from: DAYS[1], to: DAYS[1] },
+        { from: '2027-01-01' },
+        { batchId: keyOf(mine.find((r) => r.batch_id)!) },
+        { batchId: keyOf(mine.find((r) => !r.batch_id)!) },
+      ]
+      for (let i = 0; i < 10; i++) filters.push({ ...pick(filters), ...pick(filters), ...pick(filters) })
+      for (const filter of filters) {
+        const limit = pick([1, 4, 15, 200])
+        const windows = pick([undefined, [1], [5, 20, 80], [40, 120], [1000]])
+        batches += await expectSamePages(rows, owner, { ...filter, limit }, windows)
+      }
+      await expectSamePages(rows, owner, { limit: 15 }, undefined, true)
+      await expectSamePages(rows, owner + 1, { limit: 15 }, [10, 50])
+    }
+    expect(batches).toBeGreaterThan(1000)
+  })
+
+  it('counts a batch that crosses the window edge, or fills several windows, from all its rows', async () => {
+    const owner = (nextOwner += 2)
+    const at = (minute: number) => `${DAYS[0]} 11:${String(minute).padStart(2, '0')}:00.000`
+    const rows = await insert([
+      ...Array.from({ length: 30 }, (_, i) => row(owner, { at: at(i), batch_id: `old-${owner}-${i}`, txid: 10 + i })),
+      ...Array.from({ length: 900 }, () => row(owner, { at: at(40), batch_id: `import-${owner}`, label: 'Importación' })),
+      row(owner, { at: at(2), batch_id: `import-${owner}`, entity_type: 'Wallet', action: 'DELETE' }),
+      row(owner, { at: at(50), batch_id: `new-${owner}` }),
+      row(owner, { at: at(1), batch_id: `new-${owner}` }),
+    ])
+    for (const windows of [undefined, [2], [2, 10], [500], [902], [903], [932], [933], [934]]) {
+      for (const limit of [1, 2, 10, 32, 33]) await expectSamePages(rows, owner, { limit }, windows)
+    }
+    const { items } = await service.listAuditBatches({ ownerType: 'HOUSE', ownerId: owner }, { limit: 2 })
+    expect(items.map((b) => [b.counts.total, b.startedAt])).toEqual([
+      [2, iso(at(1))],
+      [901, iso(at(2))],
+    ])
+  })
+
+  it('pages through more equal timestamps than a window holds, without repeats or gaps', async () => {
+    const owner = (nextOwner += 2)
+    const rows = await insert(
+      Array.from({ length: 120 }, (_, i) => row(owner, { txid: 1 + (i % 60), batch_id: i % 2 ? null : `t-${owner}-${i % 50}` })),
+    )
+    for (const windows of [undefined, [10], [10, 60], [120], [121]]) {
+      for (const limit of [1, 7, 50]) await expectSamePages(rows, owner, { limit }, windows)
+    }
+  })
+
+  it('does not settle ties at the window edge: a batch outside it can still come first', async () => {
+    const owner = (nextOwner += 2)
+    const batch = (name: string) => ({ batch_id: `${name}-${owner}` })
+    // All three end at the same time; `a` has the highest id, on its older row.
+    const rows = await insert([
+      row(owner, batch('a')),
+      row(owner, batch('b')),
+      row(owner, batch('c')),
+      row(owner, { ...batch('a'), at: `${DAYS[0]} 09:00:00.000` }),
+    ])
+    expect(reference(rows, owner, {})[0]!.batchKey).toBe(`a-${owner}`)
+    for (const size of [1, 2, 3, 4, 5]) await expectSamePages(rows, owner, { limit: 1 }, [size])
+  })
+
+  it('returns an empty page for an owner with no log', async () => {
+    expect(await service.listAuditBatches({ ownerType: 'HOUSE', ownerId: (nextOwner += 2) }, { limit: 30 })).toEqual({
+      items: [],
+      nextCursor: null,
+    })
   })
 })
