@@ -123,6 +123,8 @@ export type ComputeNextDuePaymentInput = {
   asOfYmd?: string;
   currentCycleEndYmd?: string;
   allowOutstandingBalanceFallback?: boolean;
+  /** The statement is older than today's one (`isPastStatementWindow`). */
+  isPastCycle?: boolean;
 };
 
 export type BuildCardStatementObligationInput = {
@@ -174,6 +176,7 @@ export const resolveStatementPayoff = ({
   asOfYmd,
   currentCycleEndYmd,
   allowOutstandingBalanceFallback = true,
+  isPastCycle = false,
 }: ComputeNextDuePaymentInput): StatementPayoffResolution => {
   const projectedInstallments = Math.max(projectedStatementInstallmentsTotal, 0);
   const statementBalance = lastStatementBalance + projectedInstallments;
@@ -202,6 +205,11 @@ export const resolveStatementPayoff = ({
       amount: ledgerDue,
       source: lastStatementBalance > 0 ? 'ledger' : 'projection',
     };
+  }
+
+  // Its next cycle closed too: those purchases have their own statement and due date.
+  if (isPastCycle) {
+    return { amount: 0, source: 'none' };
   }
 
   if (projectedOpenCycleDue > 0) {
@@ -310,6 +318,12 @@ export const resolveCreditCardStatementWindow = (
   };
 };
 
+/** True when a later statement has already closed, counting today's cutoff. */
+export const isPastStatementWindow = (
+  window: CreditCardStatementWindow,
+  todayYmd: string = todayCalendarDate(),
+): boolean => toDateOnlyString(window.currentCycleEnd) <= todayYmd;
+
 export const toCardStatementCycle = (
   window: CreditCardStatementWindow,
 ): CardStatementCycle => ({
@@ -327,8 +341,9 @@ export const toCardStatementCycle = (
  * 1. Imported "pago para no generar intereses", minus payments already applied.
  * 2. Ledger statement balance (posted charges, including a projected MSI cuota
  *    that belongs to this statement) minus payments.
- * 3. Open-cycle purchases when the due day precedes the cutoff.
- * 4. Otherwise null. Unknown is not $0. Period readers use `getCardPeriodObligation`.
+ * 3. A past cycle without charges is 0.
+ * 4. Open-cycle purchases when the due day precedes the cutoff.
+ * 5. Otherwise null. Unknown is not $0. Period readers use `getCardPeriodObligation`.
  *
  * `outstandingBalance` is deuda total. It feeds utilization and the "wallet
  * paid off" check, and is never the period payment — even when

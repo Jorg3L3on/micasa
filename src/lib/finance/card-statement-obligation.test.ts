@@ -10,6 +10,7 @@ import {
   mergeScheduledCalendarWithStatementDue,
   resolveCreditCardStatementWindow,
   paymentAppliesToStatementPeriod,
+  isPastStatementWindow,
   resolveStatementPayoff,
 } from '@/lib/finance/card-statement-obligation';
 
@@ -255,6 +256,52 @@ describe('resolveStatementPayoff', () => {
         projectedStatementInstallmentsTotal: 1_000,
       }),
     ).toEqual({ amount: 2_500, source: 'import' });
+  });
+});
+
+describe('resolveStatementPayoff in a past cycle', () => {
+  const past = {
+    lastStatementBalance: 0,
+    paymentsAppliedToStatement: 0,
+    importedTotalDue: null,
+    outstandingBalance: 5000,
+    dueDay: 5,
+    cutoffDay: 15,
+    currentCyclePurchasesTotal: 300,
+    asOfYmd: '2026-04-15',
+    currentCycleEndYmd: '2026-05-15',
+    isPastCycle: true,
+  };
+
+  it('owes 0 without charges, whatever was bought in the next cycle', () => {
+    expect(resolveStatementPayoff(past).amount).toBe(0);
+    expect(
+      resolveStatementPayoff({ ...past, currentCyclePurchasesTotal: 0 }).amount,
+    ).toBe(0);
+  });
+
+  it('keeps its own unpaid charges, and 0 once they are paid', () => {
+    const charged = { ...past, lastStatementBalance: 120 };
+    expect(resolveStatementPayoff({ ...charged, paymentsAppliedToStatement: 20 }).amount).toBe(100);
+    expect(resolveStatementPayoff({ ...charged, paymentsAppliedToStatement: 120 }).amount).toBe(0);
+  });
+
+  it('keeps an imported total', () => {
+    expect(resolveStatementPayoff({ ...past, importedTotalDue: 640 }).amount).toBe(640);
+  });
+
+  it("leaves today's cycle alone", () => {
+    const live = { ...past, isPastCycle: false };
+    expect(resolveStatementPayoff(live)).toEqual({ amount: 300, source: 'projection' });
+    expect(
+      resolveStatementPayoff({ ...live, currentCyclePurchasesTotal: 0 }).amount,
+    ).toBeNull();
+  });
+
+  it('starts on the cutoff day of the following cycle', () => {
+    const window = resolveCreditCardStatementWindow(parseCalendarDate('2026-04-15'), 15, 5);
+    expect(isPastStatementWindow(window, '2026-05-14')).toBe(false);
+    expect(isPastStatementWindow(window, '2026-05-15')).toBe(true);
   });
 });
 
