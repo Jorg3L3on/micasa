@@ -5,6 +5,7 @@ import {
   endOfCalendarDay,
   formatCalendarDate,
   fromDatabaseTimestamp,
+  parseCalendarDate,
   startOfCalendarDay,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
@@ -26,6 +27,7 @@ import {
   canonicalizeDailyPeriod,
   canonicalizeCustomPeriod,
   calendarWeeksOverlappingRange,
+  cancelledOn,
   lastFrequencyChange,
   periodFitsFrequency,
   readWallClockYmd,
@@ -336,6 +338,27 @@ async function loadScheduleChanges(
       startYmd: typeof after.start_date === 'string' ? after.start_date.slice(0, 10) : null,
     });
     out.set(id, changes);
+  }
+  return out;
+}
+
+/**
+ * The day each period's one-time budget was cancelled, by period id. A budget
+ * cancelled before the audit log began (2026-10-23) is not here: its day is
+ * unknown. Reads nothing when every budget repeats.
+ */
+export async function loadCancelDays(
+  periods: Array<DateRange & { id: number; budget: { id: number; recurrent: boolean } }>,
+): Promise<Map<number, string>> {
+  const oneTime = periods.filter((period) => period.budget.recurrent === false);
+  const out = new Map<number, string>();
+  if (oneTime.length === 0) return out;
+  const changes = await loadScheduleChanges([
+    ...new Set(oneTime.map((period) => period.budget.id)),
+  ]);
+  for (const period of oneTime) {
+    const day = cancelledOn(period, changes.get(period.budget.id) ?? [], false);
+    if (day) out.set(period.id, day);
   }
   return out;
 }
@@ -958,8 +981,8 @@ export async function listActivePeriods(ownerFilter: OwnerFilter, asOf: Date) {
         period,
         ownerFilter,
         period.budget.frequency === 'BIWEEKLY'
-          ? adjustments.get(period.budget.id) ?? null
-          : null,
+          ? { adjustment: adjustments.get(period.budget.id) ?? null }
+          : {},
       ),
     ),
   );
@@ -992,7 +1015,7 @@ async function loadAdjustmentsForQuincena(
   return out;
 }
 
-type BudgetPeriodWithBudget = {
+export type BudgetPeriodWithBudget = {
   id: number;
   start_date: Date;
   end_date: Date;
@@ -1028,12 +1051,25 @@ type BudgetPeriodWithBudget = {
   };
 };
 
-async function mapBudgetPeriodItem(
+type PeriodAllocationAmount = { wallet_id: number | null; category_id: number; amount: number };
+
+export async function mapBudgetPeriodItem(
   period: BudgetPeriodWithBudget,
   ownerFilter: OwnerFilter,
-  adjustment: FortnightAdjustmentInput | null = null,
+  {
+    adjustment = null,
+    cancelledOn: cancelDay = null,
+    effectiveAmounts,
+  }: {
+    adjustment?: FortnightAdjustmentInput | null;
+    /** The period ends that day instead of its last one. */
+    cancelledOn?: string | null;
+    /** Amount per category, when they are not the saved ones or the adjustment's. */
+    effectiveAmounts?: (allocations: PeriodAllocationAmount[]) => number[];
+  } = {},
 ) {
   const { budget } = period;
+  const endDate = cancelDay ? parseCalendarDate(cancelDay) : period.end_date;
   const fallbackAllocations =
     budget.allocations?.map((allocation) => ({
       id: allocation.id,
@@ -1058,7 +1094,7 @@ async function mapBudgetPeriodItem(
           allocationInputs,
           {
             start_date: period.start_date,
-            end_date: period.end_date,
+            end_date: endDate,
           },
           ownerFilter,
         )
@@ -1066,11 +1102,13 @@ async function mapBudgetPeriodItem(
 
   const templateAmount = Number(period.snapshot?.total_amount ?? budget.total_amount);
   // A one-quincena adjustment (MIC-I19) replaces the amounts for this period only.
-  const effective = applyFortnightAdjustment(
-    allocationInputs.map((a) => ({ ...a, budgeted: a.amount })),
-    adjustment,
-  );
-  const allocatedAmount = adjustment
+  const effective =
+    effectiveAmounts?.(allocationInputs) ??
+    applyFortnightAdjustment(
+      allocationInputs.map((a) => ({ ...a, budgeted: a.amount })),
+      adjustment,
+    );
+  const allocatedAmount = adjustment || effectiveAmounts
     ? effective.reduce((sum, amount) => sum + amount, 0)
     : templateAmount;
   return {
@@ -1079,7 +1117,8 @@ async function mapBudgetPeriodItem(
     name: period.snapshot?.budget_name ?? budget.name,
     frequency: budget.frequency,
     start_date: period.start_date.toISOString(),
-    end_date: period.end_date.toISOString(),
+    end_date: endDate.toISOString(),
+    cancelled: cancelDay != null,
     allocated_amount: allocatedAmount,
     template_amount: templateAmount,
     adjustment: adjustment ? { kind: adjustment.kind, note: adjustment.note ?? null } : null,
@@ -1143,79 +1182,6 @@ export async function listScheduledPeriods(ownerFilter: OwnerFilter, asOf: Date)
   }
 
   return Promise.all(selected.map((period) => mapBudgetPeriodItem(period, ownerFilter)));
-}
-
-export async function listHistoryPeriods(
-  ownerFilter: OwnerFilter,
-  year: number,
-  month: number,
-) {
-  const monthStr = String(month).padStart(2, '0');
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const monthStart = startOfCalendarDay(`${year}-${monthStr}-01`);
-  const monthEnd = endOfCalendarDay(`${year}-${monthStr}-${String(lastDay).padStart(2, '0')}`);
-  const now = new Date();
-
-  const periods = await prisma.budgetPeriod.findMany({
-    where: {
-      end_date: { lt: now, gte: monthStart, lte: monthEnd },
-      budget: ownerFilter,
-    },
-    include: {
-      budget: {
-        include: {
-          allocations: {
-            include: {
-              wallet: { select: { name: true } },
-              category: { select: { name: true, icon: true } },
-            },
-          },
-        },
-      },
-      snapshot: {
-        include: {
-          allocations: true,
-        },
-      },
-    },
-    orderBy: [{ budget_id: 'asc' }, { start_date: 'asc' }],
-  });
-
-  const [first, second] = await Promise.all([
-    loadAdjustmentsForQuincena(ownerFilter, { year, month, period: 'FIRST' }),
-    loadAdjustmentsForQuincena(ownerFilter, { year, month, period: 'SECOND' }),
-  ]);
-  /** An adjustment belongs to a whole quincena, so only to a period that is one. */
-  const adjustmentOf = (period: (typeof periods)[number]) => {
-    if (!periodFitsFrequency(period, 'BIWEEKLY')) return null;
-    const ref = getCalendarFortnightRefForYmd(readWallClockYmd(period.start_date));
-    return (ref.period === 'FIRST' ? first : second).get(period.budget.id) ?? null;
-  };
-
-  const grouped = new Map<
-    number,
-    {
-      budget_id: number;
-      name: string;
-      frequency: string;
-      allocated_amount: number;
-      periods: Array<Awaited<ReturnType<typeof mapBudgetPeriodItem>>>;
-    }
-  >();
-  for (const period of periods) {
-    const item = await mapBudgetPeriodItem(period, ownerFilter, adjustmentOf(period));
-    const group = grouped.get(item.budget_id) ?? {
-      budget_id: item.budget_id,
-      name: item.name,
-      frequency: item.frequency,
-      allocated_amount: item.allocated_amount,
-      periods: [],
-    };
-    group.periods.push(item);
-    grouped.set(item.budget_id, group);
-  }
-
-  return Array.from(grouped.values());
 }
 
 function decimalToNumber(value: unknown): number {
@@ -1305,13 +1271,17 @@ export async function listBudgetPeriodExpensesByAllocation(
   if (allocations.length === 0) {
     return [];
   }
+  const cancelDay = (await loadCancelDays([period])).get(period.id);
 
   const expenses = await prisma.expense.findMany({
     where: {
       ...ownerFilter,
       is_paid: true,
       ...whereExcludeCreditInstallments(),
-      payment_date: calendarDayRange(period.start_date, period.end_date),
+      payment_date: calendarDayRange(
+        period.start_date,
+        cancelDay ? parseCalendarDate(cancelDay) : period.end_date,
+      ),
       OR: allocations.map((allocation) =>
         allocation.wallet_id != null
           ? {

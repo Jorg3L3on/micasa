@@ -8,9 +8,9 @@ import {
   generatePeriodsForMonth,
   listActivePeriods,
   listBudgetPeriodExpensesByAllocation,
-  listHistoryPeriods,
   refreshFuturePeriodSnapshots,
 } from './budget-period.service';
+import { listHistoryPeriods } from './budget-history.service';
 
 const mocks = vi.hoisted(() => ({
   budgetFindMany: vi.fn(),
