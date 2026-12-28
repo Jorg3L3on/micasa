@@ -264,6 +264,12 @@ export async function deleteCreditCardForOwner(
     relatedIncome,
     relatedBudgetAllocation,
     relatedTransfer,
+    relatedIncomeTemplate,
+    relatedLenderPayment,
+    relatedStatementImport,
+    relatedPaymentPlan,
+    relatedScheduledPayment,
+    relatedInstallmentPlan,
   ] = await Promise.all([
     prisma.expense.findFirst({ where: { wallet_id: id }, select: { id: true } }),
     prisma.expenseTemplate.findFirst({
@@ -281,9 +287,21 @@ export async function deleteCreditCardForOwner(
       },
       select: { id: true },
     }),
+    prisma.incomeTemplate.findFirst({ where: { wallet_id: id }, select: { id: true } }),
+    prisma.lenderPayment.findFirst({ where: { source_wallet_id: id }, select: { id: true } }),
+    prisma.creditCardStatementImport.findFirst({ where: { wallet_id: id }, select: { id: true } }),
+    prisma.creditCardPaymentPlan.findFirst({ where: { credit_card_wallet_id: id }, select: { id: true } }),
+    prisma.creditCardScheduledPayment.findFirst({ where: { credit_card_wallet_id: id }, select: { id: true } }),
+    prisma.creditCardInstallmentPlan.findFirst({ where: { credit_card_wallet_id: id }, select: { id: true } }),
   ]);
 
   if (
+    relatedIncomeTemplate ||
+    relatedLenderPayment ||
+    relatedStatementImport ||
+    relatedPaymentPlan ||
+    relatedScheduledPayment ||
+    relatedInstallmentPlan ||
     relatedExpense ||
     relatedExpenseTemplate ||
     relatedIncome ||

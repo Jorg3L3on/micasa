@@ -165,7 +165,9 @@ export async function DELETE(request: NextRequest) {
           return NextResponse.json(
             {
               error:
-                'La billetera tiene gastos o plantillas asociadas y no puede eliminarse',
+                error instanceof Error
+                  ? error.message
+                  : 'La billetera tiene registros asociados y no puede eliminarse',
             },
             { status: 409 },
           );

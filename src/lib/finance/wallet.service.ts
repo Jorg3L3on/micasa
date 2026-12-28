@@ -477,15 +477,40 @@ export async function deleteWalletIfUnusedForOwner(
   if (!existing) {
     throw new DomainError('P2025', 'Wallet not found');
   }
-  const relatedExpense = await prisma.expense.findFirst({
-    where: { wallet_id: id },
-  });
-  const relatedExpenseTemplate = await prisma.expenseTemplate.findFirst({
-    where: { wallet_id: id },
-  });
+  const byWallet = { where: { wallet_id: id }, select: { id: true } } as const;
+  const asCardWallet = { where: { credit_card_wallet_id: id }, select: { id: true } } as const;
+  const asSource = { where: { source_wallet_id: id }, select: { id: true } } as const;
+  const related = await Promise.all([
+    prisma.expense.findFirst(byWallet),
+    prisma.expenseTemplate.findFirst(byWallet),
+    prisma.incomeTemplate.findFirst(byWallet),
+    prisma.income.findFirst(byWallet),
+    prisma.budgetAllocation.findFirst(byWallet),
+    prisma.creditCardStatementImport.findFirst(byWallet),
+    prisma.creditCardPayment.findFirst({
+      where: { OR: [{ credit_card_wallet_id: id }, { source_wallet_id: id }] },
+      select: { id: true },
+    }),
+    prisma.creditCardPaymentPlan.findFirst(asCardWallet),
+    prisma.creditCardScheduledPayment.findFirst(asCardWallet),
+    prisma.creditCardInstallmentPlan.findFirst(asCardWallet),
+    prisma.loan.findFirst({
+      where: { OR: [{ source_wallet_id: id }, { linked_wallet_id: id }] },
+      select: { id: true },
+    }),
+    prisma.loanPayment.findFirst(asSource),
+    prisma.lenderPayment.findFirst(asSource),
+    prisma.walletTransfer.findFirst({
+      where: { OR: [{ from_wallet_id: id }, { to_wallet_id: id }] },
+      select: { id: true },
+    }),
+  ]);
 
-  if (relatedExpense || relatedExpenseTemplate) {
-    throw new DomainError('WALLET_IN_USE', 'La billetera tiene gastos o plantillas asociadas y no puede eliminarse');
+  if (related.some(Boolean)) {
+    throw new DomainError(
+      'WALLET_IN_USE',
+      'La billetera tiene registros asociados (gastos, ingresos, transferencias, préstamos, pagos de tarjeta o programados) y no puede eliminarse. Desactívala desde Editar si ya no la usas.',
+    );
   }
 
   await prisma.wallet.delete({ where: { id } });
