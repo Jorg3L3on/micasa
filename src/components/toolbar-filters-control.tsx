@@ -117,6 +117,7 @@ export function ToolbarFiltersControl({
         title="Filtros"
         description="Filtrar y ordenar la lista actual"
         contentClassName="sm:max-w-lg"
+        dismissLabel={filters.onClear ? 'Cerrar' : undefined}
         headerAction={
           filters.onClear && (filters.activeCount ?? 0) > 0 ? (
             <Button

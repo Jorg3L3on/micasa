@@ -9,7 +9,6 @@ import {
 } from '@/components/loans/dialogs/loan-dialogs-context';
 import { CARD_BUTTON_CLASS, ROW_BUTTON_CLASS } from '@/components/loans/loan-look';
 import {
-  OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
 } from '@/components/overlay/overlay-form';
 import { Button } from '@/components/ui/button';
@@ -98,7 +97,7 @@ export const LoanConfirm = ({
           type="button"
           onClick={() => replace({ kind: 'payoff', lenderId: loan.lenderId!, loanId: loan.id })}
           className={cn(
-            OVERLAY_GROUPED_CARD_CLASS,
+            'rounded-xl border border-border/60 bg-card',
             ROW_BUTTON_CLASS,
             'flex min-h-14 items-center gap-3 px-3.5 py-2.5',
           )}
