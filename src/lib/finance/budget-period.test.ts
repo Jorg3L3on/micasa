@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseCalendarDate } from '@/lib/calendar-dates';
 import { computeBudgetWindows } from './budget-period.service';
 import {
+  getCanonicalFortnightBounds,
+  windowsSinceCreation,
   canonicalizeWeeklyPeriod,
   canonicalizeDailyPeriod,
   canonicalizeCustomPeriod,
@@ -128,5 +130,30 @@ describe('computeBudgetPeriodWindowsForFortnight WEEKLY August', () => {
       start_date: parseCalendarDate('2026-07-26'),
       end_date: parseCalendarDate('2026-08-01'),
     });
+  });
+});
+
+describe('windowsSinceCreation', () => {
+  const october = [
+    getCanonicalFortnightBounds(2026, 10, 'FIRST'),
+    getCanonicalFortnightBounds(2026, 10, 'SECOND'),
+  ];
+  const november = getCanonicalFortnightBounds(2026, 11, 'FIRST');
+  /** `created_at` holds the Mexico City wall clock in its UTC parts. */
+  const storedAt = (wallClock: string) => new Date(`${wallClock}.000Z`);
+
+  it('keeps the quincena of the creation day and later ones', () => {
+    const windows = [...october, november];
+    expect(windowsSinceCreation(windows, storedAt('2026-10-15T00:30:00'))).toEqual([
+      october[1],
+      november,
+    ]);
+    expect(windowsSinceCreation(windows, storedAt('2026-10-14T23:30:00'))).toEqual(windows);
+  });
+
+  it('the last day of a month starts in the 1ª of the next one', () => {
+    expect(
+      windowsSinceCreation([...october, november], storedAt('2026-10-31T00:30:00')),
+    ).toEqual([november]);
   });
 });

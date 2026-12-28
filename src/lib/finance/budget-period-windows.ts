@@ -2,6 +2,7 @@ import {
   addCalendarDays,
   endOfCalendarDay,
   formatCalendarDate,
+  fromDatabaseTimestamp,
   parseCalendarDate,
   startOfCalendarDay,
 } from '@/lib/calendar-dates';
@@ -98,6 +99,19 @@ export function computeBudgetPeriodWindowsForFortnight(
     case 'CUSTOM':
       return [];
   }
+}
+
+/**
+ * Windows a budget may fill in by itself: the period of the day it was created
+ * and later ones. Opening an earlier month must not invent periods from before
+ * the budget existed (MIC-24). `createdAt` is `Budget.created_at` as stored.
+ */
+export function windowsSinceCreation(
+  windows: DateRange[],
+  createdAt: Date,
+): DateRange[] {
+  const createdYmd = formatCalendarDate(fromDatabaseTimestamp(createdAt));
+  return windows.filter((window) => readWallClockYmd(window.end_date) >= createdYmd);
 }
 
 /** Payday-aligned fortnight bounds for a named month (query-inclusive encoding). */
