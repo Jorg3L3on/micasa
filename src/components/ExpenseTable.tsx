@@ -4,7 +4,7 @@ import EmptyState from '@/components/EmptyState';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { DueChip } from '@/components/planner/DueChip';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,11 +13,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Money } from '@/components/money';
 import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { formatCurrency, toDisplayAmount, cn } from '@/lib/utils';
 import { userFacingErrorMessage } from '@/lib/user-facing-error';
 import { MONTHLY_PANEL_SHELL_CLASS } from '@/components/monthly/monthly-panel-shell';
@@ -50,8 +45,7 @@ import type { TransactionRow, WalletListItem } from '@/types/catalog';
 import {
   calendarDayCountInclusive,
   dueYmdInFortnight,
-  getCalendarFortnightRefForYmd,
-  getCurrentCalendarFortnightRef,
+  isCalendarFortnightCurrent,
 } from '@/lib/fortnight-calendar';
 import { formatDisplayDayMonth, todayCalendarDate } from '@/lib/calendar-dates';
 import {
@@ -83,6 +77,9 @@ const isPlanningDerivedExpenseRow = (row: TransactionRow): boolean =>
 const expenseStatusBoxClass = (isPaid: boolean, interactive: boolean) =>
   cn(
     'inline-flex h-8 w-8 items-center justify-center rounded-full border [&>svg]:block',
+    // 32px drawing, 44px touch target.
+    interactive &&
+      "relative before:absolute before:-inset-y-1.5 before:-left-1 before:-right-2 before:content-['']",
     isPaid
       ? cn('border-transparent shadow-sm ring-1 ring-status-success-border', STATUS_SOFT_CLASS.success)
       : cn(
@@ -107,16 +104,6 @@ const expenseDueYmd = (
   return dueYmdInFortnight(dueDay, year, month, period);
 };
 
-const expenseDueDateLabel = (
-  expense: TransactionRow,
-  year: number | undefined,
-  month: number | undefined,
-  period: 'FIRST' | 'SECOND' | undefined,
-): string | null => {
-  const ymd = expenseDueYmd(expense, year, month, period);
-  return ymd ? formatDisplayDayMonth(ymd) : null;
-};
-
 /**
  * Unpaid rows without a stored payment_date report `created_at` as `date`
  * (when the template generated them), so the edit sheet starts from the due date.
@@ -129,6 +116,33 @@ const expenseEditDefaultDate = (
 ): string =>
   (!expense.is_paid && expenseDueYmd(expense, year, month, period)) ||
   expense.date;
+
+type ExpenseDue = {
+  ymd: string;
+  label: string;
+  /** Negative once the due date has passed. */
+  daysLeft: number;
+};
+
+/** Due date of the row in its own quincena, counted from today. */
+const getExpenseDue = (
+  expense: TransactionRow,
+  year: number | undefined,
+  month: number | undefined,
+  period: 'FIRST' | 'SECOND' | undefined,
+): ExpenseDue | null => {
+  const ymd = expenseDueYmd(expense, year, month, period);
+  if (!ymd) return null;
+  const today = todayCalendarDate();
+  return {
+    ymd,
+    label: formatDisplayDayMonth(ymd),
+    daysLeft:
+      ymd >= today
+        ? calendarDayCountInclusive(today, ymd) - 1
+        : -(calendarDayCountInclusive(ymd, today) - 1),
+  };
+};
 
 const expensePaidDateLabel = (expense: TransactionRow): string | null => {
   if (!expense.is_paid || !expense.paid_at) return null;
@@ -238,15 +252,22 @@ const getApiErrorFeedback = (
 export type ExpenseTableDensity = 'comfortable' | 'compact';
 
 type ExpenseTableProps = {
-  date?: string;
   expenses: TransactionRow[];
   /**
    * Unfiltered rows, including card and loan movements hidden from the list.
    * When provided, an empty `expenses` list renders no empty state.
    */
   cashFlowRows?: readonly TransactionRow[];
-  onExpenseUpdate?: (expenseId: number, isPaid: boolean) => void;
-  totalIncome?: number;
+  /**
+   * After a row was saved. `patch` holds the edited fields, `null` when the row
+   * was deleted: a parent that keeps the rows must apply it, or the old values
+   * show again until its refresh lands.
+   */
+  onExpenseUpdate?: (
+    expenseId: number,
+    isPaid: boolean,
+    patch?: Partial<TransactionRow> | null,
+  ) => void;
   year?: number;
   month?: number;
   period?: 'FIRST' | 'SECOND';
@@ -273,7 +294,6 @@ const showPaidStorageKey = (
 ) => `micasa.planner.showPaid.${year ?? 0}-${month ?? 0}-${period ?? 'ALL'}`;
 
 export default function ExpenseTable({
-  date,
   expenses,
   cashFlowRows,
   onExpenseUpdate,
@@ -481,20 +501,18 @@ export default function ExpenseTable({
       ? (wallets.find((w) => w.id === data.wallet_id)?.name ?? editingExpense.paymentMethod)
       : 'Efectivo';
 
+    const patch: Partial<TransactionRow> = {
+      amount: data.amount,
+      description: data.description,
+      date: data.payment_date,
+      due_day: Number(data.payment_date.slice(8, 10)),
+      paid_at: editingExpense.is_paid ? data.payment_date : editingExpense.paid_at,
+      ...(walletChanged
+        ? { wallet_id: data.wallet_id ?? null, paymentMethod: walletName }
+        : {}),
+    };
     const updatedExpenses = localExpenses.map((e) =>
-      e.id === expenseId
-        ? {
-            ...e,
-            amount: data.amount,
-            description: data.description,
-            date: data.payment_date,
-            due_day: Number(data.payment_date.slice(8, 10)),
-            paid_at: editingExpense.is_paid ? data.payment_date : e.paid_at,
-            ...(walletChanged
-              ? { wallet_id: data.wallet_id ?? null, paymentMethod: walletName }
-              : {}),
-          }
-        : e,
+      e.id === expenseId ? { ...e, ...patch } : e,
     );
     setLocalExpenses(sortRows(updatedExpenses));
 
@@ -515,7 +533,7 @@ export default function ExpenseTable({
         context,
       );
       if (onExpenseUpdate) {
-        onExpenseUpdate(expenseId, originalExpense.is_paid);
+        onExpenseUpdate(expenseId, originalExpense.is_paid, patch);
       }
       toast.success('Gasto actualizado.');
     } catch (error) {
@@ -569,7 +587,7 @@ export default function ExpenseTable({
     try {
       await deleteTransaction(expenseId, context);
       if (onExpenseUpdate) {
-        onExpenseUpdate(expenseId, deletingExpense.is_paid);
+        onExpenseUpdate(expenseId, deletingExpense.is_paid, null);
       }
       setDeleteDialogOpen(false);
       setDeletingExpense(null);
@@ -593,89 +611,10 @@ export default function ExpenseTable({
     }
   };
 
-  const getDueInfo = useCallback((expense: TransactionRow) => {
-    const dueDayValue = expense.due_day;
-    if (!dueDayValue || Number.isNaN(dueDayValue)) {
-      return {
-        hasDue: false,
-        dueDay: null as number | null,
-        daysRemaining: null as number | null,
-        showCountdown: false,
-        badgeColor: 'default' as const,
-      };
-    }
-
-    const current = getCurrentCalendarFortnightRef();
-    const currentPeriod = current.period;
-
-    // Only show for the current fortnight (current year + month + matching period).
-    // When year/month/period are known, require an exact match. Fall back to date-only
-    // when props aren't available (e.g. standalone usage without fortnight context).
-    if (year != null && month != null && period != null) {
-      const isCurrentFortnight =
-        year === current.year &&
-        month === current.month &&
-        period === currentPeriod;
-      if (!isCurrentFortnight) {
-        return {
-          hasDue: false,
-          dueDay: null as number | null,
-          daysRemaining: null as number | null,
-          showCountdown: false,
-          badgeColor: 'default' as const,
-        };
-      }
-    } else if (date) {
-      const expenseYmd = date.slice(0, 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(expenseYmd)) {
-        const expenseRef = getCalendarFortnightRefForYmd(expenseYmd);
-        if (
-          expenseRef.year !== current.year ||
-          expenseRef.month !== current.month
-        ) {
-          return {
-            hasDue: false,
-            dueDay: null as number | null,
-            daysRemaining: null as number | null,
-            showCountdown: false,
-            badgeColor: 'default' as const,
-          };
-        }
-      }
-    }
-
-    const dueYmd = dueYmdInFortnight(
-      dueDayValue,
-      current.year,
-      current.month,
-      current.period,
-    );
-    const todayYmd = todayCalendarDate();
-    const daysRemaining =
-      dueYmd == null
-        ? 0
-        : dueYmd >= todayYmd
-          ? calendarDayCountInclusive(todayYmd, dueYmd) - 1
-          : -(calendarDayCountInclusive(dueYmd, todayYmd) - 1);
-    const showCountdown = daysRemaining >= 0;
-
-    let badgeColor: 'default' | 'destructive' | 'secondary' = 'default';
-    if (daysRemaining < 0) {
-      badgeColor = 'destructive';
-    } else if (daysRemaining <= 3) {
-      badgeColor = 'destructive';
-    } else if (daysRemaining <= 7) {
-      badgeColor = 'secondary';
-    }
-
-    return {
-      hasDue: true,
-      dueDay: dueDayValue,
-      daysRemaining,
-      showCountdown,
-      badgeColor,
-    };
-  }, [date, month, period, year]);
+  const isCurrentQuincena =
+    year != null && month != null && period != null
+      ? isCalendarFortnightCurrent(year, month, period)
+      : false;
 
   const unpaidRows = useMemo(
     () =>
@@ -695,31 +634,17 @@ export default function ExpenseTable({
                 const isCardPay = isPlanningCardPaymentRow(e);
                 const isLoanPay = isPlanningLoanPaymentRow(e);
                 const isIncomeRow = !isExpenseTransactionRow(e);
-                const {
-                  hasDue,
-                  dueDay,
-                  daysRemaining,
-                  showCountdown,
-                  badgeColor,
-                } = getDueInfo(e);
-                const dueDateLabel = expenseDueDateLabel(e, year, month, period);
+                const due = getExpenseDue(e, year, month, period);
                 const paidDateLabel = expensePaidDateLabel(e);
-                const hasCountdown =
-                  !e.is_paid &&
-                  showCountdown &&
-                  daysRemaining !== null &&
-                  daysRemaining >= 0;
-                const showDueBadge =
-                  hasDue && (dueDateLabel == null || hasCountdown);
-                const dueDateInBadge = showDueBadge && dueDateLabel != null;
+                const isOverdue = !e.is_paid && due != null && due.daysLeft < 0;
                 const isReadOnlyStatus =
                   isIncomeRow || isCardPay || isLoanPay;
                 const rowKey = `${e.planning_row_kind ?? 'expense'}-${e.id}`;
                 const rowStatusColor =
                   AURA_TONE_HEX[
                     getDueRowTone(
-                      e.is_paid ? 'paid' : 'pending',
-                      hasDue ? daysRemaining : null,
+                      e.is_paid ? 'paid' : isOverdue ? 'overdue' : 'pending',
+                      due?.daysLeft ?? null,
                     ) ?? 'blue'
                   ];
                 const swipeEnabled = isMobile && !isReadOnlyStatus;
@@ -851,11 +776,12 @@ export default function ExpenseTable({
                         />
                         <span
                           className={cn(
-                            'min-w-0 max-w-full flex-1 truncate',
+                            'line-clamp-2 min-w-0 max-w-full flex-1 break-words leading-snug',
                             e.is_paid
                               ? 'font-medium text-muted-foreground/80'
                               : 'font-semibold text-foreground',
                           )}
+                          title={e.description}
                         >
                           {e.description}
                         </span>
@@ -868,13 +794,12 @@ export default function ExpenseTable({
                             walletsById={walletsById}
                             isCompact={isCompact}
                           />,
-                          dueDateLabel && !dueDateInBadge ? (
-                            <span
-                              key="due"
-                              className="tabular-nums"
-                              aria-label={`Vence ${dueDateLabel}`}
-                            >
-                              {dueDateLabel}
+                          due ? (
+                            <span key="due" className="tabular-nums">
+                              <span className="sr-only">
+                                {isOverdue ? 'Venció ' : 'Vence '}
+                              </span>
+                              {due.label}
                             </span>
                           ) : null,
                           paidDateLabel ? (
@@ -904,37 +829,8 @@ export default function ExpenseTable({
                                   item,
                                 ],
                           )}
-                        {showDueBadge && dueDateInBadge ? (
-                          <Tooltip delayDuration={0}>
-                            <TooltipTrigger asChild>
-                              <Badge
-                                variant={e.is_paid ? 'secondary' : badgeColor}
-                                tabIndex={0}
-                                aria-label={`Vence ${dueDateLabel}, en ${daysRemaining} días`}
-                                className={cn(
-                                  'h-4 cursor-default rounded-full px-1.5 text-caption font-medium',
-                                  e.is_paid && 'opacity-60',
-                                )}
-                              >
-                                en {daysRemaining}d
-                              </Badge>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" sideOffset={6}>
-                              Vence {dueDateLabel}
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : showDueBadge ? (
-                          <Badge
-                            variant={e.is_paid ? 'secondary' : badgeColor}
-                            className={cn(
-                              'h-4 rounded-full px-1.5 text-caption font-medium',
-                              e.is_paid && 'opacity-60',
-                            )}
-                          >
-                            {hasCountdown
-                              ? `Día ${dueDay} · en ${daysRemaining}d`
-                              : `Día ${dueDay}`}
-                          </Badge>
+                        {!e.is_paid && due ? (
+                          <DueChip daysLeft={due.daysLeft} showCountdown={isCurrentQuincena} />
                         ) : null}
                       </p>
                     </div>
@@ -946,7 +842,7 @@ export default function ExpenseTable({
                       tone={
                         e.is_paid ? 'neutral' : isIncomeRow ? 'positive' : 'negative'
                       }
-                      className={cn(e.is_paid && 'text-muted-foreground/60')}
+                      className={cn('shrink-0', e.is_paid && 'text-muted-foreground/60')}
                     />
 
                     {/* Actions menu — desktop only; mobile uses swipe */}
@@ -1052,7 +948,7 @@ export default function ExpenseTable({
           {localExpenses.length === 0 ? (
             cashFlowRows == null ? (
               <li>
-                <EmptyState message="Sin gastos" className="py-8" />
+                <EmptyState message="Sin gastos en esta quincena" className="py-8" />
               </li>
             ) : null
           ) : (
@@ -1127,6 +1023,12 @@ export default function ExpenseTable({
           wallets={wallets}
           isPaid={editingExpense.is_paid}
           error={editError && editDialogOpen ? editError : null}
+          onShowHistory={() => {
+            setEditDialogOpen(false);
+            setEditError(null);
+            setHistoryExpense(editingExpense);
+            setEditingExpense(null);
+          }}
         />
       )}
 

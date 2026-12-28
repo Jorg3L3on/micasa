@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { Receipt, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
 import { Money } from '@/components/money';
-import { FortnightProgressTrack } from '@/components/monthly/MonthlyChromeHeader';
+import { CommittedBar } from '@/components/onboarding/CommittedBar';
 import {
   MONTHLY_ICON_PILL_CLASS,
   PANEL_INSET_CLASS,
@@ -71,14 +71,22 @@ export default function StepSummary() {
             className={cn(PANEL_INSET_CLASS, 'flex flex-[1_1_220px] flex-col gap-2 px-4 py-3.5')}
           >
             <p className={EYEBROW_CLASS}>{tile.title}</p>
-            <Money
-              value={tile.preview.free}
-              tone="neutral"
-              className="block font-[family-name:var(--font-display)] text-[28px] font-bold"
-            />
-            <FortnightProgressTrack
+            <div>
+              <p className="text-xs text-muted-foreground">
+                {tile.preview.free < 0 ? 'Te faltan' : 'Te queda libre'}
+              </p>
+              <Money
+                value={Math.abs(tile.preview.free)}
+                tone="neutral"
+                className={cn(
+                  'block font-[family-name:var(--font-display)] text-[28px] font-bold',
+                  tile.preview.free < 0 && 'text-status-expense',
+                )}
+              />
+            </div>
+            <CommittedBar
+              negative={tile.preview.free < 0}
               percent={tile.barPercent}
-              tone="complete"
               label={`Gastos fijos de la ${tile.period === 'FIRST' ? '1ª' : '2ª'} quincena`}
             />
             <p className="text-xs leading-[1.45] text-muted-foreground tabular-nums">
@@ -102,8 +110,8 @@ export default function StepSummary() {
                 <Icon className="size-[18px]" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-foreground">{group.title}</p>
-                <p className="truncate text-xs leading-[1.45] text-muted-foreground">
+                <p className="text-sm font-semibold text-foreground">{group.title}</p>
+                <p className="line-clamp-2 text-xs leading-[1.45] text-muted-foreground">
                   {group.subtitle}
                 </p>
               </div>

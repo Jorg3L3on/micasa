@@ -1,6 +1,7 @@
 'use client';
 
 import { ErrorBanner } from '@/components/error-banner';
+import { PageState } from '@/components/glass/PageState';
 import {
   useCallback,
   useEffect,
@@ -33,7 +34,8 @@ import { WalletCardVtPlaceholder } from '@/components/wallets/WalletCardVtPlaceh
 import {
   CreditCardCycleSkeleton,
   CreditCardDetailBodySkeleton,
-} from '@/components/wallets/DetailBodySkeletons';
+  CreditCardTabSkeleton,
+} from '@/components/credit-cards/CreditCardDetailSkeletons';
 import { walletCardViewTransitionName } from '@/lib/ui/wallet-card-view-transition';
 import {
   hasWalletVtStash,
@@ -48,13 +50,11 @@ import {
   CreditCardCycleSummary,
   CreditCardDetailTabsList,
   CreditCardDuePaymentStrip,
-  CreditCardHeroZone,
   CreditCardStatementSummaryCard,
   CreditCardVisualHero,
   CreditCardCycleSpendingBar,
 } from '@/components/credit-cards/CreditCardDetailSections';
 import { CreditCardCycleLedger } from '@/components/credit-cards/CreditCardCycleLedger';
-import { CreditCardCycleWorkspaceShell } from '@/components/credit-cards/CreditCardCycleWorkspaceShell';
 import { CreditCardCuotasTab } from '@/components/credit-cards/CreditCardCuotasTab';
 import { CreditCardPlannedPaymentSection } from '@/components/credit-cards/CreditCardPlannedPaymentSection';
 import CreditCardStatementImportDialog from '@/components/credit-cards/CreditCardStatementImportDialog';
@@ -64,8 +64,7 @@ import CreditCardPaymentDialog, {
 import CreditCardQuickPurchaseDialog from '@/components/credit-cards/CreditCardQuickPurchaseDialog';
 import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
 import LinkedLoansCard from '@/components/loans/LinkedLoansCard';
-import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
 import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import { Tabs, TabsContent } from '@/components/motion/tabs';
 import { useFinanceContext } from '@/context/finance-context';
@@ -78,6 +77,7 @@ import { useCreditCardCycleUrlState } from '@/hooks/use-credit-card-cycle-url-st
 import {
   buildOwnerQuery,
   clientFetchFromApi,
+  type ClientApiError,
 } from '@/lib/api/client-fetch';
 import {
   createCreditCardPayment,
@@ -110,7 +110,7 @@ import {
   parseCalendarDate,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import type {
   CategoryOption,
   CreditCardListItem,
@@ -123,31 +123,19 @@ import type {
 const shiftDateByDays = (dateStr: string, days: number): string =>
   addCalendarDays(dateStr.slice(0, 10), days);
 
-const formatCycleRange = (start: string, end: string) =>
-  `${formatDate(start)} – ${formatDate(end)}`;
-
 const CreditCardDetailSkeleton = ({ cardId }: { cardId: number }) => (
   <DirectionalTransition>
-    <div className="space-y-0">
-      <div className="relative -mx-4 space-y-4 px-4 pb-4 sm:-mx-0">
-        <ViewTransition
-          name={walletCardViewTransitionName(cardId)}
-          share="morph"
-          default="none"
-        >
-          <WalletCardVtPlaceholder walletId={cardId} variant="credit" />
-        </ViewTransition>
-        <CreditCardDetailBodySkeleton />
-      </div>
+    <div className="space-y-5">
+      <ViewTransition
+        name={walletCardViewTransitionName(cardId)}
+        share="morph"
+        default="none"
+      >
+        <WalletCardVtPlaceholder walletId={cardId} variant="credit" />
+      </ViewTransition>
+      <CreditCardDetailBodySkeleton />
     </div>
   </DirectionalTransition>
-);
-
-const TabContentSkeleton = () => (
-  <div className="space-y-3 py-1">
-    <Skeleton className="h-32 w-full rounded-2xl" />
-    <Skeleton className="h-24 w-full rounded-2xl" />
-  </div>
 );
 
 export default function CreditCardDetailPage() {
@@ -173,13 +161,11 @@ export default function CreditCardDetailPage() {
       seedCreditCardDetail(creditCardId, null) == null,
   );
   const [cycleLoading, setCycleLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<'failed' | 'not-found' | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [externalPaymentDialogOpen, setExternalPaymentDialogOpen] =
     useState(false);
   const [purchaseDialogOpen, setPurchaseDialogOpen] = useState(false);
-  const [installmentPlanDialogOpen, setInstallmentPlanDialogOpen] =
-    useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false);
@@ -239,7 +225,7 @@ export default function CreditCardDetailPage() {
       }
 
       if (!Number.isFinite(creditCardId)) {
-        setError('Tarjeta inválida');
+        setLoadError('not-found');
         setLoading(false);
         return;
       }
@@ -253,7 +239,7 @@ export default function CreditCardDetailPage() {
         } else if (!hasHero) {
           setLoading(true);
         }
-        setError(null);
+        setLoadError(null);
 
         const statementWarm = creditStatementWarmKey(
           creditCardId,
@@ -289,12 +275,17 @@ export default function CreditCardDetailPage() {
           );
         })();
 
-        void cardPromise.then((cardData) => {
-          startTransition(() => {
-            setCard(cardData);
-            setLoading(false);
-          });
-        });
+        void cardPromise.then(
+          (cardData) => {
+            startTransition(() => {
+              setCard(cardData);
+              setLoading(false);
+            });
+          },
+          () => {
+            // Promise.all below reports the failure.
+          },
+        );
 
         const [cardData, statementData] = await Promise.all([
           cardPromise,
@@ -335,11 +326,7 @@ export default function CreditCardDetailPage() {
           );
         }
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Error al cargar el estado de cuenta',
-        );
+        setLoadError((err as ClientApiError).status === 404 ? 'not-found' : 'failed');
         setLoading(false);
       } finally {
         setCycleLoading(false);
@@ -348,6 +335,10 @@ export default function CreditCardDetailPage() {
     [asOfDate, context, creditCardId],
   );
   useRegisterMonthlyPanelRefresh(loadData);
+
+  const handleRetry = () => {
+    void loadData({ cycleOnly: statement != null });
+  };
 
   useEffect(() => {
     if (card && statement) {
@@ -369,7 +360,6 @@ export default function CreditCardDetailPage() {
         {
           mode: 'wallet',
           ...data,
-          create_fortnight_expense: true,
           fortnight_id: activeFortnightId,
         },
         context,
@@ -397,12 +387,12 @@ export default function CreditCardDetailPage() {
 
       await createCreditCardPayment(creditCardId, data, context);
 
-      toast.success('Pago histórico registrado');
+      toast.success('Pago registrado');
       setExternalPaymentDialogOpen(false);
       await loadData();
     } catch (err) {
       setPaymentError(
-        cardChargeErrorMessage(err, 'Error al registrar el pago histórico'),
+        cardChargeErrorMessage(err, 'Error al registrar el pago'),
       );
     } finally {
       setPaymentSubmitting(false);
@@ -503,7 +493,7 @@ export default function CreditCardDetailPage() {
       );
       toast.success(
         res.expenses_removed > 0
-          ? `Importación revertida: ${res.expenses_removed} gasto(s) eliminado(s).`
+          ? `Importación revertida: ${res.expenses_removed} ${res.expenses_removed === 1 ? 'gasto eliminado' : 'gastos eliminados'}.`
           : 'Importación eliminada.',
       );
       setRollbackImportId(null);
@@ -587,7 +577,7 @@ export default function CreditCardDetailPage() {
       null;
     if (limit == null || limit === 0) return null;
     const outstanding = statement?.outstanding_balance ?? card?.amount ?? 0;
-    return Math.min(100, Math.round((outstanding / limit) * 100));
+    return Math.round((outstanding / limit) * 100);
   }, [card, statement]);
 
   const statementDuePlan = useMemo(() => {
@@ -620,10 +610,6 @@ export default function CreditCardDetailPage() {
     }
   }, [statementDuePlan, creditCardId, context, loadData]);
 
-  const cycleRangeLabel = statement
-    ? formatCycleRange(statement.current_cycle_start, statement.current_cycle_end)
-    : '';
-
   const compraIcon = useMemo(
     () => <ShoppingCart className="size-5" data-icon="inline-start" />,
     [],
@@ -648,7 +634,7 @@ export default function CreditCardDetailPage() {
       },
       {
         key: 'import',
-        label: 'Estado de cuenta',
+        label: 'Importar estado de cuenta',
         onClick: handleOpenImport,
         icon: <Upload data-icon="inline-start" />,
       },
@@ -714,9 +700,26 @@ export default function CreditCardDetailPage() {
     return <CreditCardDetailSkeleton cardId={creditCardId} />;
   }
 
-  if ((error && !card) || (!card && !hasWalletVtStash(creditCardId))) {
+  if (loadError === 'not-found') {
     return (
-      <ErrorBanner>{error ?? 'No se pudo cargar la tarjeta'}</ErrorBanner>
+      <PageState
+        kind="not-found"
+        title="No encontramos esta tarjeta"
+        description="Puede que se haya eliminado o que sea de otro espacio."
+        action={{ label: 'Ir a billeteras', href: '/wallets' }}
+      />
+    );
+  }
+
+  if (!card && (loadError || !hasWalletVtStash(creditCardId))) {
+    return (
+      <PageState
+        kind="error"
+        title="No se pudo cargar la tarjeta"
+        description="Revisa tu conexión e intenta de nuevo."
+        onRetry={handleRetry}
+        action={{ label: 'Ir a billeteras', href: '/wallets' }}
+      />
     );
   }
 
@@ -725,8 +728,7 @@ export default function CreditCardDetailPage() {
   return (
     <DirectionalTransition>
     <div className="relative">
-      <Tabs value={tab} onValueChange={handleTabChange} className="gap-4">
-      <CreditCardHeroZone>
+      <Tabs value={tab} onValueChange={handleTabChange} className="space-y-5">
         <ViewTransition
           name={walletCardViewTransitionName(creditCardId)}
           share="morph"
@@ -751,6 +753,7 @@ export default function CreditCardDetailPage() {
             <CreditCardDuePaymentStrip
               statement={statement}
               daysUntilDue={daysUntilDue}
+              onImport={handleOpenImport}
               onCapture={
                 statement.period_obligation?.confidence === 'missing' &&
                 statementDuePlan
@@ -766,21 +769,10 @@ export default function CreditCardDetailPage() {
               }
             />
 
-            {isCurrentCycle ? (
-              <CreditCardCycleSpendingBar
-                items={statement.current_cycle_purchase_items}
-                total={statement.current_cycle_purchases}
-              />
-            ) : (
-              <p className="rounded-2xl border border-border/50 bg-muted/15 px-4 py-2 text-center text-xs text-muted-foreground">
-                Viendo ciclo {cycleRangeLabel} —{' '}
-                <span className="font-sans font-semibold tabular-nums text-foreground">
-                  {formatCurrency(statement.current_cycle_purchases)}
-                </span>{' '}
-                en compras. El desglose por categoría corresponde al ciclo
-                seleccionado abajo.
-              </p>
-            )}
+            <CreditCardCycleSpendingBar
+              items={statement.current_cycle_purchase_items}
+              total={statement.current_cycle_purchases}
+            />
 
             <CreditCardCycleSummary
               statement={statement}
@@ -788,9 +780,16 @@ export default function CreditCardDetailPage() {
               onPreviousCycle={handlePreviousCycle}
               onNextCycle={handleNextCycle}
               onResetToToday={handleResetToToday}
-              formatCycleRange={formatCycleRange}
             />
           </>
+        ) : loadError ? (
+          <PageState
+            kind="error"
+            title="No se pudo cargar el estado de cuenta"
+            description="Revisa tu conexión e intenta de nuevo."
+            onRetry={handleRetry}
+            className="max-w-none"
+          />
         ) : (
           <CreditCardCycleSkeleton />
         )}
@@ -805,27 +804,37 @@ export default function CreditCardDetailPage() {
                   Cuotas
                   {statementReady &&
                   statement.installment_active_purchases.length > 0 ? (
-                    <Badge
-                      variant="secondary"
-                      className="pointer-events-none ml-1 hidden h-4 min-w-4 shrink-0 justify-center rounded-full border-0 px-1 text-caption font-sans font-semibold tabular-nums shadow-none group-data-[state=active]:bg-primary-foreground/20 group-data-[state=active]:text-primary-foreground sm:inline-flex sm:h-5 sm:min-w-5 sm:px-1.5 sm:text-caption"
+                    <span
+                      className="ml-1 rounded-full bg-muted px-1.5 text-caption tabular-nums text-muted-foreground"
                       aria-hidden
                     >
                       {statement.installment_active_purchases.length}
-                    </Badge>
+                    </span>
                   ) : null}
                 </>
               ),
             },
           ]}
         />
-      </CreditCardHeroZone>
 
-        <CreditCardCycleWorkspaceShell>
-          <TabsContent value="movimientos" className="mt-0 space-y-4">
-            {!statementReady || cycleLoading ? (
-              <TabContentSkeleton />
+        {statementReady && loadError ? (
+          <ErrorBanner>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>No se pudo actualizar la tarjeta. Los datos pueden ser de otro ciclo.</span>
+              <Button type="button" variant="outline" className="h-11" onClick={handleRetry}>
+                Reintentar
+              </Button>
+            </div>
+          </ErrorBanner>
+        ) : null}
+
+          <TabsContent value="movimientos" className="mt-0">
+            {!statementReady ? (
+              loadError ? null : <CreditCardTabSkeleton />
+            ) : cycleLoading ? (
+              <CreditCardTabSkeleton />
             ) : (
-              <RevealGroup className="space-y-4">
+              <RevealGroup className="space-y-5">
                 <CreditCardCycleLedger
                   cycleStart={statement.current_cycle_start}
                   cycleEnd={statement.current_cycle_end}
@@ -850,11 +859,7 @@ export default function CreditCardDetailPage() {
                 </RevealItem>
 
                 <RevealItem index={2}>
-                  <CreditCardStatementSummaryCard
-                    statement={statement}
-                    daysUntilDue={daysUntilDue}
-                    collapsible
-                  />
+                  <CreditCardStatementSummaryCard statement={statement} />
                 </RevealItem>
 
                 <RevealItem index={3} className="empty:hidden">
@@ -866,7 +871,7 @@ export default function CreditCardDetailPage() {
 
           <TabsContent value="cuotas" className="mt-0">
             {!statementReady || !card ? (
-              <TabContentSkeleton />
+              loadError ? null : <CreditCardTabSkeleton />
             ) : (
               <CreditCardCuotasTab
                 creditCardId={creditCardId}
@@ -877,13 +882,10 @@ export default function CreditCardDetailPage() {
                 statementEnd={statement.statement_end}
                 ownerQueryString={ownerQueryString}
                 onChanged={() => loadData({ cycleOnly: true })}
-                createPlanDialogOpen={installmentPlanDialogOpen}
-                onCreatePlanDialogOpenChange={setInstallmentPlanDialogOpen}
                 cycleLoading={cycleLoading}
               />
             )}
           </TabsContent>
-        </CreditCardCycleWorkspaceShell>
       </Tabs>
 
       {statementReady && card ? (
@@ -961,6 +963,7 @@ export default function CreditCardDetailPage() {
         statementImports={statementImports}
         walletProviderIconKey={card.provider_icon_key ?? null}
         walletName={card.name}
+        currentDebt={statement.outstanding_balance}
         onSuccess={loadData}
         onDownloadImport={handleDownloadStatementImport}
         onRollbackClick={(id) => setRollbackImportId(id)}

@@ -145,7 +145,7 @@ export const useWalletQuickActions = ({ wallets, context, reload: reloadWallets 
       setPayError(null);
       await createCreditCardPayment(
         payWallet.id,
-        { mode: 'wallet', ...data, create_fortnight_expense: true },
+        { mode: 'wallet', ...data },
         context,
       );
       toast.success('Pago registrado');

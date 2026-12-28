@@ -18,8 +18,7 @@ export default function WalletDetailLoading() {
 
   return (
     <DirectionalTransition>
-      <div className="space-y-0">
-        <div className="relative -mx-4 space-y-5 px-4 pb-2 sm:-mx-0 sm:pb-3">
+      <div className="space-y-5">
           {Number.isFinite(walletId) ? (
             <ViewTransition
               name={walletCardViewTransitionName(walletId)}
@@ -31,7 +30,6 @@ export default function WalletDetailLoading() {
           ) : (
             <Skeleton className="mx-auto aspect-[1.586] w-full max-w-md rounded-face lg:max-w-lg" />
           )}
-        </div>
         <WalletDetailBodySkeleton />
       </div>
     </DirectionalTransition>

@@ -10,7 +10,10 @@ import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
+  OverlayErrorBanner,
+  OverlayHint,
 } from '@/components/overlay/overlay-form';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { downloadWalletImportCsvTemplate } from '@/lib/finance/wallet-movements-csv';
 import type { FinanceContextType } from '@/types/finance-context';
@@ -42,11 +45,13 @@ const WalletImportDialog = ({
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WalletImportResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
 
   const resetForm = useCallback(() => {
     setFile(null);
     setResult(null);
+    setError(null);
     setFileInputKey((k) => k + 1);
   }, []);
 
@@ -59,12 +64,10 @@ const WalletImportDialog = ({
   }, [open, resetForm]);
 
   const handleImport = async () => {
-    if (!file) {
-      toast.error('Elige un CSV para importar');
-      return;
-    }
+    if (!file) return;
     try {
       setSubmitting(true);
+      setError(null);
       const csv = await readFileAsText(file);
       const response = await clientFetchFromApi<WalletImportResult>(
         `/api/wallets/${walletId}/import`,
@@ -77,24 +80,25 @@ const WalletImportDialog = ({
       setResult(response);
       if (response.imported > 0) {
         toast.success(
-          `Importación lista: ${response.imported} movimiento(s) creado(s)${
-            response.skipped > 0 ? `, ${response.skipped} omitido(s)` : ''
+          `Importación lista: ${response.imported} ${
+            response.imported === 1 ? 'movimiento creado' : 'movimientos creados'
+          }${
+            response.skipped > 0
+              ? `, ${response.skipped} ${response.skipped === 1 ? 'omitido' : 'omitidos'}`
+              : ''
           }`,
         );
         await onSuccess();
-      } else {
-        toast.error('No se importó ningún movimiento. Revisa los errores.');
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'No se pudo importar el CSV',
-      );
+      setError(walletErrorMessage(err, 'No se pudo importar el CSV. Intenta de nuevo.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   const hasResult = result != null;
+  const errorRows = [...(result?.errors ?? [])].sort((a, b) => a.line - b.line);
 
   return (
     <ResponsiveOverlay
@@ -106,17 +110,14 @@ const WalletImportDialog = ({
       dismissLabel={hasResult ? 'Cerrar' : 'Cancelar'}
     >
       <div className="flex flex-col gap-4">
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Sube un CSV con columnas{' '}
-          <code className="font-mono text-caption">
-            date,description,amount,category,type
-          </code>
-          . La columna <code className="font-mono text-caption">type</code>{' '}
-          debe ser <code className="font-mono text-caption">expense</code> o{' '}
-          <code className="font-mono text-caption">income</code>. Los gastos se
-          registran como pagados con esta billetera y los ingresos aumentan el
-          saldo.
-        </p>
+        <OverlayHint>
+          El archivo lleva cinco columnas, en este orden: fecha (AAAA-MM-DD),
+          descripción, monto, categoría y tipo. En tipo escribe{' '}
+          <code className="font-mono">expense</code> para un gasto o{' '}
+          <code className="font-mono">income</code> para un ingreso. La plantilla
+          ya trae los encabezados. Los gastos quedan pagados con esta billetera y
+          los ingresos aumentan su saldo.
+        </OverlayHint>
 
         <div className={OVERLAY_GROUPED_CARD_CLASS}>
           <div className="space-y-2 px-3 py-2.5">
@@ -143,6 +144,7 @@ const WalletImportDialog = ({
                 const f = e.target.files?.[0];
                 setFile(f ?? null);
                 setResult(null);
+                setError(null);
               }}
             />
           </div>
@@ -150,8 +152,7 @@ const WalletImportDialog = ({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-8 gap-2 text-xs"
+              className="h-11 gap-2 text-primary-text md:h-9"
               onClick={() => downloadWalletImportCsvTemplate()}
             >
               <Download
@@ -164,13 +165,16 @@ const WalletImportDialog = ({
           </div>
         </div>
 
+        {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
+
         {result ? (
           <div
-            className="rounded-xl border border-border/60 bg-card p-3 text-xs"
+            className={`${OVERLAY_GROUPED_CARD_CLASS} p-3 text-sm`}
             role="status"
             aria-live="polite"
           >
             <p className="font-medium">
+              {result.imported === 0 ? 'No se importó ningún movimiento. ' : null}
               Importados: {result.imported} · Omitidos: {result.skipped}
             </p>
             {result.errors.length > 0 ? (
@@ -179,11 +183,11 @@ const WalletImportDialog = ({
                 role="alert"
                 id="wallet-import-field-errors"
               >
-                <p className="eyebrow text-muted-foreground">
-                  Errores
+                <p className="text-xs font-medium text-muted-foreground">
+                  Filas con error
                 </p>
-                <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-4 text-caption text-destructive">
-                  {result.errors.slice(0, 50).map((e, idx) => (
+                <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-4 text-xs text-status-overdue">
+                  {errorRows.slice(0, 50).map((e, idx) => (
                     <li key={idx}>
                       Línea {e.line}: {e.message}
                     </li>

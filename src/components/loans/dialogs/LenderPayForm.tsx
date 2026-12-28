@@ -142,7 +142,6 @@ export const LenderPayForm = ({ lender }: { lender: LenderListItem }) => {
         <AmountRow
           value={amount}
           onChange={setTyped}
-          grouped
           ariaLabel={`Monto del pago a ${lender.name}`}
         />
       </div>

@@ -64,9 +64,12 @@ export default function ConfirmDeleteDialog({
       description={description}
       busy={isDeleting}
     >
-      <div className="flex flex-col gap-4">
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">{description}</p>
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="space-y-2 [overflow-wrap:anywhere]">
+          {/* The dialog already announces this text as its description. */}
+          <p className="text-sm text-muted-foreground" aria-hidden>
+            {description}
+          </p>
           {itemName ? (
             <p className="text-sm font-semibold text-foreground">{itemName}</p>
           ) : null}

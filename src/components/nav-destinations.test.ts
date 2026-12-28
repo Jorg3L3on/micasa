@@ -66,10 +66,11 @@ describe('mobile dock', () => {
     expect(wallets?.isActive('/credit-cards/3')).toBe(true);
   });
 
-  it('sends Préstamos, Operaciones and Presupuestos to the Más sheet', () => {
+  it('sends Préstamos, Operaciones, Metas and Presupuestos to the Más sheet', () => {
     expect(getOverflowDestinations().map((item) => item.title)).toEqual([
       'Préstamos',
       'Operaciones',
+      'Metas',
       'Presupuestos',
     ]);
   });

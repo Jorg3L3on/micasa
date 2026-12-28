@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCurrencyEdit,
   commitCurrencyDraft,
   formatCurrencyDraft,
   parseCurrencyDraft,
+  readCurrencyInput,
   sanitizeCurrencyDraft,
 } from './currency-input';
 
@@ -61,9 +63,35 @@ describe('formatCurrencyDraft', () => {
     expect(formatCurrencyDraft(null)).toBe('');
   });
 
-  it('formats integers and decimals without thousand separators', () => {
+  it('formats integers and decimals with thousands separators', () => {
     expect(formatCurrencyDraft(12)).toBe('12');
     expect(formatCurrencyDraft(12.5)).toBe('12.5');
-    expect(formatCurrencyDraft(1000)).toBe('1000');
+    expect(formatCurrencyDraft(1000)).toBe('1,000');
+    expect(formatCurrencyDraft(1234567.5)).toBe('1,234,567.5');
+  });
+});
+
+describe('readCurrencyInput', () => {
+  it('groups thousands while typing and keeps the caret behind the typed digit', () => {
+    expect(readCurrencyInput('123', '1234', 4)).toEqual({ text: '1,234', caret: 5 });
+    // A digit typed after the 1 of 1,234.
+    expect(readCurrencyInput('1,234', '19,234', 2)).toEqual({ text: '19,234', caret: 2 });
+    expect(readCurrencyInput('123,456', '1923,456', 2)).toEqual({ text: '1,923,456', caret: 3 });
+  });
+
+  it('reads a typed comma as the decimal mark', () => {
+    expect(readCurrencyInput('12', '12,', 3)).toEqual({ text: '12.', caret: 3 });
+    expect(readCurrencyInput('1,234', '1,234,', 6)).toEqual({ text: '1,234.', caret: 6 });
+  });
+
+  it('regroups after deleting', () => {
+    expect(readCurrencyInput('1,234', '1,23', 4)).toEqual({ text: '123', caret: 3 });
+  });
+});
+
+describe('applyCurrencyEdit', () => {
+  it('pastes grouped and decimal-comma amounts', () => {
+    expect(applyCurrencyEdit('', '$12,345.67', '').text).toBe('12,345.67');
+    expect(applyCurrencyEdit('', '12,50', '').text).toBe('12.50');
   });
 });

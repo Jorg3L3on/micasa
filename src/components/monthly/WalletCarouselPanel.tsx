@@ -25,10 +25,7 @@ import dynamic from 'next/dynamic';
 import type { CreditCardPaymentSubmitPayload } from '@/components/credit-cards/CreditCardPaymentDialog';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { SegmentedControl } from '@/components/segmented-control';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS, MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -119,7 +116,7 @@ const CARD_GAP_PX = 12;
  * keep the regular small button.
  */
 const ACTION_PILL_CLASS =
-  'h-11 min-w-0 flex-1 cursor-pointer gap-1 px-1 text-[13px] whitespace-nowrap has-[>svg]:px-1 sm:h-8 sm:px-2 sm:text-sm sm:has-[>svg]:px-2.5';
+  'h-11 min-w-0 flex-1 cursor-pointer gap-1 px-1 text-xs whitespace-nowrap has-[>svg]:px-1 sm:h-8 sm:px-2 sm:text-sm sm:has-[>svg]:px-2.5';
 
 /**
  * Static stand-in for InteractiveGridPattern on side cards: same 14px lines,
@@ -545,7 +542,7 @@ export const WalletCarouselPanel = ({
       setPaymentError(null);
       await createCreditCardPayment(
         dialogWallet.id,
-        { mode: 'wallet', ...data, create_fortnight_expense: true },
+        { mode: 'wallet', ...data },
         context,
       );
       toast.success('Pago registrado');
@@ -629,10 +626,7 @@ export const WalletCarouselPanel = ({
         }))}
         listClassName="w-full"
         stretch
-        variant="segment"
         triggerClassName="px-2"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       />
 
       {track.length === 0 ? (
@@ -743,20 +737,18 @@ export const WalletCarouselPanel = ({
               ? `${activeWallet.name}, ${activeIndex - typeRange.start + 1} de ${typeCount} en ${typeLabel}`
               : null}
           </p>
+          {/* Nothing to page through with one wallet of this type. */}
+          {typeCount > 1 ? (
           <div className="flex items-center justify-center gap-2">
             <button
               type="button"
               aria-label="Billetera anterior"
-              className={cn(
-                'hidden rounded-full p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:inline-flex',
-                track.length <= 1 && 'invisible',
-              )}
+              className="hidden rounded-full p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:inline-flex"
               disabled={activeIndex === 0}
               onClick={() => move(-1)}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            {/* One dot per wallet of the active type. */}
             {/* One dot per wallet of the active type: 6px drawing inside a
                 44px button on phones (28px wide from sm, as before). */}
             <div className="flex flex-wrap items-center justify-center">
@@ -787,16 +779,14 @@ export const WalletCarouselPanel = ({
             <button
               type="button"
               aria-label="Billetera siguiente"
-              className={cn(
-                'hidden rounded-full p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:inline-flex',
-                track.length <= 1 && 'invisible',
-              )}
+              className="hidden rounded-full p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:inline-flex"
               disabled={activeIndex === track.length - 1}
               onClick={() => move(1)}
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
+          ) : null}
         </div>
       )}
 

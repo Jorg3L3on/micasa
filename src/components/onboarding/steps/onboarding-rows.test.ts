@@ -53,7 +53,7 @@ describe('monthlyIncomeEquivalent', () => {
 
 it('offers the three "¿Cuándo lo recibes?" chips', () => {
   expect(INCOME_WHEN_CHIPS.map((chip) => chip.label)).toEqual([
-    'Las dos quincenas',
+    'Ambas',
     'Solo la 1ª',
     'Solo la 2ª',
   ]);

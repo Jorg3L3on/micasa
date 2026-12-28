@@ -267,7 +267,6 @@ export const LoanCreateForm = ({ lenderId }: { lenderId?: number }) => {
           <CurrencyInput
             id="loan-principal"
             hideSymbol
-            grouped
             value={draft.principal}
             onChange={(principal) => update({ principal })}
             placeholder="0.00"
@@ -292,7 +291,6 @@ export const LoanCreateForm = ({ lenderId }: { lenderId?: number }) => {
           <CurrencyInput
             id="loan-payment"
             hideSymbol
-            grouped
             value={draft.payment}
             onChange={(payment) => update({ payment })}
             placeholder="0.00"

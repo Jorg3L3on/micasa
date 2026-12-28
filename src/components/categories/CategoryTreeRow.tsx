@@ -1,21 +1,21 @@
 'use client';
 
-import { Pencil, Power, Trash2 } from 'lucide-react';
+import { ChevronDown, Power, Tag, Trash2 } from 'lucide-react';
+import { CategoryIcon } from '@/components/categories/CategoryIcon';
+import { StatusChip } from '@/components/glass/StatusChip';
 import { Button } from '@/components/ui/button';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { SwipeDeleteRow } from '@/components/ui/swipe-delete-row';
-import { CategoryLabel } from '@/components/categories/CategoryLabel';
-import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { CategoryOption } from '@/types/catalog';
 
 type CategoryTreeRowProps = {
   category: CategoryOption;
-  isChild: boolean;
+  isChild?: boolean;
+  /** Second line of a parent, e.g. "3 subcategorías". */
+  childrenLabel?: string;
+  /** Set only on parents with children. */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
   swipeEnabled: boolean;
   isSwipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
@@ -24,116 +24,26 @@ type CategoryTreeRowProps = {
   onRequestDelete: () => void;
 };
 
-export function CategoryTreeRow({
+/**
+ * One category. The row opens the edit sheet, which also turns it on or off;
+ * from `md` the same actions sit at the end of the row.
+ */
+export const CategoryTreeRow = ({
   category,
-  isChild,
+  isChild = false,
+  childrenLabel,
+  expanded,
+  onToggleExpanded,
   swipeEnabled,
   isSwipeOpen,
   onSwipeOpenChange,
   onEdit,
   onToggleActive,
   onRequestDelete,
-}: CategoryTreeRowProps) {
+}: CategoryTreeRowProps) => {
   const active = category.active ?? true;
-
-  const row = (
-    <div
-      className={cn(
-        'flex items-center justify-between gap-2 rounded-lg bg-card px-2.5 py-2 transition-colors',
-        'hover:bg-accent/60',
-        !active && 'text-muted-foreground',
-      )}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <CategoryLabel
-            name={category.name}
-            icon={category.icon}
-            className={cn(
-              'min-w-0 font-medium',
-              isChild && 'text-muted-foreground',
-            )}
-            iconClassName={isChild ? 'h-3 w-3' : undefined}
-          />
-          {!active ? (
-            <Badge
-              variant="outline"
-              className="shrink-0 px-1.5 py-0 eyebrow"
-            >
-              Inactiva
-            </Badge>
-          ) : null}
-        </div>
-        {category.description ? (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {category.description}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={onToggleActive}
-              aria-label={
-                active
-                  ? `Desactivar ${category.name}`
-                  : `Activar ${category.name}`
-              }
-            >
-              <Power
-                className={cn(
-                  'h-4 w-4',
-                  active ? 'text-muted-foreground' : 'text-status-income',
-                )}
-                data-icon="inline-start"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {active ? 'Desactivar' : 'Activar'}
-          </TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={onEdit}
-              aria-label={`Editar ${category.name}`}
-            >
-              <Pencil className="h-4 w-4" data-icon="inline-start" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">Editar</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden h-8 w-8 md:inline-flex"
-              onClick={onRequestDelete}
-              aria-label={`Eliminar ${category.name}`}
-            >
-              <Trash2
-                className="h-4 w-4 text-destructive"
-                data-icon="inline-start"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">Eliminar</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
-  );
+  const toggleLabel = `${active ? 'Desactivar' : 'Activar'} ${category.name}`;
+  const detail = [childrenLabel, category.description].filter(Boolean).join(' · ');
 
   return (
     <SwipeDeleteRow
@@ -142,9 +52,90 @@ export function CategoryTreeRow({
       onOpenChange={onSwipeOpenChange}
       onRequestDelete={onRequestDelete}
       deleteAriaLabel={`Eliminar ${category.name}`}
-      className="rounded-lg"
     >
-      {row}
+      <div
+        className={cn(
+          'flex min-w-0 items-center gap-1 pr-1.5 transition-colors hover:bg-muted/40 sm:pr-2.5',
+          !active && 'text-muted-foreground',
+        )}
+      >
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`Editar ${category.name}`}
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-3 py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:pl-4',
+            isChild ? 'min-h-12 pl-10 sm:pl-12' : 'min-h-14',
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              'flex shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground',
+              isChild ? 'size-8' : 'size-9',
+            )}
+          >
+            {category.icon ? (
+              <CategoryIcon icon={category.icon} iconClassName="size-4" />
+            ) : (
+              <Tag className="size-4" />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-medium" title={category.name}>
+              {category.name}
+            </span>
+            {detail ? (
+              <span className="truncate text-xs text-muted-foreground">{detail}</span>
+            ) : null}
+          </span>
+          {!active ? <StatusChip tone="neutral">Inactiva</StatusChip> : null}
+        </button>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden size-9 shrink-0 md:inline-flex"
+          onClick={onToggleActive}
+          aria-label={toggleLabel}
+          title={active ? 'Desactivar' : 'Activar'}
+        >
+          <Power
+            className={cn('size-4', active ? 'text-muted-foreground' : 'text-status-income')}
+          />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden size-9 shrink-0 text-muted-foreground hover:text-destructive md:inline-flex"
+          onClick={onRequestDelete}
+          aria-label={`Eliminar ${category.name}`}
+          title="Eliminar"
+        >
+          <Trash2 className="size-4" />
+        </Button>
+
+        {onToggleExpanded ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0 md:size-9"
+            onClick={onToggleExpanded}
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Ocultar' : 'Ver'} subcategorías de ${category.name}`}
+          >
+            <ChevronDown
+              className={cn(
+                'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
+                expanded && 'rotate-180',
+              )}
+            />
+          </Button>
+        ) : (
+          // Keeps the desktop actions of every row in the same column.
+          <span aria-hidden className="hidden size-9 shrink-0 md:block" />
+        )}
+      </div>
     </SwipeDeleteRow>
   );
-}
+};

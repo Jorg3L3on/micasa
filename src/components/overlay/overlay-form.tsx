@@ -8,6 +8,7 @@ import {
   CircleX,
 } from 'lucide-react';
 import { ErrorBanner } from '@/components/error-banner';
+import { PANEL_INSET_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { Button } from '@/components/ui/button';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
@@ -25,7 +26,7 @@ import {
 import { cn } from '@/lib/utils';
 
 export const OVERLAY_ROW_TRIGGER_CLASS =
-  'h-11 w-full max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent';
+  'data-[size=default]:h-11 w-full min-w-0 max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent';
 
 export const OVERLAY_ROW_INPUT_CLASS =
   'h-11 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent';
@@ -42,16 +43,18 @@ export const OVERLAY_GROUPED_LABEL_CLASS =
 export const OVERLAY_GROUPED_LABEL_WIDE_CLASS =
   'w-[6rem] shrink-0 text-sm font-medium leading-none text-foreground';
 
-export const OVERLAY_GROUPED_CARD_CLASS =
-  'divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-card';
+export const OVERLAY_GROUPED_CARD_CLASS = cn(
+  PANEL_INSET_CLASS,
+  'divide-y divide-border/60 overflow-hidden',
+);
 
 export const OVERLAY_PRIMARY_BUTTON_CLASS = 'h-11 w-full rounded-xl';
 
 /** Ghost action under the primary (e.g. "Quitar plan"). */
-export const OVERLAY_SECONDARY_BUTTON_CLASS = 'h-9 w-full rounded-xl';
+export const OVERLAY_SECONDARY_BUTTON_CLASS = 'h-11 w-full rounded-xl md:h-9';
 
 export const OVERLAY_AMOUNT_INPUT_CLASS =
-  'h-10 border-0 bg-transparent px-0 font-sans text-2xl font-bold tabular-nums shadow-none focus-visible:ring-0 md:h-12 md:text-4xl';
+  'h-10 border-0 bg-transparent px-0 font-sans text-2xl font-bold tabular-nums shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:h-12 md:text-4xl dark:bg-transparent';
 
 export const FieldClearButton = ({
   label,
@@ -64,7 +67,7 @@ export const FieldClearButton = ({
     type="button"
     tabIndex={-1}
     aria-label={label}
-    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+    className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors before:absolute before:-inset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     onMouseDown={(event) => event.preventDefault()}
     onClick={onClear}
   >
@@ -89,8 +92,6 @@ type AmountRowProps = {
   ariaLabel?: string;
   disabled?: boolean;
   enterKeyHint?: 'next' | 'done';
-  /** Thousands separators while not editing. */
-  grouped?: boolean;
 };
 
 /** Presentational amount row (no react-hook-form). */
@@ -102,7 +103,6 @@ export const AmountRow = ({
   ariaLabel,
   disabled,
   enterKeyHint = 'next',
-  grouped,
 }: AmountRowProps) => (
   <div className="space-y-1 px-3 py-2">
     <span className="text-sm font-medium text-foreground">{label}</span>
@@ -118,7 +118,6 @@ export const AmountRow = ({
         disabled={disabled}
         className={OVERLAY_AMOUNT_INPUT_CLASS}
         enterKeyHint={enterKeyHint}
-        grouped={grouped}
         aria-label={ariaLabel ?? label}
       />
     </div>
@@ -158,10 +157,10 @@ export const FormAmountRow = ({
 );
 
 export const OVERLAY_AMOUNT_HERO_CLASS =
-  'h-14 border-0 bg-transparent px-16 text-center font-sans text-4xl font-bold tabular-nums text-slate-900 caret-slate-900 shadow-none placeholder:text-slate-500 focus:placeholder:text-transparent focus-visible:ring-0 md:h-16 md:text-5xl';
+  'h-14 border-0 bg-transparent px-16 text-center font-sans text-4xl font-bold tabular-nums text-foreground shadow-none placeholder:text-muted-foreground/60 focus:placeholder:text-transparent focus-visible:ring-0 md:h-16 md:text-5xl dark:bg-transparent';
 
 /**
- * Hero amount for create overlays: a white panel with the MXN prefix and a large
+ * Hero amount for create overlays: an inset surface with the MXN prefix and a large
  * centered figure that steps down for long amounts, so a phone never clips it.
  * Inside a `<Form>` (FormItem + FormMessage).
  */
@@ -185,9 +184,9 @@ export const FormAmountHero = ({
 }) => (
   <FormItem className="space-y-1">
     <FormLabel className="sr-only">{label}</FormLabel>
-    <div className="relative flex items-center justify-center rounded-2xl border border-primary/30 bg-white px-4 py-4 shadow-sm">
+    <div className={cn(PANEL_INSET_CLASS, 'relative flex items-center justify-center rounded-2xl px-4 py-4')}>
       <span
-        className="absolute left-4 top-1/2 -translate-y-1/2 font-sans text-lg font-semibold text-slate-500"
+        className="absolute left-4 top-1/2 -translate-y-1/2 font-sans text-lg font-semibold text-muted-foreground"
         aria-hidden
       >
         MXN
@@ -379,15 +378,15 @@ type DateStepperFrameProps = {
   showIcon?: boolean;
 };
 
-/** "Viernes, 06/11/2026": short weekday on phones, date alone on the smallest. */
+/** "Viernes, 06/11/2026": short weekday in a narrow field, date alone in the narrowest. */
 const StepperDateText = ({ text }: { text: string }) => {
   const [weekday, date] = text.split(', ');
   if (!date) return text;
   return (
     <>
-      <span className="max-[359px]:hidden">
-        <span className="md:hidden">{weekday.slice(0, 3)}</span>
-        <span className="hidden md:inline">{weekday}</span>
+      <span className="@max-[7rem]:hidden">
+        <span className="@min-[10.5rem]:hidden">{weekday.slice(0, 3)}</span>
+        <span className="hidden @min-[10.5rem]:inline">{weekday}</span>
         ,&nbsp;
       </span>
       {date}
@@ -407,33 +406,33 @@ const DateStepperFrame = ({
 }: DateStepperFrameProps) => {
   const display = value ? formatStepperDate(value) : placeholder;
   return (
-    <div className="flex items-center gap-2">
-      {showIcon ? (
-        <CalendarDays
-          className="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-      ) : null}
+    <div className="flex items-center">
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
-        className="shrink-0"
+        size="icon"
+        className="size-11 shrink-0 md:size-9"
         aria-label="Día anterior"
         disabled={disabled}
         onClick={() => onStep(-1)}
       >
         <ChevronLeft className="h-4 w-4" />
       </Button>
-      <div className="relative min-h-11 min-w-0 flex-1 rounded-md focus-within:ring-2 focus-within:ring-ring/50">
+      {/* The date input covers the icon too: all of it opens the picker. */}
+      <div className="@container relative min-h-11 min-w-0 flex-1 rounded-md focus-within:ring-2 focus-within:ring-ring/50">
         <span
           className={cn(
-            'pointer-events-none flex h-11 items-center justify-center truncate text-sm font-medium',
-            value ? 'capitalize text-primary-text' : 'text-muted-foreground',
+            'pointer-events-none flex h-11 items-center justify-center gap-1.5 text-sm font-medium whitespace-nowrap',
+            value ? 'text-primary-text' : 'text-muted-foreground/80',
           )}
           aria-hidden
         >
-          {value ? <StepperDateText text={display} /> : display}
+          {showIcon ? (
+            <CalendarDays className="size-4 shrink-0 text-muted-foreground @max-[8.5rem]:hidden" />
+          ) : null}
+          <span className={cn('truncate', value && 'capitalize')}>
+            {value ? <StepperDateText text={display} /> : display}
+          </span>
         </span>
         <input
           type="date"
@@ -449,8 +448,8 @@ const DateStepperFrame = ({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
-        className="shrink-0"
+        size="icon"
+        className="size-11 shrink-0 md:size-9"
         aria-label="Día siguiente"
         disabled={disabled}
         onClick={() => onStep(1)}

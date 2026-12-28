@@ -1,5 +1,6 @@
 import { Prisma } from '@/generated/prisma/client';
 import prisma from '@/lib/prisma';
+import { EXPENSE_EFFECTIVE_AT_SQL } from '@/lib/finance/expense-effective-date';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type {
   TransactionsPageQuery,
@@ -53,7 +54,6 @@ const incomeWhere = (owner: OwnerFilter, scope: TransactionsScope) => {
 const calendarDaySql = (column: Prisma.Sql) =>
   Prisma.sql`((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Mexico_City')::date`;
 
-const EXPENSE_AT = Prisma.sql`coalesce(e.payment_date, e.created_at)`;
 const EXPENSE_METHOD = Prisma.sql`coalesce(nullif(ew.name, ''), 'Efectivo')`;
 const INCOME_METHOD = Prisma.sql`coalesce(iw.name, tw.name, 'Sin billetera')`;
 const EXPENSE_METHOD_JOIN = Prisma.sql`LEFT JOIN "Wallet" ew ON ew.id = e.wallet_id`;
@@ -136,7 +136,7 @@ const matchingRowsSql = (owner: OwnerFilter, query: TransactionsPageQuery) => {
       filters.push(Prisma.sql`${EXPENSE_METHOD} = ${query.paymentMethod}`);
     }
     sources.push(Prisma.sql`
-      SELECT 0 AS tx_kind, e.id AS tx_id, ${calendarDaySql(EXPENSE_AT)} AS tx_day, e.created_at AS tx_at,
+      SELECT 0 AS tx_kind, e.id AS tx_id, ${calendarDaySql(EXPENSE_EFFECTIVE_AT_SQL)} AS tx_day, e.created_at AS tx_at,
              ${sortKeySql(query.sort, Prisma.sql`e.description`, Prisma.sql`e.amount`)} AS tx_key
         FROM "Expense" e ${joins.length > 0 ? Prisma.join(joins, ' ') : Prisma.empty}
        WHERE ${Prisma.join(filters, ' AND ')}`);
@@ -247,7 +247,7 @@ export const listTransactionFilterOptions = async (
   if (scope.type !== 'income') {
     sources.push(Prisma.sql`
       SELECT c.name AS category, c.icon, CASE WHEN g.by_wallet = 1 THEN ${EXPENSE_METHOD} END AS payment_method, g.last_at
-        FROM (SELECT e.category_id, e.wallet_id, GROUPING(e.category_id) AS by_wallet, max(${EXPENSE_AT}) AS last_at
+        FROM (SELECT e.category_id, e.wallet_id, GROUPING(e.category_id) AS by_wallet, max(${EXPENSE_EFFECTIVE_AT_SQL}) AS last_at
                 FROM "Expense" e WHERE ${expenseWhere(owner, scope)}
                GROUP BY GROUPING SETS ((e.category_id), (e.wallet_id))) g
         LEFT JOIN "Category" c ON g.by_wallet = 0 AND c.id = g.category_id

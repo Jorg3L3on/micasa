@@ -1,3 +1,4 @@
+import { GlassCard } from '@/components/glass/GlassCard';
 import { Money } from '@/components/money';
 import type {
   NetByPeriod,
@@ -58,10 +59,10 @@ export const ScheduledSummary = ({
       : null;
 
   return (
-    <section
+    <GlassCard
+      flush
       aria-label="Resumen por quincena"
       data-testid="scheduled-summary"
-      className="overflow-hidden rounded-xl border border-border/60 bg-card"
     >
       {/* From md: one row of cells split by hairlines. */}
       <div
@@ -128,7 +129,7 @@ export const ScheduledSummary = ({
           <div className="flex min-w-0 flex-col gap-0.5 px-5 py-4" data-testid="scheduled-net">
             <span className={EYEBROW_CLASS}>{NET_LABEL}</span>
             <span className="flex flex-wrap gap-x-3.5 gap-y-1 text-[15px] font-bold leading-7">
-              <span>
+              <span className="whitespace-nowrap">
                 1ª{' '}
                 <Money
                   value={net.first}
@@ -137,7 +138,7 @@ export const ScheduledSummary = ({
                   className={cn('text-[15px] font-bold', netClass(net.first))}
                 />
               </span>
-              <span>
+              <span className="whitespace-nowrap">
                 2ª{' '}
                 <Money
                   value={net.second}
@@ -196,24 +197,30 @@ export const ScheduledSummary = ({
           ) : null}
           {net ? (
             <span className="basis-full" data-testid="scheduled-net-mobile">
-              {NET_LABEL}: 1ª{' '}
-              <Money
-                value={net.first}
-                size="caption"
-                tone="positive"
-                className={cn('font-semibold', netClass(net.first))}
-              />{' '}
-              · 2ª{' '}
-              <Money
-                value={net.second}
-                size="caption"
-                tone="positive"
-                className={cn('font-semibold', netClass(net.second))}
-              />
+              {NET_LABEL}:{' '}
+              <span className="whitespace-nowrap">
+                1ª{' '}
+                <Money
+                  value={net.first}
+                  size="caption"
+                  tone="positive"
+                  className={cn('font-semibold', netClass(net.first))}
+                />
+              </span>{' '}
+              ·{' '}
+              <span className="whitespace-nowrap">
+                2ª{' '}
+                <Money
+                  value={net.second}
+                  size="caption"
+                  tone="positive"
+                  className={cn('font-semibold', netClass(net.second))}
+                />
+              </span>
             </span>
           ) : null}
         </div>
       </div>
-    </section>
+    </GlassCard>
   );
 };

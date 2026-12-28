@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import type { Prisma } from '@/generated/prisma/client';
 import { endOfCalendarDay, startOfCalendarDay } from '@/lib/calendar-dates';
+import { whereExpenseEffectiveBetween } from '@/lib/finance/expense-effective-date';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
 export type ExpenseListFilters = {
@@ -28,10 +29,7 @@ const buildExpenseWhere = (
   const toDate = endOfCalendarDay(filters.to);
   return {
     ...ownerFilter,
-    OR: [
-      { payment_date: { gte: fromDate, lte: toDate } },
-      { AND: [{ payment_date: null }, { created_at: { gte: fromDate, lte: toDate } }] },
-    ],
+    ...whereExpenseEffectiveBetween(fromDate, toDate),
     ...(filters.walletId != null ? { wallet_id: filters.walletId } : {}),
     ...(filters.categoryId != null ? { category_id: filters.categoryId } : {}),
   };

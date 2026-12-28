@@ -1,4 +1,8 @@
 import type { ReactNode } from 'react';
+import {
+  AURA_TAB_INDICATOR_CLASS,
+  GLASS_TAB_ACTIVE_LABEL_CLASS,
+} from '@/components/monthly/monthly-panel-shell';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { cn } from '@/lib/utils';
 
@@ -21,8 +25,10 @@ type SegmentedControlProps = {
   listClassName?: string;
   wrapperClassName?: string;
   triggerClassName?: string;
+  /** Defaults to the glass pill with the aura halo (Panel). */
   indicatorClassName?: string;
   activeLabelClassName?: string;
+  /** The options fill the row and share it equally. */
   stretch?: boolean;
   /** Tabs style. Defaults to the rounded pill. */
   variant?: 'pill' | 'underline' | 'segment';
@@ -53,10 +59,10 @@ export const SegmentedControl = ({
   listClassName,
   wrapperClassName,
   triggerClassName,
-  indicatorClassName,
-  activeLabelClassName,
-  stretch = false,
   variant = 'pill',
+  indicatorClassName = variant === 'underline' ? undefined : AURA_TAB_INDICATOR_CLASS,
+  activeLabelClassName = GLASS_TAB_ACTIVE_LABEL_CLASS,
+  stretch = false,
   embedded = false,
   accessory,
   overflowControls,
@@ -65,7 +71,7 @@ export const SegmentedControl = ({
   const list = (
     <TabsList
       aria-label={ariaLabel}
-      className={listClassName}
+      className={cn(stretch && 'min-w-full', listClassName)}
       wrapperClassName={wrapperClassName}
       overflowControls={overflowControls}
     >

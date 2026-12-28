@@ -75,7 +75,7 @@ export const PAGE_CREATE_ACTION = {
   },
   invite: {
     kind: 'invite',
-    label: 'Invitar usuario',
+    label: 'Agregar miembro',
   },
   expense: {
     kind: 'expense',
@@ -103,7 +103,7 @@ export const isDockCreateLabel = (label: string): boolean =>
 
 export type TransactionTypeFilter = string | null | undefined;
 
-/** Operaciones: the type filter picks gasto, ingreso, or the chooser. */
+/** Operaciones: the type filter picks gasto, ingreso, or the menu with both. */
 export const resolveTransactionCreateAction = (
   type: TransactionTypeFilter,
 ): PageCreateAction => {

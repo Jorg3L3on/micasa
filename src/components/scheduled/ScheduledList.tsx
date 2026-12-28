@@ -5,12 +5,11 @@ import { useRouter } from 'next/navigation';
 import { CalendarCheck, ChevronDown, Plus, SearchX } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
-import EmptyState from '@/components/EmptyState';
-import { ErrorBanner } from '@/components/error-banner';
 import { FilterChip } from '@/components/filter-chip';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
 import { Money } from '@/components/money';
 import { SegmentedControl } from '@/components/segmented-control';
-import { Button } from '@/components/ui/button';
 import { useFinanceContext } from '@/context/finance-context';
 import { useRegisterToolbarActions } from '@/context/toolbar-actions-context';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -68,7 +67,7 @@ type OverlayTarget =
   | { mode: 'form'; id: number | null; fromDetail: boolean };
 
 const SECTION_BAR_CLASS =
-  'flex items-center gap-2 border-t border-border/60 bg-muted/30 px-5 text-xs font-semibold text-muted-foreground';
+  'flex items-center gap-2 border-t border-border/60 px-3.5 text-xs font-semibold text-muted-foreground md:px-5';
 
 const deleteMessage = (kind: ScheduledKind, err: unknown): string => {
   const apiErr = err as ClientApiError;
@@ -103,7 +102,6 @@ export const ScheduledList = ({
   const [removedIds, setRemovedIds] = useState<ReadonlySet<number>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<ScheduledRowModel | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
   /** The detail or form overlay; null when closed. */
   const [overlay, setOverlay] = useState<OverlayTarget | null>(null);
   /** Set after a save until the refreshed list arrives. */
@@ -268,13 +266,6 @@ export const ScheduledList = ({
     setVariableOnly(false);
   };
 
-  const handleRetry = () => {
-    setRetrying(true);
-    router.refresh();
-    // refresh has no promise; the server re-render replaces this banner.
-    window.setTimeout(() => setRetrying(false), 1500);
-  };
-
   const handleDelete = async () => {
     if (!pendingDelete) return;
     const target = pendingDelete;
@@ -293,9 +284,7 @@ export const ScheduledList = ({
       );
       router.refresh();
     } catch (err) {
-      const message = deleteMessage(kind, err);
-      setDeleteError(message);
-      toast.error(message);
+      setDeleteError(deleteMessage(kind, err));
     }
   };
 
@@ -318,32 +307,22 @@ export const ScheduledList = ({
 
   if (loadFailed) {
     return (
-      <ErrorBanner>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span>
-            No pudimos cargar tus {copy.plural}. Revisa tu conexión e inténtalo de nuevo.
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={handleRetry}
-            disabled={retrying}
-          >
-            {retrying ? 'Reintentando…' : 'Reintentar'}
-          </Button>
-        </div>
-      </ErrorBanner>
+      <PageState
+        kind="error"
+        title={`No pudimos cargar tus ${copy.plural}`}
+        description="Revisa tu conexión e inténtalo de nuevo."
+        onRetry={() => router.refresh()}
+      />
     );
   }
 
   if (liveRows.length === 0) {
     return (
       <>
-      <div className="rounded-xl border border-border/60 bg-card">
-        <EmptyState
+        <PageState
+          kind="empty"
           icon={CalendarCheck}
-          message={`Aún no tienes ${copy.plural}`}
+          title={`Aún no tienes ${copy.plural}`}
           description={
             kind === 'expense'
               ? 'Agrega los que se repiten cada quincena, como renta, luz o suscripciones. MiCasa los crea al abrir el mes.'
@@ -351,8 +330,7 @@ export const ScheduledList = ({
           }
           action={{ label: copy.createLabel, onClick: handleCreate }}
         />
-      </div>
-      {overlayElement}
+        {overlayElement}
       </>
     );
   }
@@ -385,7 +363,7 @@ export const ScheduledList = ({
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+      <div className="min-w-0 space-y-5">
         <ScheduledSummary
           kind={kind}
           summary={summary}
@@ -424,26 +402,28 @@ export const ScheduledList = ({
           ) : null}
         </div>
 
-        <section
-          aria-label={
-            view === 'all'
-              ? copy.plural.charAt(0).toUpperCase() + copy.plural.slice(1)
-              : `${copy.countNoun.charAt(0).toUpperCase() + copy.countNoun.slice(1)} de la ${periodLabel}`
-          }
+        <GlassCard
+          flush
+          icon={CalendarCheck}
+          title={view === 'all' ? 'Cada mes' : periodLabel}
+          subtitle={`${sections.programados.length} ${
+            sections.programados.length === 1 ? 'programado' : 'programados'
+          }`}
           data-testid="scheduled-list"
-          className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card"
         >
           {nothingMatches ? (
-            <EmptyState
+            <PageState
+              inCard
+              kind="empty"
               icon={SearchX}
-              message={
+              title={
                 filtersActive
                   ? `Ningún ${copy.singular} coincide`
                   : `No hay ${copy.plural} en la ${periodLabel}`
               }
               action={
                 filtersActive
-                  ? { label: 'Limpiar filtros', onClick: clearFilters, variant: 'outline' }
+                  ? { label: 'Limpiar filtros', onClick: clearFilters }
                   : undefined
               }
             />
@@ -452,7 +432,7 @@ export const ScheduledList = ({
               <div
                 aria-hidden
                 className={cn(
-                  'hidden h-10 px-5 text-caption font-semibold uppercase tracking-[0.06em] text-muted-foreground',
+                  'hidden h-10 border-t border-border/60 px-5 text-caption font-semibold uppercase tracking-[0.06em] text-muted-foreground',
                   SCHEDULED_GRID_CLASS,
                 )}
               >
@@ -462,12 +442,12 @@ export const ScheduledList = ({
                 <span className="text-right">Monto</span>
                 <span />
               </div>
-              <div className="md:border-t md:border-border/60">
+              <div className="border-t border-border/60">
                 {renderRows(sections.programados)}
               </div>
 
               {viewPeriod ? (
-                <div className="flex min-h-[52px] items-center justify-between gap-3 border-t border-border bg-muted/30 px-3.5 py-2 md:hidden">
+                <div className="flex min-h-[52px] items-center justify-between gap-3 border-t border-border/60 px-3.5 py-2 md:hidden">
                   <span className="flex flex-col">
                     <span className="text-sm font-semibold">Total {periodLabel}</span>
                     {viewPeriod.variableCount > 0 ? (
@@ -486,11 +466,15 @@ export const ScheduledList = ({
 
               {sections.sinProgramar.length > 0 ? (
                 <>
-                  <div className={cn(SECTION_BAR_CLASS, 'min-h-11 flex-wrap py-2')}>
-                    Sin programar
+                  <div
+                    className={cn(
+                      SECTION_BAR_CLASS,
+                      'min-h-12 flex-col items-start justify-center gap-0.5 py-2',
+                    )}
+                  >
+                    <span>Sin programar · {sections.sinProgramar.length}</span>
                     <span className="font-normal">
-                      · {sections.sinProgramar.length} · no se crea solo, sirve para capturar más
-                      rápido
+                      No se crea solo; sirve para capturar más rápido.
                     </span>
                   </div>
                   {renderRows(sections.sinProgramar)}
@@ -519,7 +503,7 @@ export const ScheduledList = ({
               ) : null}
             </>
           )}
-        </section>
+        </GlassCard>
       </div>
 
       {overlayElement}

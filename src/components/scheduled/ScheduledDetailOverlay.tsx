@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { ScheduledHistory } from './ScheduledHistory';
 import { RowIcon, SubscriptionBadge } from './ScheduledRow';
 import {
-  ACTIVE_HELPER,
+  activeHelper,
   cutoffHint,
   detailCaption,
   detailRows,
@@ -110,7 +110,7 @@ export const ScheduledDetailBody = ({
 
       <ToggleField
         label="Activo"
-        helper={ACTIVE_HELPER}
+        helper={activeHelper(item.active)}
         checked={item.active}
         disabled={savingActive}
         onCheckedChange={(next) => onActiveChange(row, next)}

@@ -56,6 +56,7 @@ import { resolveWalletAssignee } from '@/lib/server/wallets/resolve-wallet-assig
 import { parseWalletProviderIconKey } from '@/lib/wallet-provider-icons';
 import type { WalletListItem } from '@/types/catalog';
 import { DomainError } from '@/lib/finance/domain-error';
+import { findWalletUsage, walletInUseMessage } from '@/lib/finance/wallet-usage';
 
 const ASSIGNEE_INCLUDE = {
   assignee: { select: { id: true, name: true } },
@@ -477,15 +478,9 @@ export async function deleteWalletIfUnusedForOwner(
   if (!existing) {
     throw new DomainError('P2025', 'Wallet not found');
   }
-  const relatedExpense = await prisma.expense.findFirst({
-    where: { wallet_id: id },
-  });
-  const relatedExpenseTemplate = await prisma.expenseTemplate.findFirst({
-    where: { wallet_id: id },
-  });
-
-  if (relatedExpense || relatedExpenseTemplate) {
-    throw new DomainError('WALLET_IN_USE', 'La billetera tiene gastos o plantillas asociadas y no puede eliminarse');
+  const usage = await findWalletUsage(id);
+  if (usage.length > 0) {
+    throw new DomainError('WALLET_IN_USE', walletInUseMessage('La billetera', usage));
   }
 
   await prisma.wallet.delete({ where: { id } });

@@ -18,9 +18,18 @@ const categoryIconSchema = (existingIcon: string | null = null) =>
       }
     });
 
+export const CATEGORY_NAME_MAX_LENGTH = 100;
+
+const CATEGORY_NAME_TOO_LONG = `El nombre no puede tener más de ${CATEGORY_NAME_MAX_LENGTH} caracteres`;
+
+const categoryNameSchema = requiredStringSchema.max(
+  CATEGORY_NAME_MAX_LENGTH,
+  CATEGORY_NAME_TOO_LONG,
+);
+
 // Category schemas
 export const createCategorySchema = z.object({
-  name: requiredStringSchema,
+  name: categoryNameSchema,
   description: optionalStringSchema,
   icon: z
     .string()
@@ -39,7 +48,7 @@ export const createCategorySchema = z.object({
 });
 
 export const updateCategorySchema = z.object({
-  name: requiredStringSchema.optional(),
+  name: categoryNameSchema.optional(),
   description: optionalStringSchema,
   icon: z.string().optional(),
   active: z.boolean().optional(),
@@ -47,7 +56,7 @@ export const updateCategorySchema = z.object({
 
 export const createCategoryFormSchema = (existingIcon: string | null = null) =>
   z.object({
-    name: z.string().min(1, 'Nombre es requerido'),
+    name: categoryNameSchema,
     description: z.string().optional(),
     icon: categoryIconSchema(existingIcon),
     parentId: z.number().int().positive().nullable().optional(),

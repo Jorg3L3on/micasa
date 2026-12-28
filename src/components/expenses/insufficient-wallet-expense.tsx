@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import { formatCurrency } from '@/lib/utils';
 
@@ -30,6 +31,12 @@ export function InsufficientWalletExpenseNotice({
   );
 }
 
+/**
+ * The sheet rises where Guardar was, so the second tap of a double tap lands on
+ * its button or its backdrop: neither counts as an answer.
+ */
+const DOUBLE_TAP_MS = 600;
+
 export function InsufficientWalletExpenseDialog({
   open,
   onOpenChange,
@@ -47,11 +54,23 @@ export function InsufficientWalletExpenseDialog({
   busy?: boolean;
   onAccept: () => void;
 }) {
+  const openedAtRef = useRef(0);
+  useEffect(() => {
+    if (open) openedAtRef.current = performance.now();
+  }, [open]);
+  const isDoubleTap = () => performance.now() - openedAtRef.current < DOUBLE_TAP_MS;
+
   return (
     <ConfirmDeleteDialog
       open={open}
-      onOpenChange={onOpenChange}
-      onConfirm={onAccept}
+      onOpenChange={(next) => {
+        if (!next && isDoubleTap()) return;
+        onOpenChange(next);
+      }}
+      onConfirm={() => {
+        if (isDoubleTap()) return;
+        return onAccept();
+      }}
       title="Saldo insuficiente"
       description={insufficientWalletExpenseMessage(walletName, balance, amount)}
       confirmLabel="Registrar sin descontar"

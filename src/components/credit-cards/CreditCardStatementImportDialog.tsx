@@ -31,6 +31,9 @@ import type {
   CreditCardStatementImportPreviewResponse,
   StatementImportPreviewMovement,
 } from '@/types/catalog';
+import { Money } from '@/components/money';
+import { StatusChip } from '@/components/glass/StatusChip';
+import { debtAfterImport } from '@/components/credit-cards/debt-after-import';
 import { CategorySelectGroups } from '@/components/categories/CategoryGroupedSelect';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -38,9 +41,16 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
+  OverlayErrorBanner,
+  OverlayHint,
+  OverlaySectionLabel,
+  OverlayWarning,
 } from '@/components/overlay/overlay-form';
 
 type Provider = 'MERCADO_PAGO' | 'CA_DEPARTAMENTAL' | 'CA_EFECTIVO' | 'DIDI_CARD' | 'LIVERPOOL';
+
+/** Rows shown before "Ver N más". */
+const VISIBLE_ROWS = 8;
 
 type ImportStep = 'upload' | 'preview';
 
@@ -70,6 +80,17 @@ const MOVEMENT_KIND_LABEL: Record<StatementImportPreviewMovement['kind'], string
   msi_installment: 'Cuota MSI',
 };
 
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What went wrong, in the sheet: the server's message plus its hints. */
+const importErrorText = (err: unknown, fallback: string) => {
+  const e = err as ClientApiError;
+  return [e.message || fallback, e.hint, e.parse_warnings?.filter(Boolean).join(' · ')]
+    .filter(Boolean)
+    .join(' ');
+};
+
 export type CreditCardStatementImportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -79,6 +100,8 @@ export type CreditCardStatementImportDialogProps = {
   statementImports: CreditCardStatementImportListItem[];
   walletProviderIconKey: string | null;
   walletName: string;
+  /** Debt recorded today, for the before and after of an import. */
+  currentDebt: number;
   onSuccess: () => Promise<void>;
   onDownloadImport: (importId: number) => Promise<void>;
   onRollbackClick: (importId: number) => void;
@@ -93,6 +116,7 @@ const CreditCardStatementImportDialog = ({
   statementImports,
   walletProviderIconKey,
   walletName,
+  currentDebt,
   onSuccess,
   onDownloadImport,
   onRollbackClick,
@@ -111,8 +135,10 @@ const CreditCardStatementImportDialog = ({
   const [preview, setPreview] = useState<CreditCardStatementImportPreviewResponse | null>(
     null,
   );
+  const [showAllRows, setShowAllRows] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const prevOpenForProviderRef = useRef(false);
 
@@ -128,6 +154,8 @@ const CreditCardStatementImportDialog = ({
     setAdjustWalletDebt(true);
     setPreview(null);
     setOptionsOpen(false);
+    setShowAllRows(false);
+    setError(null);
     setFileInputKey((k) => k + 1);
   }, []);
 
@@ -174,6 +202,7 @@ const CreditCardStatementImportDialog = ({
     }
     try {
       setSubmitting(true);
+      setError(null);
       const result = await previewCreditCardStatement(
         creditCardId,
         buildFormData(),
@@ -181,18 +210,8 @@ const CreditCardStatementImportDialog = ({
       );
       setPreview(result);
       setStep('preview');
-      if (result.warnings.length > 0) {
-        toast.info(result.warnings.join(' · '), { duration: 10_000 });
-      }
     } catch (err) {
-      const e = err as ClientApiError;
-      toast.error(e.message ?? 'No se pudo analizar el PDF');
-      const followUp = [e.hint, e.parse_warnings?.filter(Boolean).join(' · ')]
-        .filter(Boolean)
-        .join('\n\n');
-      if (followUp) {
-        toast.info(followUp, { duration: 14_000 });
-      }
+      setError(importErrorText(err, 'No se pudo analizar el PDF'));
     } finally {
       setSubmitting(false);
     }
@@ -205,6 +224,7 @@ const CreditCardStatementImportDialog = ({
     }
     try {
       setSubmitting(true);
+      setError(null);
       const formData = buildFormData();
       if (!storePdf) {
         formData.append('store_file', 'false');
@@ -231,35 +251,25 @@ const CreditCardStatementImportDialog = ({
       const result = await uploadCreditCardStatement(creditCardId, formData, context);
 
       const parts = [
-        `${result.expenses_created} gasto(s)`,
-        result.payments_created > 0 ? `${result.payments_created} pago(s)` : null,
+        plural(result.expenses_created, 'gasto', 'gastos'),
+        result.payments_created > 0 ? plural(result.payments_created, 'pago', 'pagos') : null,
         result.scheduled_created > 0
-          ? `${result.scheduled_created} cuota(s) programada(s)`
+          ? plural(result.scheduled_created, 'cuota programada', 'cuotas programadas')
           : null,
       ].filter(Boolean);
 
       toast.success(
         `Importación lista: ${parts.join(', ')}${
           result.duplicates_skipped
-            ? ` · ${result.duplicates_skipped} duplicado(s) omitidos`
+            ? ` · ${plural(result.duplicates_skipped, 'duplicado omitido', 'duplicados omitidos')}`
             : ''
         }`,
       );
-      if (result.warnings.length > 0) {
-        toast.info(result.warnings.join(' · '), { duration: 10_000 });
-      }
       resetForm();
       await onSuccess();
       onOpenChange(false);
     } catch (err) {
-      const e = err as ClientApiError;
-      toast.error(e.message ?? 'No se pudo importar el PDF');
-      const followUp = [e.hint, e.parse_warnings?.filter(Boolean).join(' · ')]
-        .filter(Boolean)
-        .join('\n\n');
-      if (followUp) {
-        toast.info(followUp, { duration: 14_000 });
-      }
+      setError(importErrorText(err, 'No se pudo importar el PDF'));
     } finally {
       setSubmitting(false);
     }
@@ -270,6 +280,14 @@ const CreditCardStatementImportDialog = ({
   const chargeCount = previewMovements.filter((m) => m.kind === 'charge').length;
   const paymentCount = previewMovements.filter((m) => m.kind === 'payment').length;
   const msiCount = previewMovements.filter((m) => m.kind === 'msi_installment').length;
+
+  const hasTotals =
+    preview != null &&
+    (preview.total_due != null ||
+      preview.minimum_payment != null ||
+      preview.payment_due_date != null);
+  const nothingToImport = preview != null && previewMovements.length === 0 && !hasTotals;
+  const debtAfter = preview ? debtAfterImport(preview.provider, preview.total_due) : null;
 
   const title =
     step === 'preview' ? 'Revisar importación' : 'Importar estado de cuenta';
@@ -288,9 +306,11 @@ const CreditCardStatementImportDialog = ({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-8 self-start px-2 text-xs"
-              onClick={() => setStep('upload')}
+              className="-ml-2 h-11 self-start px-2 text-sm"
+              onClick={() => {
+                setError(null);
+                setStep('upload');
+              }}
               disabled={submitting}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden data-icon="inline-start" />
@@ -365,6 +385,7 @@ const CreditCardStatementImportDialog = ({
                       const f = e.target.files?.[0];
                       setImportFile(f ?? null);
                       setPreview(null);
+                      setError(null);
                     }}
                   />
                   <button
@@ -372,10 +393,10 @@ const CreditCardStatementImportDialog = ({
                     disabled={submitting}
                     onClick={() => fileInputRef.current?.click()}
                     className={cn(
-                      'flex w-full items-center gap-3 rounded-xl border border-dashed px-3 py-3 text-left transition-colors',
+                      'flex w-full items-center gap-3 min-h-11 rounded-xl border border-dashed px-3 py-3 text-left transition-colors',
                       importFile
-                        ? 'border-status-info/40 bg-status-info/5'
-                        : 'border-border/60 bg-muted/20 hover:bg-muted/40',
+                        ? 'border-primary/40 hover:bg-muted/40'
+                        : 'border-border/60 hover:bg-muted/40',
                     )}
                     aria-label={
                       importFile
@@ -412,15 +433,13 @@ const CreditCardStatementImportDialog = ({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="h-9 w-full justify-between px-2 text-xs font-medium text-muted-foreground"
+                    className="h-11 w-full justify-between px-2 text-sm font-medium text-muted-foreground"
                     aria-expanded={optionsOpen}
                   >
                     <span className="flex items-center gap-2">
                       Opciones
                       {advancedOptionsActive ? (
-                        <span className="rounded-full bg-status-info/15 px-1.5 py-0.5 text-caption font-semibold text-status-info">
-                          Activas
-                        </span>
+                        <StatusChip tone="info">Activas</StatusChip>
                       ) : null}
                     </span>
                     <ChevronDown
@@ -461,168 +480,197 @@ const CreditCardStatementImportDialog = ({
             </>
           ) : (
             <>
-              {preview ? (
-                <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3 text-xs">
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-                    {preview.payment_due_date ? (
-                      <span>
-                        Vence:{' '}
-                        <span className="font-medium text-foreground">
-                          {formatDate(preview.payment_due_date)}
-                        </span>
-                      </span>
-                    ) : null}
-                    {preview.total_due != null ? (
-                      <span>
-                        Total:{' '}
-                        <span className="font-sans font-medium text-foreground">
-                          {formatCurrency(preview.total_due)}
-                        </span>
-                      </span>
-                    ) : null}
-                    {preview.minimum_payment != null ? (
-                      <span>
-                        Mínimo:{' '}
-                        <span className="font-sans font-medium text-foreground">
-                          {formatCurrency(preview.minimum_payment)}
-                        </span>
-                      </span>
-                    ) : null}
+              {nothingToImport ? (
+                <OverlayErrorBanner>
+                  Este PDF no parece un estado de cuenta de {PROVIDER_LABEL[provider]}: no trae
+                  movimientos ni totales. Cambia el archivo o el proveedor.
+                </OverlayErrorBanner>
+              ) : preview && preview.warnings.length > 0 ? (
+                <OverlayWarning>{preview.warnings.join(' · ')}</OverlayWarning>
+              ) : null}
+
+              {preview && hasTotals ? (
+                <dl className={cn(OVERLAY_GROUPED_CARD_CLASS, 'text-sm')}>
+                  {[
+                    {
+                      label: 'Vence',
+                      value: preview.payment_due_date ? formatDate(preview.payment_due_date) : null,
+                    },
+                    {
+                      label: 'Total',
+                      value: preview.total_due != null ? formatCurrency(preview.total_due) : null,
+                    },
+                    {
+                      label: 'Mínimo',
+                      value:
+                        preview.minimum_payment != null
+                          ? formatCurrency(preview.minimum_payment)
+                          : null,
+                    },
+                  ]
+                    .filter((row) => row.value != null)
+                    .map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex min-h-11 items-center justify-between gap-3 px-3"
+                      >
+                        <dt className="text-muted-foreground">{row.label}</dt>
+                        <dd className="font-semibold tabular-nums">{row.value}</dd>
+                      </div>
+                    ))}
+                </dl>
+              ) : null}
+
+              {previewMovements.length > 0 ? (
+                <div className="space-y-1.5">
+                  <OverlaySectionLabel>Qué importar</OverlaySectionLabel>
+                  <div className={OVERLAY_GROUPED_CARD_CLASS}>
+                    {[
+                      {
+                        id: 'import-charges',
+                        label: 'Cargos',
+                        count: chargeCount,
+                        helper: 'Compras y gastos del periodo',
+                        checked: importCharges,
+                        onChange: setImportCharges,
+                      },
+                      {
+                        id: 'import-payments',
+                        label: 'Pagos',
+                        count: paymentCount,
+                        helper: 'Abonos registrados como ya pagados',
+                        checked: importPayments,
+                        onChange: setImportPayments,
+                      },
+                      {
+                        id: 'import-msi',
+                        label: 'Cuotas MSI',
+                        count: msiCount,
+                        helper: 'Calendario futuro sin crear compras',
+                        checked: importMsiSchedule,
+                        onChange: setImportMsiSchedule,
+                      },
+                    ]
+                      .filter((row) => row.count > 0)
+                      .map((row) => (
+                        <label
+                          key={row.id}
+                          htmlFor={row.id}
+                          className="flex min-h-11 cursor-pointer items-start gap-3 px-3 py-2.5"
+                        >
+                          <Checkbox
+                            id={row.id}
+                            checked={row.checked}
+                            onCheckedChange={(v) => row.onChange(v === true)}
+                            disabled={submitting}
+                            className="mt-0.5"
+                          />
+                          <span className="min-w-0 space-y-0.5">
+                            <span className="block text-sm font-medium leading-none">
+                              {row.label} ({row.count})
+                            </span>
+                            <span className="block text-caption text-muted-foreground">
+                              {row.helper}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
                   </div>
-                  <p className="text-caption text-muted-foreground">
-                    {chargeCount} cargo(s) · {paymentCount} pago(s) · {msiCount} cuota(s) MSI
-                  </p>
                 </div>
               ) : null}
 
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-foreground">Qué importar</p>
-                <label
-                  htmlFor="import-charges"
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/60 px-3 py-2.5"
-                >
-                  <Checkbox
-                    id="import-charges"
-                    checked={importCharges}
-                    onCheckedChange={(v) => setImportCharges(v === true)}
-                    disabled={submitting || chargeCount === 0}
-                    className="mt-0.5"
+              {nothingToImport ? null : (
+                <div className="space-y-1.5">
+                  <ToggleField
+                    layout="row"
+                    className="px-3"
+                    label="Ajustar deuda de la tarjeta"
+                    helper="Desactiva para importar solo como bitácora sin mover saldos"
+                    checked={adjustWalletDebt}
+                    onCheckedChange={setAdjustWalletDebt}
+                    disabled={submitting}
+                    aria-label="Ajustar deuda de la tarjeta"
                   />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block text-sm font-medium leading-none">
-                      Cargos ({chargeCount})
-                    </span>
-                    <span className="block text-caption text-muted-foreground">
-                      Compras y gastos del periodo
-                    </span>
-                  </span>
-                </label>
-                <label
-                  htmlFor="import-payments"
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/60 px-3 py-2.5"
-                >
-                  <Checkbox
-                    id="import-payments"
-                    checked={importPayments}
-                    onCheckedChange={(v) => setImportPayments(v === true)}
-                    disabled={submitting || paymentCount === 0}
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block text-sm font-medium leading-none">
-                      Pagos ({paymentCount})
-                    </span>
-                    <span className="block text-caption text-muted-foreground">
-                      Abonos registrados como ya pagados
-                    </span>
-                  </span>
-                </label>
-                <label
-                  htmlFor="import-msi"
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/60 px-3 py-2.5"
-                >
-                  <Checkbox
-                    id="import-msi"
-                    checked={importMsiSchedule}
-                    onCheckedChange={(v) => setImportMsiSchedule(v === true)}
-                    disabled={submitting || msiCount === 0}
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block text-sm font-medium leading-none">
-                      Cuotas MSI ({msiCount})
-                    </span>
-                    <span className="block text-caption text-muted-foreground">
-                      Calendario futuro sin crear compras
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              <ToggleField
-                layout="row"
-                className="px-3"
-                label="Ajustar deuda de la tarjeta"
-                helper="Desactiva para importar solo como bitácora sin mover saldos"
-                checked={adjustWalletDebt}
-                onCheckedChange={setAdjustWalletDebt}
-                disabled={submitting}
-                aria-label="Ajustar deuda de la tarjeta"
-              />
+                  <OverlayHint role="status" className="px-3">
+                    {!adjustWalletDebt ? (
+                      <>La deuda se queda en {formatCurrency(currentDebt)}.</>
+                    ) : debtAfter != null ? (
+                      <>
+                        Deuda:{' '}
+                        <span className="font-semibold text-foreground">
+                          {formatCurrency(currentDebt)} → {formatCurrency(debtAfter)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        Hoy debes {formatCurrency(currentDebt)}. Cambiará según el saldo y los
+                        movimientos del estado de cuenta.
+                      </>
+                    )}
+                  </OverlayHint>
+                </div>
+              )}
 
               {previewMovements.length > 0 ? (
                 <div
-                  className="rounded-xl border border-border/60"
+                  className="space-y-1.5"
                   role="region"
                   aria-label="Movimientos detectados"
                 >
-                  <p className="px-3 py-2 eyebrow text-muted-foreground">
-                    Movimientos
-                  </p>
-                  <ul className="max-h-[min(12rem,32vh)] divide-y divide-border/60 overflow-y-auto scrollbar-hide">
-                    {previewMovements.map((row, index) => (
+                  <OverlaySectionLabel>Movimientos</OverlaySectionLabel>
+                  <ul className={OVERLAY_GROUPED_CARD_CLASS}>
+                    {(showAllRows
+                      ? previewMovements
+                      : previewMovements.slice(0, VISIBLE_ROWS)
+                    ).map((row, index) => (
                       <li
                         key={`${row.kind}-${row.payment_date}-${row.amount}-${index}`}
                         className="flex items-start gap-2 px-3 py-2"
                       >
-                        <span className="mt-0.5 shrink-0 rounded-full border border-border/60 bg-background px-1.5 py-0.5 eyebrow text-muted-foreground">
-                          {MOVEMENT_KIND_LABEL[row.kind]}
-                        </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{row.description}</p>
                           <p className="text-caption text-muted-foreground">
-                            {formatDate(row.payment_date)}
+                            {MOVEMENT_KIND_LABEL[row.kind]} · {formatDate(row.payment_date)}
                             {row.installment_current != null && row.installment_total != null
                               ? ` · ${row.installment_current}/${row.installment_total}`
                               : ''}
                           </p>
                         </div>
-                        <span className="shrink-0 font-sans text-sm font-semibold tabular-nums">
-                          {formatCurrency(row.amount)}
-                        </span>
+                        <Money value={row.amount} tone="neutral" />
                       </li>
                     ))}
                   </ul>
+                  {previewMovements.length > VISIBLE_ROWS ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-11 w-full rounded-xl"
+                      aria-expanded={showAllRows}
+                      onClick={() => setShowAllRows((value) => !value)}
+                    >
+                      {showAllRows
+                        ? 'Ver menos'
+                        : `Ver ${previewMovements.length - VISIBLE_ROWS} más`}
+                    </Button>
+                  ) : null}
                 </div>
-              ) : (
-                <p className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-sm text-muted-foreground">
-                  No se detectaron movimientos en el detalle; puedes importar totales de corte
-                  si el PDF los incluye.
-                </p>
+              ) : nothingToImport ? null : (
+                <OverlayHint>
+                  Este PDF trae los totales del corte pero no movimientos: se guardarán solo los
+                  totales.
+                </OverlayHint>
               )}
             </>
           )}
 
           {step === 'upload' && statementImports.length > 0 ? (
             <div
-              className="rounded-xl border border-border/60"
+              className="space-y-1.5"
               role="region"
               aria-label="Importaciones recientes"
             >
-              <p className="px-3 py-2 eyebrow text-muted-foreground">
-                Recientes
-              </p>
-              <ul className="max-h-[min(10rem,28vh)] divide-y divide-border/60 overflow-y-auto scrollbar-hide">
+              <OverlaySectionLabel>Recientes</OverlaySectionLabel>
+              <ul className={OVERLAY_GROUPED_CARD_CLASS}>
                 {statementImports.map((row) => {
                   const periodLabel =
                     row.period_start && row.period_end
@@ -651,7 +699,7 @@ const CreditCardStatementImportDialog = ({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            className="size-11"
                             onClick={() => onDownloadImport(row.id)}
                             aria-label="Descargar PDF"
                           >
@@ -662,7 +710,7 @@ const CreditCardStatementImportDialog = ({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          className="size-11 text-muted-foreground hover:text-destructive"
                           onClick={() => onRollbackClick(row.id)}
                           aria-label="Revertir importación"
                         >
@@ -675,6 +723,8 @@ const CreditCardStatementImportDialog = ({
               </ul>
             </div>
           ) : null}
+
+          {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
           {step === 'upload' ? (
             <Button
@@ -689,7 +739,7 @@ const CreditCardStatementImportDialog = ({
             <Button
               type="button"
               onClick={() => void handleImport()}
-              disabled={submitting}
+              disabled={submitting || nothingToImport}
               className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
               {submitting ? 'Importando…' : 'Confirmar importación'}

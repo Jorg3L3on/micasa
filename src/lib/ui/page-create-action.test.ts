@@ -58,17 +58,10 @@ const PAGE_REGISTRATIONS: {
     route: '/settings/house-users',
     key: 'invite',
   },
-  {
-    file: 'src/app/(app)/settings/activity/page.tsx',
-    route: '/settings/activity',
-    key: 'expenseOrIncome',
-  },
-  {
-    file: 'src/components/monthly/MonthlyPanelLayout.tsx',
-    route: '/monthly/2026/9',
-    key: 'expenseOrIncome',
-  },
 ];
+
+/** Registers filters only: its "+" is the Gasto / Ingreso menu of the header. */
+const MENU_REGISTRATION = { file: 'src/app/(app)/settings/activity/page.tsx', route: '/settings/activity' };
 
 /** Pages that hand their create label to `ScheduledList`. */
 const SCHEDULED_PAGES: { file: string; route: string; key: ActionKey }[] = [
@@ -211,6 +204,7 @@ describe('page create registrations match the map', () => {
       ...PAGE_REGISTRATIONS.map((item) => item.file),
       TRANSACTION_REGISTRATION,
       SCHEDULED_REGISTRATION,
+      MENU_REGISTRATION.file,
     ].sort();
     expect(callers).toEqual(expected);
   });
@@ -227,6 +221,12 @@ describe('page create registrations match the map', () => {
         PAGE_CREATE_ACTION[item.key],
       );
     }
+  });
+
+  it('leaves the header menu where the page has no alta of its own', () => {
+    const source = readFileSync(resolve(process.cwd(), MENU_REGISTRATION.file), 'utf8');
+    expect(extractRegistrationCall(source)).not.toContain('primaryAction');
+    expect(resolvePageCreateAction(MENU_REGISTRATION.route)).toEqual(PAGE_CREATE_ACTION.expenseOrIncome);
   });
 
   it('registers the programados pages through ScheduledList with their own label', () => {

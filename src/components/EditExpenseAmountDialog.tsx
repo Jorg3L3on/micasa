@@ -34,6 +34,7 @@ import {
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
+  OVERLAY_SECONDARY_BUTTON_CLASS,
   OverlayErrorBanner,
   OverlayHint,
 } from '@/components/overlay/overlay-form';
@@ -49,6 +50,8 @@ type EditExpenseAmountDialogProps = {
   wallets?: WalletListItem[];
   isPaid?: boolean;
   error?: string | null;
+  /** Opens the row's change history. Phones have no row menu to reach it. */
+  onShowHistory?: () => void;
 };
 
 const safeAmount = (value: number): number =>
@@ -72,6 +75,7 @@ export default function EditExpenseAmountDialog({
   wallets = [],
   isPaid = false,
   error,
+  onShowHistory,
 }: EditExpenseAmountDialogProps) {
   const initialAmount = safeAmount(defaultAmount);
 
@@ -161,6 +165,16 @@ export default function EditExpenseAmountDialog({
               />
               <FormField
                 control={form.control}
+                name="amount"
+                render={({ field }) => (
+                  <FormAmountRow
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+              <FormField
+                control={form.control}
                 name="payment_date"
                 render={({ field }) => (
                   <FormGroupedRow label="Fecha">
@@ -169,16 +183,6 @@ export default function EditExpenseAmountDialog({
                       onChange={field.onChange}
                     />
                   </FormGroupedRow>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="amount"
-                render={({ field }) => (
-                  <FormAmountRow
-                    value={field.value}
-                    onChange={field.onChange}
-                  />
                 )}
               />
               {wallets.length > 0 ? (
@@ -257,6 +261,17 @@ export default function EditExpenseAmountDialog({
             >
               {form.formState.isSubmitting ? 'Guardando…' : 'Guardar'}
             </Button>
+            {onShowHistory ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className={OVERLAY_SECONDARY_BUTTON_CLASS}
+                disabled={form.formState.isSubmitting}
+                onClick={onShowHistory}
+              >
+                Ver historial
+              </Button>
+            ) : null}
           </form>
         </Form>
       )}

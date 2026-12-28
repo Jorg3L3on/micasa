@@ -1,5 +1,9 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import {
+  AURA_TAB_INDICATOR_CLASS,
+  PANEL_INSET_CLASS,
+} from '@/components/monthly/monthly-panel-shell';
 import { cn } from '@/lib/utils';
 
 type FilterChipProps = {
@@ -14,11 +18,13 @@ type FilterChipProps = {
 
 const chipClass = (selected: boolean, className?: string) =>
   cn(
-    'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors sm:min-h-9',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+    PANEL_INSET_CLASS,
+    'relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors sm:min-h-9',
+    // Outline, not ring: the pill's own shadow would replace a ring.
+    'outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring',
     selected
-      ? 'border-primary bg-primary text-primary-foreground'
-      : 'border-border/60 bg-card text-muted-foreground hover:text-foreground',
+      ? cn(AURA_TAB_INDICATOR_CLASS, 'border-transparent text-foreground dark:border-transparent')
+      : 'text-muted-foreground hover:text-foreground',
     className,
   );
 
@@ -31,7 +37,7 @@ const ChipBody = ({ children, count }: { children: ReactNode; count?: number }) 
   </>
 );
 
-/** Filter or settings chip. Active state, optional count, visible focus. */
+/** Filter or settings chip: glass pill with the aura when chosen, faint inset when not. */
 export const FilterChip = ({
   selected,
   children,

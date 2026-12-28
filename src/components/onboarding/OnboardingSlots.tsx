@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Money } from '@/components/money';
-import { FortnightProgressTrack } from '@/components/monthly/MonthlyChromeHeader';
+import { CommittedBar } from '@/components/onboarding/CommittedBar';
 import { PANEL_INSET_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { useOnboarding } from '@/components/onboarding/OnboardingContext';
 import {
@@ -59,11 +59,15 @@ const QuincenaRow = ({
   <div className="flex flex-col gap-1.5">
     <div className="flex items-baseline justify-between gap-3">
       <span className="text-[13px] text-muted-foreground">{label}</span>
-      <Money value={row.free} tone="neutral" className="text-lg font-bold" />
+      <Money
+        value={row.free}
+        tone="neutral"
+        className={cn('text-lg font-bold', row.free < 0 && 'text-status-expense')}
+      />
     </div>
-    <FortnightProgressTrack
+    <CommittedBar
       percent={showCosts ? committedBarPercent(row) : 0}
-      tone="complete"
+      negative={row.free < 0}
       label={`Gastos fijos de la ${label}`}
     />
     {showCosts ? (
@@ -134,9 +138,12 @@ const StripTile = ({ label, value }: { label: string; value: number }) => (
   <div className={cn(PANEL_INSET_CLASS, 'min-w-0 px-2.5 py-2 min-[360px]:px-3')}>
     <p className="text-xs leading-[1.45] text-muted-foreground">{label}</p>
     <Money
-      value={value}
+      value={Math.abs(value)}
       tone="neutral"
-      className="block text-[15px] font-bold min-[360px]:text-[17px]"
+      className={cn(
+        'block text-[15px] font-bold min-[360px]:text-[17px]',
+        value < 0 && 'text-status-expense',
+      )}
     />
   </div>
 );
@@ -159,8 +166,8 @@ export const OnboardingPhoneStripSlot = () => {
       role="group"
       className="grid grid-cols-2 gap-2"
     >
-      <StripTile label="Libre en la 1ª" value={preview.first.free} />
-      <StripTile label="Libre en la 2ª" value={preview.second.free} />
+      <StripTile label={preview.first.free < 0 ? 'Te falta en la 1ª' : 'Libre en la 1ª'} value={preview.first.free} />
+      <StripTile label={preview.second.free < 0 ? 'Te falta en la 2ª' : 'Libre en la 2ª'} value={preview.second.free} />
     </div>
   );
 };

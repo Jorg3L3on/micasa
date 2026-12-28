@@ -1,91 +1,53 @@
 'use client';
 
-import { Money } from '@/components/money';
-import { METRIC_STRIP_CLASS } from '@/components/ui/metric-strip';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { Button } from '@/components/ui/button';
 import { debtCompositionParts } from '@/lib/finance/liquidity-debt-breakdown';
-import { cn, formatCurrency } from '@/lib/utils';
+import { formatCurrency } from '@/lib/utils';
 import type { LiquidityDebtBreakdown } from '@/types/catalog';
 
 type LiquidityDebtSummaryStripProps = {
   breakdown: LiquidityDebtBreakdown;
-  className?: string;
   error?: boolean;
   onRetry?: () => void;
 };
 
 export const LiquidityDebtSummaryStrip = ({
   breakdown,
-  className,
   error = false,
   onRetry,
 }: LiquidityDebtSummaryStripProps) => {
   if (error) {
     return (
-      <div
-        className={cn(
-          METRIC_STRIP_CLASS,
-          className,
-        )}
-        role="alert"
-      >
-        <p className="text-sm text-foreground">
-          No se pudo cargar de qué están hechas las deudas.
+      <GlassInset role="alert" className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 basis-48 text-sm text-foreground">
+          No pudimos cargar de qué están hechas tus deudas.
         </p>
         {onRetry ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="mt-2 h-8 px-2"
-            onClick={onRetry}
-          >
+          <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={onRetry}>
             Reintentar
           </Button>
         ) : null}
-      </div>
+      </GlassInset>
     );
   }
 
   if (breakdown.debtTotal <= 0) return null;
 
-  const composition = debtCompositionParts(breakdown);
-
   return (
-    <div
-      className={cn(
-        METRIC_STRIP_CLASS,
-        className,
-      )}
-      role="region"
-      aria-label="Resumen de deudas"
-    >
-      <p className="eyebrow text-muted-foreground">
-        Debes
-      </p>
-      <p className="mt-1 font-sans text-xl font-bold tabular-nums text-foreground">
+    <GlassInset role="region" aria-label="Resumen de deudas">
+      <p className="text-caption text-muted-foreground">Debes</p>
+      <p className="text-2xl font-bold tabular-nums text-foreground">
         {formatCurrency(breakdown.debtTotal)}
       </p>
-      {composition.length > 0 ? (
-        <ul className="mt-3 flex flex-col gap-2 text-caption text-muted-foreground">
-          {composition.map((item) => (
-            <li key={item.key}>
-              {item.label}{' '}
-              <Money value={item.amount} size="caption" tone="neutral" />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {breakdown.topConcepts.length > 0 ? (
-        <ul className="mt-3 flex flex-col gap-2 text-body leading-normal text-muted-foreground">
-          {breakdown.topConcepts.map((concept, index) => (
-            <li key={`${concept.title}-${index}`}>
-              {concept.title}{' '}
-              <Money value={concept.amount} size="caption" tone="neutral" />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
+      <dl className="mt-2 space-y-1.5">
+        {debtCompositionParts(breakdown).map((part) => (
+          <div key={part.key} className="flex items-baseline justify-between gap-3 text-sm">
+            <dt className="text-muted-foreground">{part.label}</dt>
+            <dd className="font-medium tabular-nums text-foreground">{formatCurrency(part.amount)}</dd>
+          </div>
+        ))}
+      </dl>
+    </GlassInset>
   );
 };

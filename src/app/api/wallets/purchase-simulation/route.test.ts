@@ -84,6 +84,15 @@ describe('GET /api/wallets/purchase-simulation', () => {
     expect(() => preparePurchase({ total: 6000, date: today, mode: 'msi', wallet_id: 99, months: 12 }, wallets, baseline.as_of)).toThrow(expect.objectContaining({ field: 'wallet_id' }));
   });
 
+  it('leaves savings goals out: they are not a card nor money to spend (05-1)', async () => {
+    prismaMock.wallet.findMany.mockResolvedValue([
+      ...wallets,
+      { ...wallets[0], id: 9, name: 'Viaje', type: 'GOAL', amount: 12000 },
+    ]);
+    const body = await (await get()).json();
+    expect(body.wallets.map((w: { id: number; isCard: boolean }) => [w.id, w.isCard])).toEqual([[3, false], [7, true]]);
+  });
+
   it('scopes every read by the owner filter and never writes', async () => {
     const res = await get();
     expect(res.status).toBe(200);

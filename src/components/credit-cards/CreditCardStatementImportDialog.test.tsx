@@ -21,6 +21,7 @@ it('skips duplicates unless the user turns it off', async () => {
       statementImports={[]}
       walletProviderIconKey={null}
       walletName="Tarjeta"
+      currentDebt={0}
       onSuccess={vi.fn()}
       onDownloadImport={vi.fn()}
       onRollbackClick={vi.fn()}

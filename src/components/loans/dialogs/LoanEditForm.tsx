@@ -139,7 +139,6 @@ export const LoanEditForm = ({ loan }: { loan: LoanListItem }) => {
           <CurrencyInput
             id="loan-edit-principal"
             hideSymbol
-            grouped
             value={principal}
             onChange={setPrincipal}
             placeholder="0.00"

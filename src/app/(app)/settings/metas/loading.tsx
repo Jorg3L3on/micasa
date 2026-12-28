@@ -1,10 +1,10 @@
 import { SkeletonExit } from '@/components/view-transition/SuspenseReveal';
-import { CollectionCardsSkeleton } from '@/components/loading/page-skeletons';
+import { GoalCardsSkeleton } from '@/components/wallets/GoalSkeletons';
 
 export default function Loading() {
   return (
     <SkeletonExit>
-      <CollectionCardsSkeleton />
+      <GoalCardsSkeleton />
     </SkeletonExit>
   );
 }

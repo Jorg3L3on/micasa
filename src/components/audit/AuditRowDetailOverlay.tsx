@@ -33,7 +33,7 @@ export function AuditRowDetailOverlay({
         <div className="flex flex-col gap-3">
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
             <GroupedRow label="Registro">
-              <p className="truncate text-sm font-medium" title={row.entityLabel ?? undefined}>
+              <p className="text-sm font-medium break-words">
                 {row.entityLabel ?? `${row.entityTypeLabel} #${row.entityId}`}
               </p>
             </GroupedRow>

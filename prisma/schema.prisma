@@ -552,6 +552,8 @@ model Expense {
   is_paid      Boolean   @default(false)
   payment_date DateTime?
   due_day      Int?
+  /// False only for a paid row saved "sin descontar": its amount never moved `wallet_id`, so reversing it (unpay, delete, edit) must not move the wallet either. Only meaningful while `is_paid`.
+  wallet_debited Boolean @default(true)
 
   /// Cuotas en meses (installment): cuota actual y total (ej. 11 de 15). Null = no aplica.
   credit_installment_current Int?

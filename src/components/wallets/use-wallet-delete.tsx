@@ -8,12 +8,16 @@ import { deleteCreditCard } from '@/lib/api/credit-cards';
 import type { ClientApiError } from '@/lib/api/client-fetch';
 import { deleteWallet } from '@/lib/api/wallets';
 import WalletDeleteDialog from '@/components/wallets/WalletDeleteDialog';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import type { FinanceContextType } from '@/types/finance-context';
 
 type DeletableWallet = { id: number; name: string; type: string };
 
 const IN_USE_MESSAGE =
   'Está en uso y no puede eliminarse. Desactívala desde Editar si ya no la usas.';
+
+const DELETE_FAILED_MESSAGE =
+  'No se pudo eliminar. Si ya tiene movimientos o transferencias, desactívala desde Editar.';
 
 const isInUseError = (err: unknown): boolean => {
   const message = err instanceof Error ? err.message : '';
@@ -52,19 +56,13 @@ export const useWalletDelete = (
       setError(null);
       if (isCard) await deleteCreditCard(wallet.id, context);
       else await deleteWallet(wallet.id, context);
-      toast.success('Eliminada');
+      toast.success(isCard ? 'Tarjeta eliminada' : 'Billetera eliminada');
       setOpen(false);
       if (onDeleted) await onDeleted();
       else router.push('/wallets');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Error al eliminar';
-      setError(
-        isInUseError(err)
-          ? message.includes('Desactívala')
-            ? message
-            : IN_USE_MESSAGE
-          : message,
-      );
+      const message = walletErrorMessage(err, DELETE_FAILED_MESSAGE);
+      setError(isInUseError(err) && !message.includes('Desactívala') ? IN_USE_MESSAGE : message);
     }
   };
 

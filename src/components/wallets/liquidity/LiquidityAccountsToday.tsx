@@ -3,7 +3,7 @@
 import EmptyState from '@/components/EmptyState';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, ChevronUp, CreditCard, ExternalLink, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronUp, CreditCard, ExternalLink, Pencil, Wallet } from 'lucide-react';
 import { useFinanceContext } from '@/context/finance-context';
 import { buildOwnerQuery, clientFetchFromApi } from '@/lib/api/client-fetch';
 import {
@@ -13,27 +13,24 @@ import {
 import { listLoans } from '@/lib/api/loans';
 import { accountHasDebtWhy } from '@/lib/finance/liquidity-debt-breakdown';
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
-import { AURA_TONE_HEX, getAuraWalletColor } from '@/lib/ui/aura-palette';
 import { cn, formatCurrency } from '@/lib/utils';
-import { AuraRowBloom } from '@/components/aura/aura-surface';
-import { MONTHLY_PANEL_SHELL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { LiquidityAccountDebtWhy } from '@/components/wallets/liquidity/LiquidityAccountDebtWhy';
 import { MoneyInText } from '@/components/wallets/liquidity/money-in-text';
 import { LiquidityDebtSummaryStrip } from '@/components/wallets/liquidity/LiquidityDebtSummaryStrip';
-import {
-  LIQUIDITY_PANEL_CLASS,
-  LiquidityPanelHeader,
-} from '@/components/wallets/liquidity/liquidity-section';
+import { LiquidityFundingWalletsMenu } from '@/components/wallets/liquidity/LiquidityFundingWalletsMenu';
+import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
+import { PageState } from '@/components/glass/PageState';
+import { StatusChip } from '@/components/glass/StatusChip';
 import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   buildAccountsToday,
   toAccountTodayView,
-  type AccountTodayBadge,
   type AccountTodayRow,
   type AccountTodayView,
 } from '@/components/wallets/liquidity/liquidity-accounts-today';
@@ -42,34 +39,15 @@ import type { LoanListItem } from '@/types/loans';
 
 type LiquidityAccountsTodayProps = {
   onChanged?: () => void;
-  actions?: ReactNode;
   fundingTotal?: number;
   /** Bumped by the workspace pull-to-refresh to reload this section. */
   refreshToken?: number;
 };
 
-const ACCOUNTS_PREVIEW_COUNT = 6;
-
-const badgeToneClass = (tone: AccountTodayBadge['tone']): string =>
-  cn(
-    'rounded-full px-2 py-0.5 text-caption font-semibold ring-1',
-    tone === 'destructive' && 'bg-destructive/10 text-destructive ring-destructive/20',
-    tone === 'amber' &&
-      'bg-status-pending/10 text-status-pending ring-status-pending/20 dark:text-status-pending',
-    tone === 'emerald' &&
-      'bg-status-income/10 text-status-income ring-status-income/20 dark:text-status-income',
-    tone === 'muted' && 'bg-muted text-muted-foreground ring-border/40',
-  );
+const DEBTS_PREVIEW_COUNT = 6;
 
 const utilizationBarClass = (utilizationPct: number): string =>
-  cn(
-    'h-full rounded-full transition-all',
-    utilizationPct > 80
-      ? 'bg-destructive/80'
-      : utilizationPct > 50
-        ? 'bg-status-pending/80'
-        : 'bg-status-income/80',
-  );
+  utilizationPct > 80 ? 'bg-status-pending' : 'bg-foreground/45';
 
 const AccountIcon = ({ view }: { view: AccountTodayView }) => {
   if (view.isFonacot && !view.providerIconKey) {
@@ -87,43 +65,20 @@ const AccountIcon = ({ view }: { view: AccountTodayView }) => {
   return (
     <WalletProviderIcon
       providerIconKey={view.providerIconKey}
-      className="h-9 w-9 shrink-0 rounded-lg border border-border/60 bg-card"
+      className="h-9 w-9 shrink-0 rounded-lg "
       iconClassName="h-5 w-5"
     />
   );
 };
 
-const UtilizationBar = ({
-  utilizationPct,
-  className,
-}: {
-  utilizationPct: number;
-  className?: string;
-}) => (
-  <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted/50', className)}>
-    <div
-      className={utilizationBarClass(utilizationPct)}
-      style={{ width: `${utilizationPct}%` }}
-    />
+const ProgressBar = ({ pct, fillClass }: { pct: number; fillClass: string }) => (
+  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+    <div className={cn('h-full rounded-full', fillClass)} style={{ width: `${pct}%` }} />
   </div>
 );
 
-const debtToneClass = (view: AccountTodayView): string =>
-  view.kind === 'loan' || view.figures.isCredit
-    ? 'text-foreground'
-    : 'text-muted-foreground';
-
 const breakdownKeyForRow = (row: AccountTodayRow): string =>
   row.kind === 'wallet' ? `wallet-${row.wallet.id}` : `loan-${row.loan.id}`;
-
-const accountAuraColor = (view: AccountTodayView): string =>
-  view.kind === 'loan'
-    ? AURA_TONE_HEX.amber
-    : getAuraWalletColor(
-        view.providerIconKey,
-        undefined,
-        view.figures.isCredit ? 'violet' : 'emerald',
-      );
 
 const IconTipButton = ({
   label,
@@ -139,8 +94,8 @@ const IconTipButton = ({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
-        className="h-8 w-8 shrink-0 text-muted-foreground"
+        size="icon"
+        className="size-11 shrink-0 text-muted-foreground sm:size-9"
         aria-label={label}
         onClick={(event) => {
           event.stopPropagation();
@@ -156,7 +111,16 @@ const IconTipButton = ({
   </Tooltip>
 );
 
-const AccountCard = ({
+const Figure = ({ label, value }: { label: string; value: number | null | undefined }) => (
+  <div className="min-w-0">
+    <p className="text-caption text-muted-foreground">{label}</p>
+    <p className="truncate text-sm font-semibold tabular-nums text-foreground">
+      {value == null ? 'Sin límite' : formatCurrency(value)}
+    </p>
+  </div>
+);
+
+const AccountRow = ({
   view,
   preview,
   hasWhy,
@@ -170,90 +134,85 @@ const AccountCard = ({
   onEdit: () => void;
 }) => {
   const { figures, badge } = view;
-  const { debt, free, utilizationPct } = figures;
+  const isLoan = view.kind === 'loan';
+  const isDebt = isLoan || figures.isCredit;
+  // The preview line already counts the cuotas: the chip stays for a late loan or when there is no preview.
+  const showBadge = !(isLoan && badge?.tone === 'neutral' && preview);
+  const pct = isLoan ? figures.paidPct : figures.utilizationPct;
 
   return (
-    <div
-      className={cn(
-        MONTHLY_PANEL_SHELL_CLASS,
-        'isolate flex w-full flex-col gap-3 overflow-hidden rounded-xl border-0 p-3 text-left dark:border-0',
-      )}
-    >
-      <AuraRowBloom color={accountAuraColor(view)} />
+    <li className="flex items-start">
       <button
         type="button"
         onClick={onSelect}
-        className="flex flex-col gap-3 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-14 min-w-0 flex-1 flex-col gap-2.5 px-3 py-3 text-left transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
         aria-label={
           hasWhy
             ? `Ver por qué debes en ${view.name}`
-            : view.kind === 'loan'
+            : isLoan
               ? `Ver ${view.name} en préstamos`
-              : `Ver o editar ${view.name}`
+              : `Corregir el saldo de ${view.name}`
         }
       >
-        <div className="flex items-start gap-2.5">
+        <span className="flex w-full items-center gap-2.5">
           <AccountIcon view={view} />
-          <div className="min-w-0 flex-1 pr-8">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="truncate text-sm font-semibold">{view.name}</p>
-              {badge ? <span className={badgeToneClass(badge.tone)}>{badge.label}</span> : null}
-            </div>
-            <p className="text-caption text-muted-foreground">{view.typeLabel}</p>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold" title={view.name}>
+              {view.name}
+            </span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-muted-foreground">
+              {view.typeLabel}
+              {showBadge && badge ? <StatusChip tone={badge.tone}>{badge.label}</StatusChip> : null}
+            </span>
+          </span>
+          {isDebt ? null : (
+            <span className="shrink-0 text-sm font-semibold tabular-nums">
+              {formatCurrency(figures.free ?? 0)}
+            </span>
+          )}
+        </span>
+        {isDebt ? (
+          <>
             {preview ? (
-              <p className="mt-1 text-caption leading-snug text-muted-foreground">
+              <span className="block text-caption leading-snug text-muted-foreground">
                 <MoneyInText text={preview} />
-              </p>
+              </span>
             ) : null}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <p className="eyebrow text-muted-foreground">
-              Deuda
-            </p>
-            <p className={cn('font-sans text-sm font-bold tabular-nums', debtToneClass(view))}>
-              {debt == null ? '—' : formatCurrency(debt)}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="eyebrow text-muted-foreground">
-              Libre
-            </p>
-            <p
-              className={cn(
-                'font-sans text-sm font-bold tabular-nums',
-                free == null ? 'text-muted-foreground' : 'text-status-income',
+            <span className="grid w-full grid-cols-2 gap-3">
+              <Figure label="Deuda" value={figures.debt} />
+              {isLoan ? (
+                <Figure label="Pagado" value={figures.paid ?? 0} />
+              ) : (
+                <Figure label="Libre" value={figures.free} />
               )}
-            >
-              {free == null ? '—' : formatCurrency(free)}
-            </p>
-          </div>
-        </div>
-
-        {utilizationPct != null ? <UtilizationBar utilizationPct={utilizationPct} /> : null}
+            </span>
+            {pct != null ? (
+              <ProgressBar
+                pct={pct}
+                fillClass={isLoan ? 'bg-foreground/45' : utilizationBarClass(pct)}
+              />
+            ) : null}
+          </>
+        ) : null}
       </button>
-
-      <div className="absolute right-2 top-2">
+      <div className="shrink-0 py-2 pr-1.5">
         <IconTipButton
-          label={view.kind === 'loan' ? 'Abrir préstamo' : 'Corregir saldo'}
+          label={isLoan ? `Abrir ${view.name}` : `Corregir el saldo de ${view.name}`}
           onClick={onEdit}
         >
-          {view.kind === 'loan' ? (
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          {isLoan ? (
+            <ExternalLink className="size-4" aria-hidden />
           ) : (
-            <Pencil className="h-3.5 w-3.5" aria-hidden />
+            <Pencil className="size-4" aria-hidden />
           )}
         </IconTipButton>
       </div>
-    </div>
+    </li>
   );
 };
 
 export const LiquidityAccountsToday = ({
   onChanged,
-  actions,
   fundingTotal,
   refreshToken = 0,
 }: LiquidityAccountsTodayProps) => {
@@ -265,31 +224,28 @@ export const LiquidityAccountsToday = ({
     emptyLiquidityDebtBreakdown(),
   );
   const [breakdownError, setBreakdownError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedCard, setSelectedCard] = useState<WalletListItem | null>(null);
   const [whyDetailId, setWhyDetailId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!context || (context.type === 'user' && context.id === 0)) {
-      setLoading(false);
-      return;
-    }
+    // No owner yet: stay in loading instead of showing an empty card.
+    if (!context || (context.type === 'user' && context.id === 0)) return;
     try {
       const [walletResult, loanResult, breakdownResult] = await Promise.allSettled([
         clientFetchFromApi<WalletListItem[]>('/api/wallets', undefined, context),
         listLoans(context),
         fetchLiquidityDebtBreakdown(context),
       ]);
-      setWallets(
-        walletResult.status === 'fulfilled' && Array.isArray(walletResult.value)
-          ? walletResult.value
-          : [],
-      );
-      setLoans(
-        loanResult.status === 'fulfilled' && Array.isArray(loanResult.value)
-          ? loanResult.value
-          : [],
-      );
+      // A list with only half of the debts would mislead: both or the error state.
+      if (walletResult.status === 'fulfilled' && loanResult.status === 'fulfilled') {
+        setWallets(Array.isArray(walletResult.value) ? walletResult.value : []);
+        setLoans(Array.isArray(loanResult.value) ? loanResult.value : []);
+        setLoadError(false);
+      } else {
+        setLoadError(true);
+      }
       if (breakdownResult.status === 'fulfilled') {
         setBreakdown(breakdownResult.value);
         setBreakdownError(false);
@@ -297,11 +253,6 @@ export const LiquidityAccountsToday = ({
         setBreakdown(emptyLiquidityDebtBreakdown());
         setBreakdownError(true);
       }
-    } catch {
-      setWallets([]);
-      setLoans([]);
-      setBreakdown(emptyLiquidityDebtBreakdown());
-      setBreakdownError(true);
     } finally {
       setLoading(false);
     }
@@ -313,25 +264,14 @@ export const LiquidityAccountsToday = ({
 
   const rows = useMemo(() => buildAccountsToday(wallets, loans), [loans, wallets]);
   const views = useMemo(() => rows.map(toAccountTodayView), [rows]);
-  const debtFirstIndexes = useMemo(
-    () =>
-      views
-        .map((view, index) => ({ index, debt: view.figures.debt ?? 0 }))
-        .sort((a, b) => b.debt - a.debt)
-        .map((entry) => entry.index),
-    [views],
-  );
-  const [showAllAccounts, setShowAllAccounts] = useState(false);
-  const visibleIndexes = showAllAccounts
-    ? debtFirstIndexes
-    : debtFirstIndexes.slice(0, ACCOUNTS_PREVIEW_COUNT);
-  const hiddenAccountCount = views.length - ACCOUNTS_PREVIEW_COUNT;
-
-  const handleToggleShowAll = () => {
-    setShowAllAccounts((current) => !current);
-  };
-  const walletCount = rows.filter((row) => row.kind === 'wallet').length;
-  const loanCount = rows.filter((row) => row.kind === 'loan').length;
+  const isDebtView = (view: AccountTodayView) => view.kind === 'loan' || view.figures.isCredit;
+  const allIndexes = views.map((_, index) => index);
+  const debtIndexes = allIndexes
+    .filter((index) => isDebtView(views[index]!))
+    .sort((a, b) => (views[b]!.figures.debt ?? 0) - (views[a]!.figures.debt ?? 0));
+  const fundingIndexes = allIndexes.filter((index) => !isDebtView(views[index]!));
+  const [showAllDebts, setShowAllDebts] = useState(false);
+  const visibleDebtIndexes = showAllDebts ? debtIndexes : debtIndexes.slice(0, DEBTS_PREVIEW_COUNT);
   const breakdownById = useMemo(() => {
     const map = new Map<string, DebtAccountBreakdown>();
     for (const account of breakdown.accounts) {
@@ -399,97 +339,120 @@ export const LiquidityAccountsToday = ({
     setWhyDetailId(null);
   };
 
-  const countLabel =
-    loanCount > 0
-      ? `${walletCount} cuenta${walletCount === 1 ? '' : 's'} · ${loanCount} préstamo${loanCount === 1 ? '' : 's'}`
-      : `${walletCount} cuenta${walletCount === 1 ? '' : 's'}`;
+  const cardCount = debtIndexes.filter((index) => rows[index]!.kind === 'wallet').length;
+  const loanCount = debtIndexes.length - cardCount;
+  const debtCountLabel = [
+    cardCount > 0 ? `${cardCount} ${cardCount === 1 ? 'tarjeta' : 'tarjetas'}` : null,
+    loanCount > 0 ? `${loanCount} ${loanCount === 1 ? 'préstamo' : 'préstamos'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  const subtitle =
-    fundingTotal != null ? (
-      <>
-        <span className="font-sans font-semibold tabular-nums text-status-income">
-          {formatCurrency(fundingTotal)}
-        </span>{' '}
-        en efectivo y débito · {countLabel}
-      </>
-    ) : (
-      `Deuda y lo que te queda libre ahora · ${countLabel}`
+  const renderRow = (index: number) => {
+    const view = views[index]!;
+    const row = rows[index]!;
+    const account = getBreakdown(row);
+    return (
+      <AccountRow
+        key={view.key}
+        view={view}
+        preview={account?.preview ?? ''}
+        hasWhy={accountHasDebtWhy(account)}
+        onSelect={() => handleSelect(row)}
+        onEdit={() => handleEditOrOpen(row)}
+      />
     );
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-5" aria-busy="true" aria-label="Cargando deudas">
+        <PanelCardSkeleton bodyClassName="h-80" />
+        <PanelCardSkeleton bodyClassName="h-28" />
+      </div>
+    );
+  }
+  if (loadError && views.length === 0) {
+    return (
+      <PageState
+        kind="error"
+        title="No pudimos cargar tus cuentas"
+        description="Revisa tu conexión e inténtalo de nuevo. Tus datos siguen igual."
+        onRetry={() => {
+          setLoading(true);
+          void load();
+        }}
+      />
+    );
+  }
 
   return (
     <>
-      <section
-        className={cn(LIQUIDITY_PANEL_CLASS, 'space-y-3')}
-        aria-labelledby="liquidity-cards-today-heading"
-      >
-        <LiquidityPanelHeader
-          id="liquidity-cards-today-heading"
-          title="Tus tarjetas y préstamos hoy"
-          subtitle={subtitle}
-          icon={CreditCard}
-          actions={actions}
-        />
-
-        {loading ? (
-          <div className="space-y-2" aria-hidden>
-            <Skeleton className="h-20 w-full rounded-lg border border-border/60" />
-            <Skeleton className="h-28 w-full rounded-xl border border-border/60" />
-            <Skeleton className="h-28 w-full rounded-xl border border-border/60" />
-          </div>
-        ) : views.length === 0 ? (
-          <EmptyState
-            message="No hay cuentas activas de efectivo, tarjeta o préstamo."
-            className="py-8"
-          />
-        ) : (
-          <>
-            <LiquidityDebtSummaryStrip
-              breakdown={breakdown}
-              error={breakdownError}
-              onRetry={() => {
-                void load();
-              }}
+      <div className="space-y-5">
+        <GlassCard icon={CreditCard} title="Deudas" subtitle={debtCountLabel || 'Tarjetas y préstamos'}>
+          {debtIndexes.length === 0 ? (
+            <EmptyState
+              message="No tienes tarjetas ni préstamos activos."
+              description="Cuando agregues uno, aquí verás cuánto debes."
+              className="py-8"
             />
-            <p className="px-1 text-caption text-muted-foreground">
-              Toca una deuda para ver de qué está hecha.
-            </p>
-            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1" role="list">
-              {visibleIndexes.map((index) => {
-                const view = views[index]!;
-                const row = rows[index]!;
-                const account = getBreakdown(row);
-                return (
-                  <li key={view.key} className="min-w-0">
-                    <AccountCard
-                      view={view}
-                      preview={account?.preview ?? ''}
-                      hasWhy={accountHasDebtWhy(account)}
-                      onSelect={() => handleSelect(row)}
-                      onEdit={() => handleEditOrOpen(row)}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-            {hiddenAccountCount > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full gap-2"
-                aria-expanded={showAllAccounts}
-                onClick={handleToggleShowAll}
-              >
-                {showAllAccounts ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" aria-hidden />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
-                )}
-                {showAllAccounts ? 'Ver menos' : `Ver las ${views.length} cuentas`}
-              </Button>
-            ) : null}
-          </>
-        )}
-      </section>
+          ) : (
+            <div className="space-y-3">
+              <LiquidityDebtSummaryStrip
+                breakdown={breakdown}
+                error={breakdownError}
+                onRetry={() => void load()}
+              />
+              {!breakdownError && breakdown.debtTotal > 0 ? (
+                <p className="px-1 text-caption text-muted-foreground">
+                  Toca una deuda para ver de qué está hecha.
+                </p>
+              ) : null}
+              <GlassInset as="ul" className="divide-y divide-border/40 overflow-hidden p-0">
+                {visibleDebtIndexes.map(renderRow)}
+              </GlassInset>
+              {debtIndexes.length > DEBTS_PREVIEW_COUNT ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full gap-2 rounded-xl"
+                  aria-expanded={showAllDebts}
+                  onClick={() => setShowAllDebts((current) => !current)}
+                >
+                  {showAllDebts ? (
+                    <ChevronUp className="size-4 shrink-0" aria-hidden />
+                  ) : (
+                    <ChevronDown className="size-4 shrink-0" aria-hidden />
+                  )}
+                  {showAllDebts ? 'Ver menos' : `Ver las ${debtIndexes.length}`}
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </GlassCard>
+
+        {fundingIndexes.length > 0 ? (
+          <GlassCard
+            icon={Wallet}
+            title="Efectivo y débito"
+            subtitle={
+              fundingTotal != null
+                ? `${formatCurrency(fundingTotal)} disponibles hoy`
+                : 'Tu dinero disponible hoy'
+            }
+            actions={<LiquidityFundingWalletsMenu onChanged={onChanged} />}
+          >
+            <div className="space-y-3">
+              <p className="px-1 text-caption text-muted-foreground">
+                Toca una cuenta para corregir su saldo.
+              </p>
+              <GlassInset as="ul" className="divide-y divide-border/40 overflow-hidden p-0">
+                {fundingIndexes.map(renderRow)}
+              </GlassInset>
+            </div>
+          </GlassCard>
+        ) : null}
+      </div>
 
       <ResponsiveOverlay
         open={whyDetailAccount != null}

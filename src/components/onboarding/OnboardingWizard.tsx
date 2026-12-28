@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { signOut } from 'next-auth/react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AppAtmosphere } from '@/components/app-atmosphere';
 import {
@@ -19,10 +20,14 @@ import {
   OnboardingPhoneStripSlot,
 } from '@/components/onboarding/OnboardingSlots';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorBanner } from '@/components/error-banner';
 import { OnboardingSkipAction } from '@/components/onboarding/OnboardingSkipAction';
-import { summaryTitle } from '@/components/onboarding/steps/onboarding-summary';
-import { trackWrite } from '@/lib/api/data-version';
+import {
+  hasNegativeQuincena,
+  summaryTitle,
+} from '@/components/onboarding/steps/onboarding-summary';
+import { bumpDataVersion, trackWrite } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 import StepWallets from '@/components/onboarding/steps/StepWallets';
 import StepIncomeTemplates from '@/components/onboarding/steps/StepIncomeTemplates';
@@ -36,7 +41,7 @@ type StepMeta = {
   /** Short name for the stepper and "Sigue: …". */
   name: string;
   /** A function receives the account name (Resumen greets by first name). */
-  title: string | ((userName: string) => string);
+  title: string | ((userName: string, negative: boolean) => string);
   description: string;
 };
 
@@ -78,6 +83,22 @@ const stepContentVariants = {
 
 const SOFT_EASE = [0.22, 1, 0.36, 1] as const;
 
+const SignOutLink = ({ className }: { className?: string }) => (
+  <button
+    type="button"
+    onClick={() => {
+      bumpDataVersion();
+      void signOut({ callbackUrl: '/login' });
+    }}
+    className={cn(
+      'min-h-11 rounded-md text-caption text-muted-foreground underline underline-offset-[3px] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+      className,
+    )}
+  >
+    Cerrar sesión
+  </button>
+);
+
 function OnboardingWizardContent({ userName }: { userName: string }) {
   const onboarding = useOnboarding();
   const {
@@ -96,7 +117,7 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
   const step = STEPS[currentStep];
   // After Editar on Resumen, Continuar goes straight back there.
   const nextStep = STEPS[returnStep ?? currentStep + 1];
-  const stepTitle = typeof step.title === 'function' ? step.title(userName) : step.title;
+  const stepTitle = typeof step.title === 'function' ? step.title(userName, hasNegativeQuincena(onboarding)) : step.title;
   const StepComponent = step.Component;
 
   const router = useRouter();
@@ -148,7 +169,7 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
 
       if (response.ok) {
         clearDraft();
-        router.push(getAppHomeHref());
+        router.replace(getAppHomeHref());
         return;
       }
 
@@ -189,7 +210,7 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
       <div
         className={cn(
           MONTHLY_PANEL_SHELL_CLASS,
-          'relative z-10 flex max-h-full min-h-0 w-full max-w-[1000px] overflow-hidden motion-slide-up min-[781px]:h-[min(820px,100%)]',
+          'relative z-10 flex h-full min-h-0 w-full max-w-[1000px] overflow-hidden motion-slide-up min-[781px]:h-[min(820px,100%)]',
         )}
       >
         <aside
@@ -207,10 +228,18 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
           <div className="mt-auto empty:hidden">
             <OnboardingAsidePreviewSlot />
           </div>
+          <SignOutLink className="self-start" />
         </aside>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="shrink-0 space-y-4 px-5 pt-5 pb-4 min-[781px]:px-9 min-[781px]:pt-8">
+          <header
+            className={cn(
+              'relative shrink-0 space-y-4 px-5 pt-5 pb-4 min-[781px]:px-9 min-[781px]:pt-8',
+              // The saved draft decides the step: name it only once it is known.
+              !isDraftReady && 'invisible',
+            )}
+          >
+            <SignOutLink className="absolute top-[17px] right-5 min-[781px]:hidden" />
             <OnboardingProgressBar
               currentStep={currentStep}
               nextStepName={nextStep?.name}
@@ -242,7 +271,12 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
                   <StepComponent />
                 </motion.div>
               </AnimatePresence>
-            ) : null}
+            ) : (
+              <div className="flex flex-col gap-3" aria-hidden>
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <Skeleton className="h-40 w-full rounded-xl" />
+              </div>
+            )}
           </div>
 
           {finishError ? (

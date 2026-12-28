@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { coerceToCalendarDate, coerceToCalendarDayStart, parseCalendarDate } from '@/lib/calendar-dates'
+import {
+  coerceToCalendarDate,
+  coerceToCalendarDayStart,
+  fromDatabaseTimestamp,
+  parseCalendarDate,
+} from '@/lib/calendar-dates'
 import { DB_URL, closeTestPool } from './db-test-utils'
 
 /**
@@ -60,7 +65,13 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
     })
   type Card = Awaited<ReturnType<typeof newCard>>
 
-  const purchase = (card: Card, paymentDate: Date, amount: number, cuota?: [number, number]) =>
+  const purchase = (
+    card: Card,
+    paymentDate: Date | null,
+    amount: number,
+    cuota?: [number, number],
+    createdAt?: Date,
+  ) =>
     asSystem(() =>
       prisma.expense.create({
         data: {
@@ -69,6 +80,7 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
           amount,
           is_paid: true,
           payment_date: paymentDate,
+          created_at: createdAt,
           wallet_id: card.cardId,
           category_id: card.categoryId,
           fortnight_id: card.fortnightId,
@@ -166,6 +178,71 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
       const card = await newCard()
       await purchase(card, coerceToCalendarDayStart(ymd), 300, [1, 6])
       expect((await panelRow(card))?.nextDuePayment).toBe(300)
+    },
+  )
+
+  // No payment_date: the day comes from created_at, a Mexico City wall clock.
+  describe.each(['00:00:00.000', '05:59:59.999', '06:00:00.000', '23:59:59.999'])(
+    'undated purchases created at %s',
+    (time) => {
+      const EDGES = {
+        '2026-02-16': 2, // first day of the statement
+        '2026-03-15': 4, // cutoff
+        '2026-03-16': 8, // first day of the open cycle
+        '2026-04-15': 16, // next cutoff
+      }
+      let card: Card
+      beforeAll(async () => {
+        card = await newCard()
+        for (const [ymd, amount] of Object.entries(EDGES)) {
+          const { id } = await purchase(card, null, amount, undefined, fromDatabaseTimestamp(new Date(`${ymd}T${time}Z`)))
+          const [row] = await prisma.$queryRaw<Array<{ at: string }>>`
+            SELECT to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at FROM "Expense" WHERE id = ${id}`
+          expect(row?.at).toBe(`${ymd}T${time}`)
+        }
+      })
+
+      it('card detail and Panel', async () => {
+        const statement = await service.getCreditCardStatementByOwner(card.cardId, card.owner, AS_OF)
+        expect(statement.last_statement_balance).toBe(STATEMENT)
+        expect(statement.current_cycle_purchases).toBe(OPEN_CYCLE)
+        expect(statement.statement_purchases.map((p) => p.payment_date).sort()).toEqual(['2026-02-16', '2026-03-15'])
+        expect(statement.current_cycle_purchase_items.map((p) => p.payment_date).sort()).toEqual([
+          '2026-03-16',
+          '2026-04-15',
+        ])
+        expect((await panelRow(card))?.nextDuePayment).toBe(STATEMENT)
+      })
+
+      it('counts each one in exactly one statement', async () => {
+        const windows = ['2026-02-20', '2026-03-20', '2026-04-20', '2026-05-20'].map((ymd) =>
+          service.resolveCreditCardStatementWindow(parseCalendarDate(ymd), 15, 5),
+        )
+        const expected = [0, STATEMENT, OPEN_CYCLE, 0]
+        const ledger = await service.loadCreditCardActivityLedger(
+          [card.cardId],
+          card.owner,
+          windows[0]!.statementStart,
+          windows[3]!.currentCycleEnd,
+        )
+        const fromSql: Array<number | undefined> = []
+        const fromLedger: Array<number | undefined> = []
+        for (const window of windows) {
+          const sql = await service.getStatementObligationBreakdownByWallet([card.cardId], window, card.owner)
+          fromSql.push(sql.get(card.cardId)?.last_statement_balance)
+          const rows = service.computeObligationBreakdownFromLedger([card.cardId], window, ledger.expenses, [])
+          fromLedger.push(rows.get(card.cardId)?.last_statement_balance)
+        }
+        expect(fromSql).toEqual(expected)
+        expect(fromLedger).toEqual(expected)
+      })
+
+      it('debt breakdown lists the open cycle', async () => {
+        const { getLiquidityDebtBreakdown } = await import('@/lib/finance/liquidity-debt-breakdown.service')
+        const text = JSON.stringify(await getLiquidityDebtBreakdown(card.owner, AS_OF))
+        const amounts = [...text.matchAll(/"kind":"cycle"[^}]*?"amount":(\d+)/g)].map((match) => Number(match[1]))
+        expect(amounts.sort((a, b) => a - b)).toEqual([8, 16])
+      })
     },
   )
 

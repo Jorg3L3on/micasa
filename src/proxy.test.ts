@@ -49,6 +49,20 @@ describe('proxy OAuth register rewrite', () => {
   });
 });
 
+describe('proxy signed-in entry pages', () => {
+  const auth = { user: { id: '42' } };
+
+  it('sends /register to the primeros pasos', async () => {
+    const response = await invoke('http://localhost:3000/register', { auth });
+    expect(new URL(response.headers.get('location') ?? '').pathname).toBe('/onboarding');
+  });
+
+  it('sends /login to the panel', async () => {
+    const response = await invoke('http://localhost:3000/login', { auth });
+    expect(new URL(response.headers.get('location') ?? '').pathname).toMatch(/^\/monthly\//);
+  });
+});
+
 describe('proxy consent CSP', () => {
   it('defaults form-action to self when redirect_uri is rejected', async () => {
     findUnique.mockResolvedValue({

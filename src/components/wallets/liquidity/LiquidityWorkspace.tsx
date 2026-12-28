@@ -3,21 +3,16 @@
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Landmark, LineChart, ShoppingBag } from 'lucide-react';
+import { DETAIL_TAB_BAR_PROPS } from '@/components/credit-cards/credit-card-segmented-tabs';
 import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
 import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { TabsContent } from '@/components/motion/tabs';
 import { SegmentedControl } from '@/components/segmented-control';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
 import { LiquidityProjectionTab } from '@/components/wallets/liquidity/LiquidityProjectionTab';
 import { LiquidityDebtsTab } from '@/components/wallets/liquidity/LiquidityDebtsTab';
 import { PurchaseSimulatorTab } from '@/components/wallets/liquidity/purchase/PurchaseSimulatorTab';
 import { PURCHASE_COPY } from '@/components/wallets/liquidity/purchase/copy';
 import { useLiquidityProjection } from '@/components/wallets/liquidity/use-liquidity-projection';
-import { cn } from '@/lib/utils';
 
 const WORKSPACE_TAB_LABEL_CLASS = 'inline-flex items-center justify-center gap-1.5';
 
@@ -64,19 +59,12 @@ export const LiquidityWorkspace = () => {
       errorMessage="No se pudo actualizar tu panorama. Intenta de nuevo."
     >
       <SegmentedControl
+        {...DETAIL_TAB_BAR_PROPS}
+        embedded={false}
         value={tab}
         onValueChange={setTab}
         ariaLabel="Análisis"
-        className="flex flex-col gap-4 sm:gap-5"
-        stretch
-        frameClassName={cn(
-          MONTHLY_LIQUID_PANEL_CLASS,
-          'flex w-full min-w-0 items-center p-1 sm:p-1.5',
-        )}
-        wrapperClassName="min-w-0 flex-1"
-        listClassName="w-full"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
+        className="flex flex-col gap-5"
         options={[
           {
             value: 'liquidez',
@@ -120,9 +108,7 @@ export const LiquidityWorkspace = () => {
         </TabsContent>
         <TabsContent value="deudas" className="mt-0 outline-none">
           <LiquidityDebtsTab
-            data={data}
-            loading={loading}
-            error={error}
+            fundingTotal={data?.summary.funding_total}
             onReload={() => void reload()}
             refreshToken={refreshToken}
           />

@@ -4,6 +4,7 @@ import {
   HandCoins,
   PiggyBank,
   Receipt,
+  Target,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -103,6 +104,13 @@ export type OverflowNavItem = {
 
 /** Pages without a top-level destination that the Más sheet still links to. */
 const OVERFLOW_SHORTCUTS: readonly OverflowNavItem[] = [
+  {
+    id: 'goals',
+    title: 'Metas',
+    getHref: () => '/settings/metas',
+    icon: Target,
+    isActive: (pathname) => matchesSection(pathname, '/settings/metas'),
+  },
   {
     id: 'budgets',
     title: 'Presupuestos',

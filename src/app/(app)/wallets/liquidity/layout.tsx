@@ -2,7 +2,7 @@ import { documentTitle } from '@/lib/document-title';
 
 export const metadata = documentTitle('Análisis', {
   description:
-    'Entiende tu dinero: lo que ya pasó, lo que tienes hoy y lo que viene.',
+    'Cuánto pagas de deudas cada mes, qué debes hoy y si te alcanza para una compra.',
 });
 
 export default function LiquidityLayout({

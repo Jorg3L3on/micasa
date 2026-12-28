@@ -15,6 +15,7 @@ import {
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
   OverlayErrorBanner,
+  OverlayHint,
 } from '@/components/overlay/overlay-form';
 import { OverDebtReasonFields } from '@/components/credit-cards/over-debt-reason-field';
 import {
@@ -57,6 +58,8 @@ export const CreditCardExternalPaymentDialog = ({
 }: CreditCardExternalPaymentDialogProps) => {
   const [amount, setAmount] = useState<number | null>(null);
   const [paidAt, setPaidAt] = useState(todayCalendarDate());
+  /** Set when the user steps past today: a payment already made has no future day. */
+  const [futureTried, setFutureTried] = useState(false);
   const [note, setNote] = useState('');
   const [adjustsDebt, setAdjustsDebt] = useState(true);
   const [bankChargeReason, setBankChargeReason] =
@@ -70,11 +73,18 @@ export const CreditCardExternalPaymentDialog = ({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset form state each time the dialog opens.
     setAmount(prefillAmount);
     setPaidAt(todayCalendarDate());
+    setFutureTried(false);
     setNote('');
     setAdjustsDebt(true);
     setBankChargeReason(initialBankChargeReason);
     setLocalError(null);
   }, [open, prefillAmount, initialBankChargeReason]);
+
+  const handlePaidAtChange = (next: string) => {
+    const today = todayCalendarDate();
+    setFutureTried(next > today);
+    setPaidAt(next > today ? today : next);
+  };
 
   const handleSubmit = async () => {
     if (submitting) return;
@@ -105,7 +115,7 @@ export const CreditCardExternalPaymentDialog = ({
     <ResponsiveOverlay
       open={open}
       onOpenChange={onOpenChange}
-      title="Registrar pago histórico"
+      title="Ya pagado"
       description="Marca el pago como realizado sin descontar una billetera de efectivo o débito."
       busy={submitting}
     >
@@ -118,16 +128,11 @@ export const CreditCardExternalPaymentDialog = ({
         className="flex flex-col gap-3"
         aria-busy={submitting}
       >
-        {displayError ? (
-          <OverlayErrorBanner>{displayError}</OverlayErrorBanner>
-        ) : null}
-
         {prefillAmount != null && prefillAmount > 0 ? (
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="self-start"
+            className="h-11 self-start rounded-xl"
             onClick={() => setAmount(prefillAmount)}
           >
             Toca pagar este corte ({formatCurrency(prefillAmount)})
@@ -139,11 +144,11 @@ export const CreditCardExternalPaymentDialog = ({
             id="external-amount"
             value={amount}
             onChange={setAmount}
-            ariaLabel="Monto del pago histórico"
+            ariaLabel="Monto del pago"
           />
 
           <GroupedRow label="Fecha">
-            <DateStepper value={paidAt} onChange={setPaidAt} />
+            <DateStepper value={paidAt} onChange={handlePaidAtChange} />
           </GroupedRow>
 
           <GroupedRow label="Nota">
@@ -152,12 +157,16 @@ export const CreditCardExternalPaymentDialog = ({
               value={note}
               onChange={(event) => setNote(event.target.value)}
               placeholder="Opcional"
-              aria-label="Nota del pago histórico"
+              aria-label="Nota del pago"
               autoCapitalize="sentences"
               className={OVERLAY_ROW_INPUT_CLASS}
             />
           </GroupedRow>
         </div>
+
+        {futureTried ? (
+          <OverlayHint role="status">La fecha no puede pasar de hoy.</OverlayHint>
+        ) : null}
 
         <OverDebtReasonFields
           excess={excess}
@@ -176,13 +185,17 @@ export const CreditCardExternalPaymentDialog = ({
           aria-label="La deuda ya está ajustada al corte"
         />
 
+        {displayError ? (
+          <OverlayErrorBanner>{displayError}</OverlayErrorBanner>
+        ) : null}
+
         <Button
           type="submit"
           disabled={submitting || reasonMissing}
           aria-busy={submitting}
           className={OVERLAY_PRIMARY_BUTTON_CLASS}
         >
-          {submitting ? 'Guardando…' : 'Ya pagado'}
+          {submitting ? 'Guardando…' : 'Registrar pago'}
         </Button>
       </form>
       )}

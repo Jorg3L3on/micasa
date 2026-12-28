@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { CalendarDays, ChevronDown, Info } from 'lucide-react';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { SectionHeader } from '@/components/section-header';
 import { formatDisplayDate } from '@/lib/calendar-dates';
@@ -53,9 +54,9 @@ export const PaymentCalendar = ({ result, dimmed }: { result: PurchaseSimulation
         ))}
       </ol>
       {showAll ? (
-        <div id="sc-cal-list" className="overflow-hidden rounded-xl border border-border/50">
+        <GlassInset id="sc-cal-list" className="divide-y divide-border/40 p-0">
           {all.map((p, i) => (
-            <div key={i} className="flex min-h-11 items-center justify-between gap-3 border-b border-border/30 px-3 py-1.5 last:border-b-0">
+            <div key={i} className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
               <div className="min-w-0">
                 <p className="text-caption font-medium">{p.label}</p>
                 <p className="text-caption text-muted-foreground">{formatDisplayDate(p.date)} · {qShort(p.date)}</p>
@@ -63,10 +64,10 @@ export const PaymentCalendar = ({ result, dimmed }: { result: PurchaseSimulation
               <span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(p.amount)}</span>
             </div>
           ))}
-        </div>
+        </GlassInset>
       ) : null}
       {all.length > 1 ? (
-        <button type="button" aria-expanded={showAll} aria-controls="sc-cal-list" onClick={() => setShowAll((v) => !v)} className="min-h-10 rounded-xl border border-border/60 text-sm font-semibold hover:bg-white/[0.03]">
+        <button type="button" aria-expanded={showAll} aria-controls="sc-cal-list" onClick={() => setShowAll((v) => !v)} className="min-h-11 rounded-xl border border-border/60 text-sm font-semibold hover:bg-foreground/[0.04]">
           {showAll ? C.seeLess : `Ver los ${all.length} pagos`}
         </button>
       ) : null}
@@ -86,7 +87,7 @@ export const AssumptionsPanel = ({ result }: { result: PurchaseSimulationResult 
         aria-expanded={open}
         aria-controls="sc-how-list"
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-10 w-full items-center gap-2 text-left text-caption text-muted-foreground hover:text-foreground"
+        className="flex min-h-11 w-full items-center gap-2 text-left text-caption text-muted-foreground hover:text-foreground"
       >
         <Info className="size-3.5 shrink-0" aria-hidden />
         <span id="sc-how" className="flex-1 font-medium">{C.howTitle}</span>
