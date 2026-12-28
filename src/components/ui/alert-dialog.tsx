@@ -10,6 +10,7 @@ import type { VariantProps } from "class-variance-authority"
 import {
   scrollDialogFieldIntoView,
   useDialogVisualViewport,
+  useRevealFieldAboveKeyboard,
 } from "@/hooks/use-dialog-visual-viewport"
 
 function AlertDialog({
@@ -61,6 +62,7 @@ function AlertDialogContent({
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null)
   const viewportLayout = useDialogVisualViewport()
+  useRevealFieldAboveKeyboard(contentRef, viewportLayout)
 
   const handleFocusCapture = (event: React.FocusEvent<HTMLDivElement>) => {
     onFocusCapture?.(event)

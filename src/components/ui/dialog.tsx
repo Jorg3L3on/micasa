@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import {
   scrollDialogFieldIntoView,
   useDialogVisualViewport,
+  useRevealFieldAboveKeyboard,
 } from "@/hooks/use-dialog-visual-viewport"
 
 function Dialog({
@@ -64,6 +65,7 @@ function DialogContent({
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null)
   const viewportLayout = useDialogVisualViewport()
+  useRevealFieldAboveKeyboard(contentRef, viewportLayout)
 
   const handleFocusCapture = (event: React.FocusEvent<HTMLDivElement>) => {
     onFocusCapture?.(event)

@@ -26,6 +26,7 @@ import {
 import {
   scrollDialogFieldIntoView,
   useDialogVisualViewport,
+  useRevealFieldAboveKeyboard,
   VIEWPORT_PADDING_PX,
 } from '@/hooks/use-dialog-visual-viewport';
 import { useKeepPageScroll } from '@/hooks/use-keep-page-scroll';
@@ -124,6 +125,7 @@ export const ResponsiveOverlay = ({
   const [sheetNode, setSheetNode] = useState<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const keyboardLayout = useDialogVisualViewport(isMobile && open);
+  useRevealFieldAboveKeyboard(bodyRef, keyboardLayout);
   useKeepPageScroll(isMobile && open);
 
   const handleSelectOpenChange = useCallback((nextOpen: boolean) => {
