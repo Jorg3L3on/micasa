@@ -1,5 +1,6 @@
-import { formatCalendarDate, parseCalendarDate } from '@/lib/calendar-dates';
+import { addCalendarDays, formatCalendarDate, parseCalendarDate } from '@/lib/calendar-dates';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/card-statement-obligation';
+import { dueYmdInFortnight, type CalendarFortnightRef } from '@/lib/fortnight-calendar';
 
 const clampDayToMonth = (year: number, month: number, day: number) =>
   Math.min(day, new Date(Date.UTC(year, month, 0)).getUTCDate());
@@ -10,28 +11,45 @@ const createCalendarDate = (year: number, month: number, day: number) =>
   );
 
 /**
- * asOf that keeps this month's due date inside the statement window.
- * On a shared corte/pago day, asOf on the cutoff rolls the due into next month.
+ * asOf inside the statement that is due on `dueYmd` (a due date of the card). On a
+ * shared corte/pago day, asOf on the cutoff would roll into the next statement.
  */
+export const asOfForDueDate = (
+  dueYmd: string,
+  cutoffDay: number,
+  dueDay: number,
+): Date => {
+  const [year, month, day] = dueYmd.split('-').map(Number);
+  const onCutoff = dueDay <= cutoffDay && day === clampDayToMonth(year, month, cutoffDay);
+  return parseCalendarDate(onCutoff ? addCalendarDays(dueYmd, -1) : dueYmd);
+};
+
+/** asOf for the statement due in this civil month. */
 export const asOfForDueInMonth = (
   year: number,
   month: number,
   cutoffDay: number,
   dueDay: number,
-): Date => {
-  const due = clampDayToMonth(year, month, dueDay);
-  const asOfDay = cutoffDay === dueDay && due > 1 ? due - 1 : due;
-  return createCalendarDate(year, month, asOfDay);
-};
+): Date =>
+  asOfForDueDate(
+    formatCalendarDate(createCalendarDate(year, month, clampDayToMonth(year, month, dueDay))),
+    cutoffDay,
+    dueDay,
+  );
 
-/** asOf for the corte whose due date falls in this calendar month. */
-export const plannerAsOfForCardMonth = (input: {
-  year: number;
-  month: number;
-  cutoffDay: number;
-  dueDay: number;
-}): Date =>
-  asOfForDueInMonth(input.year, input.month, input.cutoffDay, input.dueDay);
+/**
+ * asOf for the statement due inside this quincena, or null when the card has no due
+ * date there. By quincena and not by month: the last day of a month is already in
+ * the 1ª of the next one.
+ */
+export const asOfForCardInFortnight = (
+  { year, month, period }: CalendarFortnightRef,
+  cutoffDay: number,
+  dueDay: number,
+): Date | null => {
+  const dueYmd = dueYmdInFortnight(dueDay, year, month, period);
+  return dueYmd == null ? null : asOfForDueDate(dueYmd, cutoffDay, dueDay);
+};
 
 /**
  * The corte is past due and statement/Liquidez have already moved to a later

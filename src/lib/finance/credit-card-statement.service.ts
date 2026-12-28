@@ -15,7 +15,7 @@ import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import { resolveFortnightIdForDate } from '@/lib/finance/credit-card-payment-plan.service';
 import {
   isStalePastDueGap,
-  plannerAsOfForCardMonth,
+  asOfForCardInFortnight,
 } from '@/lib/finance/card-obligation-cycle';
 import {
   BANK_CHARGES_ESTIMATE_KEY,
@@ -63,14 +63,13 @@ import {
   isCreditWalletType,
 } from '@/lib/finance/wallet-accounting';
 import {
-  dueDayFallsInFortnight,
   getCalendarFortnightRefForYmd,
   ymdFallsInFortnight,
   getCurrentCalendarFortnightRef,
-  getDaysInCalendarMonth,
   isCalendarFortnightCurrent,
   isCalendarFortnightNext,
   type CalendarFortnightPeriod,
+  type CalendarFortnightRef,
 } from '@/lib/fortnight-calendar';
 import type { DuePaymentItem } from '@/types/catalog';
 import type { PaidCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
@@ -1029,13 +1028,13 @@ const sumPaymentsAppliedToStatementByWallet = async (
   if (cardIds.length === 0) return map;
 
   // Candidates by day or by quincena; `cardPaymentCoversStatement` decides.
-  const [dueYear, dueMonth] = formatCalendarDate(window.statementDueDate).split('-').map(Number);
+  const due = getCalendarFortnightRefForYmd(formatCalendarDate(window.statementDueDate));
   const days = wallClockDayRange(window.statementEnd, window.currentCycleEnd);
   const payments = await loadCardPayments(
     Prisma.sql`p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
       AND (
         (p."paid_at" >= ${days.gte} AND p."paid_at" <= ${days.lte})
-        OR (f."year" = ${dueYear} AND f."month" = ${dueMonth})
+        OR (f."year" = ${due.year} AND f."month" = ${due.month})
       )
       AND ${creditPaymentOwnerWhereSql(ownerFilter)}`,
   );
@@ -1054,7 +1053,6 @@ type DuePaymentsAsOfOptions = {
    * Always includes `cutoff_day` on each item.
    */
   includeZeroObligation?: boolean;
-  asOfForCard?: (card: { due_day: number; cutoff_day: number }) => Date;
   allowOutstandingBalanceFallback?: boolean;
 };
 
@@ -1087,13 +1085,10 @@ const applyCuotaDueDates = (items: DuePaymentItem[]) => {
   }
 };
 
-/**
- * Cards with statement activity and due-day matching `dueDayPredicate`, as of `asOf`.
- */
-async function getDuePaymentsWithAsOf(
+/** Cards due in a quincena, each with the statement whose due date is inside it. */
+async function getDuePaymentsForQuincena(
   ownerFilter: OwnerFilter,
-  asOf: Date,
-  dueDayPredicate: (dueDay: number) => boolean,
+  quincena: CalendarFortnightRef,
   options?: DuePaymentsAsOfOptions,
 ): Promise<DuePaymentItem[]> {
   const cards = await prisma.wallet.findMany({
@@ -1116,24 +1111,23 @@ async function getDuePaymentsWithAsOf(
     },
   });
 
-  const dueCards = cards.filter((card) => {
-    const dueDay = card.due_day!;
-    if (!dueDayPredicate(dueDay)) return false;
-    if (options?.includeZeroObligation) return true;
-    if (Number(card.amount) <= 0) return false;
-    return true;
-  });
+  const asOfByCard = new Map<number, Date>();
+  for (const card of cards) {
+    const asOf = asOfForCardInFortnight(quincena, card.cutoff_day!, card.due_day!);
+    if (asOf != null) asOfByCard.set(card.id, asOf);
+  }
+  const dueCards = cards.filter(
+    (card) =>
+      asOfByCard.has(card.id) &&
+      (options?.includeZeroObligation || Number(card.amount) > 0),
+  );
 
   if (dueCards.length === 0) return [];
 
   const groups = new Map<string, { asOf: Date; cards: typeof dueCards }>();
   for (const card of dueCards) {
-    const cardAsOf =
-      options?.asOfForCard?.({
-        due_day: card.due_day!,
-        cutoff_day: card.cutoff_day!,
-      }) ?? asOf;
-    const key = `${card.cutoff_day}-${card.due_day}-${cardAsOf.toISOString()}`;
+    const cardAsOf = asOfByCard.get(card.id)!;
+    const key = `${card.cutoff_day}-${card.due_day}`;
     const existing = groups.get(key);
     if (existing) {
       existing.cards.push(card);
@@ -1274,7 +1268,7 @@ async function getDuePaymentsWithAsOf(
     const outstandingBalance = Number(card.amount);
     const window = windowByWallet.get(card.id)!;
     const cuotas = cuotasByWallet.get(card.id) ?? NO_STATEMENT_CUOTAS;
-    const asOfYmd = asOfYmdByWallet.get(card.id) ?? toDateOnlyString(asOf);
+    const asOfYmd = asOfYmdByWallet.get(card.id)!;
     // Historical fortnights pass false. Total card debt is never the corte.
     // Without a statement, ledger, or open-cycle figure, statementPayoff stays null.
     const allowOutstandingBalanceFallback =
@@ -1341,17 +1335,7 @@ export async function getDuePaymentsForCurrentFortnight(
   const now = new Date();
   const current = getCurrentCalendarFortnightRef(now);
   const [items, fortnightId] = await Promise.all([
-    getDuePaymentsWithAsOf(
-      ownerFilter,
-      now,
-      (dueDay) =>
-        dueDayFallsInFortnight(
-          dueDay,
-          current.year,
-          current.month,
-          current.period,
-        ),
-    ),
+    getDuePaymentsForQuincena(ownerFilter, current),
     resolveFortnightIdForDate(ownerFilter, now),
   ]);
   await applyPlannerLayerToDueItems(items, fortnightId, ownerFilter);
@@ -1364,22 +1348,6 @@ async function getDuePaymentsForPlannerMonthImpl(
   year: number,
   month: number,
 ) {
-  const asOfForVisibleDueDate = (card: {
-    due_day: number;
-    cutoff_day: number;
-  }) =>
-    plannerAsOfForCardMonth({
-      year,
-      month,
-      cutoffDay: card.cutoff_day,
-      dueDay: card.due_day,
-    });
-
-  // Fallback only; planner rows use each card's visible due date so cards with
-  // due day before cutoff stay on the statement that is actually due this month.
-  const asOfFirst = createCalendarDate(year, month, 14);
-  const lastDay = getDaysInCalendarMonth(year, month);
-  const asOfSecond = createCalendarDate(year, month, lastDay - 1);
   const allowFirstDebtFallback =
     isCalendarFortnightCurrent(year, month, 'FIRST') ||
     isCalendarFortnightNext(year, month, 'FIRST');
@@ -1388,23 +1356,19 @@ async function getDuePaymentsForPlannerMonthImpl(
     isCalendarFortnightNext(year, month, 'SECOND');
 
   const [first, second, fortnightFirst, fortnightSecond] = await Promise.all([
-    getDuePaymentsWithAsOf(
+    getDuePaymentsForQuincena(
       ownerFilter,
-      asOfFirst,
-      (dueDay) => dueDayFallsInFortnight(dueDay, year, month, 'FIRST'),
+      { year, month, period: 'FIRST' },
       {
         includeZeroObligation: true,
-        asOfForCard: asOfForVisibleDueDate,
         allowOutstandingBalanceFallback: allowFirstDebtFallback,
       },
     ),
-    getDuePaymentsWithAsOf(
+    getDuePaymentsForQuincena(
       ownerFilter,
-      asOfSecond,
-      (dueDay) => dueDayFallsInFortnight(dueDay, year, month, 'SECOND'),
+      { year, month, period: 'SECOND' },
       {
         includeZeroObligation: true,
-        asOfForCard: asOfForVisibleDueDate,
         allowOutstandingBalanceFallback: allowSecondDebtFallback,
       },
     ),
@@ -1550,7 +1514,7 @@ export async function sumPlannerCardDueForFortnight(
   return sumCardDueItems(items);
 }
 
-/** Mes completo (vista mensual en panel): 1ª + 2ª quincena sin duplicar tarjetas (cada TC cae en una sola lista). */
+/** Mes completo (vista mensual en panel): 1ª + 2ª quincena sin duplicar pagos (cada corte cae en una sola quincena; con pago el día 30 un mes puede tener dos). */
 export async function sumPlannerCardDueForMonth(
   ownerFilter: OwnerFilter,
   year: number,

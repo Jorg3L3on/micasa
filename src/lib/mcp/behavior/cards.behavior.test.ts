@@ -180,6 +180,9 @@ const db = vi.hoisted(() => {
       }),
     },
     creditCardPaymentPlan: {
+      findFirst: vi.fn(async ({ where }: { where: Where }) =>
+        table('paymentPlan').find((p) => matches(p, where)) ?? null,
+      ),
       upsert: vi.fn(
         async ({
           where,

@@ -287,6 +287,7 @@ const repairStalePlan = async (
     ownerFilter,
     issue.fortnightId,
     issue.walletId,
+    issue.planId,
   );
   return `${label.charAt(0).toUpperCase()}${label.slice(1)} eliminado: ${issue.walletName} (${issue.details.fortnightId})`;
 };
