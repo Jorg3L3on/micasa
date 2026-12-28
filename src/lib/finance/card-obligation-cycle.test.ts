@@ -36,6 +36,21 @@ describe('planner cycle selection', () => {
     ).toBe(false);
   });
 
+  it('drops a past cycle with nothing recorded, and keeps a declared $0', () => {
+    const empty = {
+      statementDueDate: '2026-05-08',
+      cutoffDay: 15,
+      dueDay: 8,
+      plannerStatus: 'sin_cargo',
+      obligationAmountSource: 'none',
+      periodObligation: { confidence: 'exact' },
+      today,
+    };
+    expect(isStalePastDueGap(empty)).toBe(true);
+    expect(isStalePastDueGap({ ...empty, declaredZero: true })).toBe(false);
+    expect(isStalePastDueGap({ ...empty, obligationAmountSource: 'import' })).toBe(false);
+  });
+
   it('reads the same window statement view uses for the open cycle', () => {
     const asOf = plannerAsOfForCardMonth({
       year: 2026,

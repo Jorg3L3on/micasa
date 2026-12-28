@@ -35,8 +35,9 @@ export const plannerAsOfForCardMonth = (input: {
 
 /**
  * The corte is past due and statement/Liquidez have already moved to a later
- * open cycle. A missing figure on that old corte is a gap the other surfaces
- * do not show. Rows with a real amount or a recorded payment stay.
+ * open cycle. An old corte with no figure, or with nothing recorded on it, is a
+ * gap the other surfaces do not show. Rows with a real amount, a recorded
+ * payment or a declared $0 stay.
  */
 export const isStalePastDueGap = (input: {
   statementDueDate: string;
@@ -47,6 +48,8 @@ export const isStalePastDueGap = (input: {
   paymentsAppliedToFortnight?: number;
   nextDuePayment?: number;
   periodObligation?: { confidence?: string } | null;
+  obligationAmountSource?: string;
+  declaredZero?: boolean;
   today?: Date;
 }): boolean => {
   if (input.cutoffDay <= 0 || input.dueDay <= 0) return false;
@@ -65,6 +68,9 @@ export const isStalePastDueGap = (input: {
   }
   return (
     input.periodObligation?.confidence === 'missing' ||
-    input.plannerStatus === 'falta_dato'
+    input.plannerStatus === 'falta_dato' ||
+    (input.plannerStatus === 'sin_cargo' &&
+      input.obligationAmountSource === 'none' &&
+      input.declaredZero !== true)
   );
 };
