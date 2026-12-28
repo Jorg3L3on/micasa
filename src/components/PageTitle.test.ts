@@ -28,3 +28,10 @@ describe('getPageTitle fortnight titles', () => {
     );
   });
 });
+
+describe('getPageTitle for routes without their own entry', () => {
+  it('names the connection consent and never shows a raw slug', () => {
+    expect(getPageTitle('/oauth/consent').title).toBe('Autorizar conexión');
+    expect(getPageTitle('/algo-nuevo').title).toBe('MiCasa');
+  });
+});

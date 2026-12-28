@@ -13,8 +13,6 @@ import {
 } from '@/components/ui/tooltip';
 import { MonthlyMonthPicker } from '@/components/monthly/MonthlyMonthPicker';
 import {
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  AURA_TAB_INDICATOR_CLASS,
   MONTHLY_ACCENT_TEXT_CLASS,
   MONTHLY_ICON_PILL_CLASS,
 } from '@/components/monthly/monthly-panel-shell';
@@ -287,8 +285,6 @@ export const MonthlyChromeHeader = ({
       className="w-full @min-[42rem]:w-auto"
       wrapperClassName="w-full @min-[42rem]:w-auto"
       listClassName="w-full @min-[42rem]:w-max"
-      indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-      activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       options={[
         {
           value: 'FIRST',

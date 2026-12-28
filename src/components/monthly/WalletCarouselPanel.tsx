@@ -25,10 +25,7 @@ import dynamic from 'next/dynamic';
 import type { CreditCardPaymentSubmitPayload } from '@/components/credit-cards/CreditCardPaymentDialog';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { SegmentedControl } from '@/components/segmented-control';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS, MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -631,8 +628,6 @@ export const WalletCarouselPanel = ({
         stretch
         variant="segment"
         triggerClassName="px-2"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       />
 
       {track.length === 0 ? (

@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import Link from 'next/link';
 import { Inbox, type LucideIcon } from 'lucide-react';
+import { MONTHLY_ICON_PILL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +23,7 @@ type EmptyStateProps = {
   };
 };
 
+/** Nothing in a list or card. A whole page with nothing to show uses `PageState`. */
 const EmptyState = ({
   message,
   description,
@@ -32,8 +34,8 @@ const EmptyState = ({
 }: EmptyStateProps) => {
   const body = (
     <>
-      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/60">
-        <Icon className="h-6 w-6 text-muted-foreground/60" data-icon="inline-start" />
+      <span className={cn(MONTHLY_ICON_PILL_CLASS, 'size-12')} aria-hidden>
+        <Icon className="size-6 text-muted-foreground" />
       </span>
       <p className="text-center text-sm font-medium text-foreground">{message}</p>
       {description ? (
@@ -46,8 +48,7 @@ const EmptyState = ({
     <Button
       type="button"
       variant={action.variant ?? 'default'}
-      size="sm"
-      className="mt-1"
+      className="mt-1 h-11 max-w-full md:h-9"
       asChild
     >
       <Link href={action.href}>{action.label}</Link>
@@ -56,8 +57,7 @@ const EmptyState = ({
     <Button
       type="button"
       variant={action.variant ?? 'default'}
-      size="sm"
-      className="mt-1"
+      className="mt-1 h-11 max-w-full md:h-9"
       onClick={action.onClick}
     >
       {action.label}

@@ -14,11 +14,7 @@ import {
 } from 'lucide-react';
 import { Money } from '@/components/money';
 import { SectionHeader } from '@/components/section-header';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { EASE_OUT, SPRING_PRESS } from '@/components/motion/ease';
 import { Tooltip } from '@/components/motion/tooltip';
 import {
@@ -790,8 +786,6 @@ export const MonthlyPaymentsCalendar = ({
         listClassName="w-full"
         stretch
         triggerClassName="px-2"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       />
 
       <div

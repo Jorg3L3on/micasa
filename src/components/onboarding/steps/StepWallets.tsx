@@ -250,7 +250,6 @@ function WalletRow({
                 <div className="flex min-w-0 max-sm:flex-1 sm:w-[8.5rem]">
                   <CurrencyInput
                     id={amountId}
-                    grouped
                     value={(isCredit ? wallet.creditLimit : wallet.initialBalance) || ''}
                     onChange={(value) => {
                       const amount = Number.isFinite(value) && value > 0 ? value : 0;

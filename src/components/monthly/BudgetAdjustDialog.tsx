@@ -206,7 +206,6 @@ export const BudgetAdjustDialog = ({
               onChange={(value) => setAmount(value)}
               disabled={submitting}
               enterKeyHint="done"
-              grouped
             />
             <div
               className="flex flex-wrap gap-2 px-3 py-2"

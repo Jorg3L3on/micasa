@@ -24,40 +24,50 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
   const hasScrolledRef = useRef(false);
 
   // Phones: keep the active chip in view, centred when the row allows it.
-  // Jump on first paint; glide on later route changes unless reduced motion.
+  // Jump on first paint and when the row changes size (rotation, fonts); glide
+  // on later route changes unless reduced motion.
   useLayoutEffect(() => {
     const row = chipRowRef.current;
-    const chip = row?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!row || !chip) return;
+    if (!row) return;
 
-    const rowRect = row.getBoundingClientRect();
-    const chipRect = chip.getBoundingClientRect();
-    const maxLeft = row.scrollWidth - row.clientWidth;
-    const target =
-      row.scrollLeft +
-      (chipRect.left - rowRect.left) -
-      (rowRect.width - chipRect.width) / 2;
-    const left = Math.max(0, Math.min(maxLeft, Math.round(target)));
+    const centreActiveChip = (animate: boolean) => {
+      const chip = row.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!chip) return;
+      const rowRect = row.getBoundingClientRect();
+      const chipRect = chip.getBoundingClientRect();
+      const maxLeft = row.scrollWidth - row.clientWidth;
+      const target =
+        row.scrollLeft +
+        (chipRect.left - rowRect.left) -
+        (rowRect.width - chipRect.width) / 2;
+      const left = Math.max(0, Math.min(maxLeft, Math.round(target)));
+      // Also when it is already there: a glide to another chip may be pending.
+      row.scrollTo({ left, behavior: animate ? 'smooth' : 'auto' });
+    };
 
     const reduceMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
-    const animate = hasScrolledRef.current && !reduceMotion;
+    centreActiveChip(hasScrolledRef.current && !reduceMotion);
     hasScrolledRef.current = true;
 
-    if (Math.abs(row.scrollLeft - left) < 1) return;
-    row.scrollTo({ left, behavior: animate ? 'smooth' : 'auto' });
+    let width = row.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      centreActiveChip(false);
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
   }, [pathname, isHouseContext]);
 
   return (
     <div className="space-y-5">
       {/* Mobile: horizontal chips */}
       <div className="relative lg:hidden">
-        <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-linear-to-r from-background to-transparent" />
-        <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-linear-to-l from-background to-transparent" />
         <div
           ref={chipRowRef}
-          className="flex gap-2 overflow-x-auto scrollbar-hide px-1 py-0.5"
+          className="-mx-1 flex gap-2 overflow-x-auto scrollbar-hide px-4 py-1 [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)]"
           role="navigation"
           aria-label="Secciones de configuración"
         >

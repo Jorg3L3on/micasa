@@ -7,11 +7,7 @@ import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh'
 import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { TabsContent } from '@/components/motion/tabs';
 import { SegmentedControl } from '@/components/segmented-control';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { LiquidityProjectionTab } from '@/components/wallets/liquidity/LiquidityProjectionTab';
 import { LiquidityDebtsTab } from '@/components/wallets/liquidity/LiquidityDebtsTab';
 import { PurchaseSimulatorTab } from '@/components/wallets/liquidity/purchase/PurchaseSimulatorTab';
@@ -75,8 +71,6 @@ export const LiquidityWorkspace = () => {
         )}
         wrapperClassName="min-w-0 flex-1"
         listClassName="w-full"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
         options={[
           {
             value: 'liquidez',

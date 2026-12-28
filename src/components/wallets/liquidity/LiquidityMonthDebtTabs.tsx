@@ -5,11 +5,7 @@ import { CalendarClock, Landmark } from 'lucide-react';
 import { TabsContent } from '@/components/motion/tabs';
 import { SegmentedControl } from '@/components/segmented-control';
 import { Badge } from '@/components/ui/badge';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { LiquidityMonthDebtItemsList } from '@/components/wallets/liquidity/LiquidityMonthDebtItemsList';
 import {
   monthDebtItemsTotal,
@@ -58,8 +54,6 @@ export const LiquidityMonthDebtTabs = ({
       )}
       wrapperClassName="min-w-0 flex-1"
       listClassName="w-full"
-      indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-      activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       options={[
         {
           value: 'payments',

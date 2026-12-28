@@ -20,13 +20,18 @@ import { Eye, EyeOff, Plus } from 'lucide-react';
 import type { CategoryOption } from '@/types/catalog';
 import { CategoryTreeRow } from '@/components/categories/CategoryTreeRow';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InCardTabs } from '@/components/glass/InCardTabs';
 import {
   useRegisterToolbarActions,
   type ToolbarOverflowItem,
 } from '@/context/toolbar-actions-context';
 import { cn } from '@/lib/utils';
 import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
+
+const CATEGORY_KIND_TABS = [
+  { value: 'expense', label: 'Gastos' },
+  { value: 'income', label: 'Ingresos' },
+] as const;
 
 export default function CategoriesPage() {
   const { context } = useFinanceContext();
@@ -261,24 +266,15 @@ export default function CategoriesPage() {
     <>
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Tabs
-            value={kindTab}
-            onValueChange={(value) => {
-              if (value === 'expense' || value === 'income') {
-                setKindTab(value);
-              }
-            }}
-            className="w-full max-w-[22rem] gap-0"
-          >
-            <TabsList
-              variant="segmented"
-              aria-label="Tipo de categoría"
-              className="w-full touch-manipulation"
-            >
-              <TabsTrigger value="expense">Gastos</TabsTrigger>
-              <TabsTrigger value="income">Ingresos</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <div className="w-full max-w-[22rem]">
+            <InCardTabs
+              label="Tipo de categoría"
+              showLabel={false}
+              value={kindTab}
+              onChange={setKindTab}
+              options={CATEGORY_KIND_TABS}
+            />
+          </div>
           {!loading && visibleCount > 0 ? (
             <p className="text-xs text-muted-foreground">
               {visibleCount} visibles

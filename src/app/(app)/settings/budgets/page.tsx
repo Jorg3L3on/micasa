@@ -85,9 +85,6 @@ const BUDGETS_VIEW_TABS: ReadonlyArray<{ value: BudgetsView; label: string }> = 
   { value: 'templates', label: 'Plantillas' },
 ];
 
-const MOTION_TABS_INDICATOR_CLASS =
-  'shadow-glow ring-1 ring-primary/35';
-
 const BUDGET_SORT_OPTIONS: ReadonlyArray<{ value: BudgetSort; label: string }> = [
   { value: 'attention', label: 'Urgencia' },
   { value: 'name', label: 'Nombre' },
@@ -803,7 +800,6 @@ export default function BudgetsPage() {
         ariaLabel="Vista de presupuestos"
         stretch
         className="mx-auto w-full max-w-[22rem]"
-        indicatorClassName={MOTION_TABS_INDICATOR_CLASS}
         options={BUDGETS_VIEW_TABS.map((tab) => ({
           value: tab.value,
           label: tab.label,
@@ -829,7 +825,6 @@ export default function BudgetsPage() {
                 ariaLabel="Estado de presupuestos"
                 stretch
                 className="w-full max-w-[22rem]"
-                indicatorClassName={MOTION_TABS_INDICATOR_CLASS}
                 options={BUDGET_STATUS_TABS.map((tab) => ({
                   value: tab.value,
                   label: tab.label,

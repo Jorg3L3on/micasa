@@ -92,7 +92,6 @@ function IncomeBlock({
               <div className="flex">
                 <CurrencyInput
                   id={amountId}
-                  grouped
                   value={income.amount || ''}
                   onChange={(value) =>
                     onChange({ amount: Number.isFinite(value) ? value : 0 })

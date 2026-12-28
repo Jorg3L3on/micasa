@@ -1,7 +1,7 @@
 'use client';
 
 import { SegmentedControl } from '@/components/segmented-control';
-import { AURA_TAB_INDICATOR_CLASS, GLASS_TAB_ACTIVE_LABEL_CLASS, GLASS_TAB_TRACK_CLASS } from '@/components/monthly/monthly-panel-shell';
+import { GLASS_TAB_TRACK_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { cn } from '@/lib/utils';
 
 /**
@@ -37,8 +37,6 @@ export const InCardTabs = <T extends string | number>({
       wrapperClassName="min-w-0 w-full flex-1"
       listClassName="min-w-full"
       triggerClassName="px-2 text-xs tabular-nums sm:text-sm"
-      indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-      activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
       overflowControls="fade"
       options={options.map((o) => ({ value: String(o.value), label: o.label, ariaLabel: o.ariaLabel }))}
     />

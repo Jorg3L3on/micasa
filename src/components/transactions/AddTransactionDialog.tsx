@@ -27,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { ToggleField } from '@/components/ui/toggle';
 import { useFinanceContext } from '@/context/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
@@ -346,17 +345,12 @@ export default function AddTransactionDialog({
         </OverlayErrorBanner>
       ) : null}
       <TransactionTypeSwitch value={tab} onChange={setTab} />
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value as TransactionTab)}
-        className="gap-4"
-      >
         {/* One column, not auto: the amount input would otherwise push past the sheet. */}
         <div className="grid grid-cols-1">
-        <TabsContent
-          value="expense"
-          forceMount
-          className="col-start-1 row-start-1 mt-0 outline-none data-[state=inactive]:pointer-events-none data-[state=inactive]:invisible"
+        <div
+          role="tabpanel"
+          aria-label="Gasto"
+          className={cn('col-start-1 row-start-1', tab !== 'expense' && 'pointer-events-none invisible')}
         >
           <Form {...expenseForm}>
             <div className="flex flex-col gap-3">
@@ -556,12 +550,12 @@ export default function AddTransactionDialog({
               ) : null}
             </div>
           </Form>
-        </TabsContent>
+        </div>
 
-        <TabsContent
-          value="income"
-          forceMount
-          className="col-start-1 row-start-1 mt-0 outline-none data-[state=inactive]:pointer-events-none data-[state=inactive]:invisible"
+        <div
+          role="tabpanel"
+          aria-label="Ingreso"
+          className={cn('col-start-1 row-start-1', tab !== 'income' && 'pointer-events-none invisible')}
         >
           <Form {...incomeForm}>
             <div className="flex flex-col gap-3">
@@ -697,9 +691,8 @@ export default function AddTransactionDialog({
               </div>
             </div>
           </Form>
-        </TabsContent>
         </div>
-      </Tabs>
+        </div>
       <Button
         type="button"
         onClick={handleSave}

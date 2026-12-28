@@ -125,6 +125,8 @@ export const WALLET_BRAND_HIT_LABEL_CLASS =
 
 export type ProviderCardTone = 'subtle' | 'wow' | 'calm' | 'list' | 'aura';
 export type ProviderCardScheme = 'light' | 'dark';
+/** `null` until the theme is known (server and first paint). */
+export type MaybeProviderCardScheme = ProviderCardScheme | null;
 
 const THEME_ADAPTIVE_TONES: ReadonlySet<ProviderCardTone> = new Set([
   'calm',
@@ -134,7 +136,7 @@ const THEME_ADAPTIVE_TONES: ReadonlySet<ProviderCardTone> = new Set([
 /** Calm/aura cards adapt to theme; wow/subtle stay dark plastic surfaces. */
 export const isProviderCardDarkSurface = (
   tone: ProviderCardTone,
-  scheme: ProviderCardScheme,
+  scheme: MaybeProviderCardScheme,
 ): boolean => !THEME_ADAPTIVE_TONES.has(tone) || scheme === 'dark';
 
 export type WalletAuraColors = {
@@ -200,21 +202,26 @@ export const getListToneCardStyle = (baseColor: string): CSSProperties => ({
   borderColor: rgba(baseColor, 0.28),
 });
 
+/**
+ * Inline style of a provider card, or undefined when the caller should draw
+ * its neutral face: no brand color, or an adaptive tone with the theme unknown.
+ */
 export const getProviderCardStyle = (
   providerIconKey?: string | null,
   fallbackType?: string,
   tone: ProviderCardTone = 'subtle',
-  scheme: ProviderCardScheme = 'dark',
+  scheme: MaybeProviderCardScheme = 'dark',
 ): CSSProperties | undefined => {
   const baseColor = getCardColor(providerIconKey, fallbackType);
   if (!baseColor) return undefined;
+  if (scheme === null && THEME_ADAPTIVE_TONES.has(tone)) return undefined;
 
   if (tone === 'list') {
     return getListToneCardStyle(baseColor);
   }
 
   if (tone === 'aura') {
-    return getAuraToneCardStyle(baseColor, scheme);
+    return getAuraToneCardStyle(baseColor, scheme ?? 'dark');
   }
 
   // Calm tone: even brand wash (no left accent stripe / corner bloom).
@@ -263,7 +270,8 @@ export const getProviderCardStyle = (
       radial-gradient(132% 96% at 8% 8%, ${rgba(baseColor, topBloomAlpha)} 0%, transparent 58%),
       radial-gradient(96% 82% at 88% 85%, ${rgba(baseColor, bottomBloomAlpha)} 0%, transparent 64%),
       linear-gradient(160deg, ${rgba('#ffffff', glossAlpha)} 0%, transparent 40%),
-      linear-gradient(128deg, #0f131c 0%, #141a26 55%, ${rgba(baseColor, coreAlpha)} 100%)
+      linear-gradient(128deg, #0f131c 0%, #141a26 55%, ${rgba(baseColor, coreAlpha)} 100%),
+      linear-gradient(#0f131c, #0f131c)
     `,
     borderColor: rgba(baseColor, borderAlpha),
     boxShadow: `

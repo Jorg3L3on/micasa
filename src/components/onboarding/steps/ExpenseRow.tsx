@@ -161,7 +161,6 @@ export function ExpenseRow({
             <div className="order-2 flex w-28 shrink-0 md:order-3 md:w-[120px]">
               <CurrencyInput
                 id={amountId}
-                grouped
                 value={expense.amount || ''}
                 onChange={(value) => onChange({ amount: Number.isFinite(value) ? value : 0 })}
                 placeholder="0.00"

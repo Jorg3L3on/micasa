@@ -2,13 +2,10 @@
 
 import { useId } from 'react';
 import { Minus, Plus, ShoppingBag } from 'lucide-react';
-import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { SegmentedControl } from '@/components/segmented-control';
-import { InCardTabs } from '@/components/wallets/liquidity/purchase/InCardTabs';
+import { InCardTabs } from '@/components/glass/InCardTabs';
+import { WalletSelect } from '@/components/glass/WalletSelect';
 import {
   AmountRow,
   DateStepper,
@@ -20,16 +17,6 @@ import {
 import { SectionHeader } from '@/components/section-header';
 import { Button } from '@/components/ui/button';
 import { CurrencyInput } from '@/components/ui/currency-input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { MSI_MONTH_OPTIONS } from '@/lib/finance/purchase-simulation/constants';
 import type { PurchaseSimulationResult, SimulationWallet } from '@/lib/finance/purchase-simulation/simulate';
 import { formatMoney } from '@/lib/money';
@@ -49,80 +36,6 @@ export const EXAMPLES: { label: string; patch: Partial<PurchaseDraft> }[] = [
   { label: 'Viaje de contado', patch: { name: 'Viaje', total: 15000, mode: 'contado' } },
   { label: 'Auto a crédito', patch: { name: 'Auto', total: 300000, mode: 'credito', lender: 'new', creditMonths: 48, rate: 13.9, down: null, extra: 2500 } },
 ];
-
-const walletInfo = (w: SimulationWallet) =>
-  w.isCard
-    ? [w.available != null ? `Disponible ${formatMoney(w.available)}` : null, w.cutoffDay ? `corte ${w.cutoffDay}` : 'sin día de corte', w.dueDay ? `pago ${w.dueDay}` : null]
-        .filter(Boolean)
-        .join(' · ')
-    : `Saldo ${formatMoney(w.balance ?? 0)}`;
-
-/** One select for every wallet choice: trigger shows the chosen one, the menu groups cards and cash/debit. */
-export const WalletSelect = ({
-  label,
-  wallets,
-  value,
-  onChange,
-  showInfo = true,
-  need = 0,
-}: {
-  label: string;
-  wallets: SimulationWallet[];
-  value: number | null;
-  onChange: (id: number) => void;
-  showInfo?: boolean;
-  /** Price the card has to hold: cards whose disponible is lower say "No alcanza". */
-  need?: number;
-}) => {
-  const id = useId();
-  const selected = wallets.find((w) => w.id === value) ?? null;
-  const cards = wallets.filter((w) => w.isCard);
-  const funding = wallets.filter((w) => !w.isCard);
-  const short = (w: SimulationWallet) => w.isCard && need > 0 && w.available != null && w.available < need;
-  const info = (w: SimulationWallet) =>
-    short(w) ? <span className="text-caption text-status-overdue">No alcanza · {walletInfo(w)}</span> : <span className="text-caption text-muted-foreground">{walletInfo(w)}</span>;
-  const item = (w: SimulationWallet) => (
-    <SelectItem key={w.id} value={String(w.id)} className="min-h-11 py-2">
-      <WalletProviderIcon providerIconKey={w.providerIconKey} className="size-6" showTooltipLabel={false} />
-      <span className="flex min-w-0 flex-col items-start">
-        <span className="truncate font-medium">{w.name}</span>
-        {info(w)}
-      </span>
-    </SelectItem>
-  );
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block px-1 text-xs font-medium text-muted-foreground">{label}</label>
-      <Select value={value != null ? String(value) : undefined} onValueChange={(v) => onChange(Number(v))}>
-        <SelectTrigger id={id} className="h-12 w-full rounded-xl border-border/60 bg-card px-3 data-[size=default]:h-12">
-          <SelectValue placeholder="Elige una billetera">
-            {selected ? (
-              <span className="flex min-w-0 items-center gap-2.5">
-                <WalletProviderIcon providerIconKey={selected.providerIconKey} className="size-6" showTooltipLabel={false} />
-                <span className="truncate text-sm font-semibold" title={selected.name}>{selected.name}</span>
-              </span>
-            ) : null}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent position="popper" className="max-h-80">
-          {cards.length > 0 ? (
-            <SelectGroup>
-              <SelectLabel>Tarjetas</SelectLabel>
-              {cards.map(item)}
-            </SelectGroup>
-          ) : null}
-          {funding.length > 0 ? (
-            <SelectGroup>
-              <SelectLabel>Efectivo y débito</SelectLabel>
-              {funding.map(item)}
-            </SelectGroup>
-          ) : null}
-        </SelectContent>
-      </Select>
-      {showInfo && selected ? <p className="mt-1.5 px-1">{info(selected)}</p> : null}
-    </div>
-  );
-};
 
 const MoneyRow = ({ label, value, onChange, trailing }: { label: string; value: number; onChange: (v: number) => void; trailing?: string }) => {
   const id = useId();
@@ -181,7 +94,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
         <GroupedRow label={C.name} htmlFor={nameId}>
           <input id={nameId} value={draft.name} onChange={(e) => onChange({ name: e.target.value })} placeholder={C.namePlaceholder} maxLength={120} className={OVERLAY_ROW_INPUT_CLASS} />
         </GroupedRow>
-        <AmountRow label={C.total} value={draft.total || ''} onChange={(v) => onChange({ total: v })} ariaLabel="Precio total en pesos" grouped />
+        <AmountRow label={C.total} value={draft.total || ''} onChange={(v) => onChange({ total: v })} ariaLabel="Precio total en pesos" />
         <div className="px-3 py-1.5">
           <DateStepper label={C.date} value={draft.date} onChange={(date) => onChange({ date })} />
         </div>
@@ -199,8 +112,6 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           wrapperClassName="min-w-0 flex-1"
           listClassName="w-full"
           triggerClassName="px-1.5 text-xs leading-tight sm:text-sm"
-          indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-          activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
           options={modes.map((m) => ({ value: m.id, label: m.label, ariaLabel: m.ariaLabel }))}
         />
       </div>

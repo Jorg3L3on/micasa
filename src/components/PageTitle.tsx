@@ -205,9 +205,10 @@ export function getPageTitle(pathname: string): {
   const pageTitles: Record<string, string> = {
     account: 'Cuenta',
     categories: 'Categorías',
+    oauth: 'Autorizar conexión',
   };
 
-  const pageTitle = pageTitles[segments[0]] || segments[0];
+  const pageTitle = pageTitles[segments[0]] ?? 'MiCasa';
   return { title: pageTitle, isHome: false, showBack };
 }
 

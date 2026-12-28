@@ -3,20 +3,12 @@
 import {
   Suspense,
   useCallback,
-  useEffect,
   useId,
-  useRef,
   useState,
-  type KeyboardEvent,
 } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type Transition,
-} from 'framer-motion';
+import { motion, useReducedMotion, type Transition } from 'framer-motion';
 import {
   ArrowDownCircle,
   ArrowUpCircle,
@@ -30,10 +22,16 @@ import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCapture
 import {
   GLASS_MENU_ICON_PILL_CLASS,
   GLASS_MENU_ITEM_CLASS,
-  GLASS_MENU_PANEL_CLASS,
+  MOBILE_DOCK_SHELL_CLASS,
   TOOLBAR_GLASS_ICON,
 } from '@/components/toolbar-glass';
-import { useSidebar } from '@/components/ui/sidebar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useAppShell } from '@/context/app-shell-context';
 import { DOCK_FLOAT_PADDING_CLASS } from '@/lib/ui/dock-clearance';
 import { cn } from '@/lib/utils';
 
@@ -43,22 +41,6 @@ const PILL_SPRING: Transition = {
   damping: 32,
   mass: 0.6,
 };
-
-const MENU_TRANSITION: Transition = {
-  type: 'spring',
-  stiffness: 420,
-  damping: 28,
-  mass: 0.7,
-};
-
-export const MOBILE_DOCK_SHELL_CLASS = cn(
-  'relative grid h-(--dock-bar-height) grid-cols-5 items-center overflow-hidden rounded-full',
-  'border border-black/10 bg-background/70 shadow-panel',
-  'supports-[backdrop-filter]:bg-background/45 backdrop-blur-2xl backdrop-saturate-180',
-  'dark:border-white/[0.12] dark:bg-[rgb(9_14_29/0.6)] dark:supports-[backdrop-filter]:bg-[rgb(9_14_29/0.4)] dark:shadow-panel',
-  'before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-black/20 before:to-transparent',
-  'dark:before:via-white/40',
-);
 
 type DockTab = {
   title: string;
@@ -134,10 +116,32 @@ const DockTabLink = ({
   );
 };
 
+const DockMenuItem = ({
+  icon: Icon,
+  title,
+  hint,
+  onSelect,
+}: {
+  icon: LucideIcon;
+  title: string;
+  hint: string;
+  onSelect: () => void;
+}) => (
+  <DropdownMenuItem className={GLASS_MENU_ITEM_CLASS} onSelect={onSelect}>
+    <span className={GLASS_MENU_ICON_PILL_CLASS} aria-hidden>
+      <Icon />
+    </span>
+    <span className="min-w-0">
+      <span className="block text-sm font-semibold">{title}</span>
+      <span className="block text-xs text-muted-foreground">{hint}</span>
+    </span>
+  </DropdownMenuItem>
+);
+
 function MobileBottomDockInner() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { setOpenMobile } = useSidebar();
+  const { setMoreOpen } = useAppShell();
   const quickCapture = useOptionalQuickCapture();
   const reduceMotion = useReducedMotion();
   const pillLayoutId = useId();
@@ -147,8 +151,6 @@ function MobileBottomDockInner() {
     setMenuPathname(pathname);
     setMenuOpen(false);
   }
-  const menuRef = useRef<HTMLDivElement>(null);
-  const plusRef = useRef<HTMLButtonElement>(null);
 
   const ownerParams = new URLSearchParams();
   const ownerType = searchParams.get('ownerType');
@@ -162,134 +164,19 @@ function MobileBottomDockInner() {
   const moreActive = !activeTab;
 
   const handleOpenMore = useCallback(() => {
-    setMenuOpen(false);
-    setOpenMobile(true);
-  }, [setOpenMobile]);
-
-  const handleToggleMenu = useCallback(() => {
-    setMenuOpen((open) => !open);
-  }, []);
-
-  const handleChooseExpense = useCallback(() => {
-    setMenuOpen(false);
-    quickCapture?.openExpense();
-  }, [quickCapture]);
-
-  const handleChooseIncome = useCallback(() => {
-    setMenuOpen(false);
-    quickCapture?.openIncome();
-  }, [quickCapture]);
-
-  const handleMoreKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      handleOpenMore();
-    }
-  };
-
-  const handlePlusKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      handleToggleMenu();
-    }
-  };
-
-  useEffect(() => {
-    if (!menuOpen) return;
-
-    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (menuRef.current?.contains(target)) return;
-      if (plusRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
+    setMoreOpen(true);
+  }, [setMoreOpen]);
 
   return (
     <nav
       aria-label="Navegación principal"
       data-testid="mobile-bottom-dock"
       className={cn(
-        'pointer-events-none fixed inset-x-0 bottom-0 z-50 px-3 md:hidden',
+        'pointer-events-none fixed inset-x-0 bottom-0 z-50 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] rail:hidden',
         DOCK_FLOAT_PADDING_CLASS,
       )}
     >
       <div className="pointer-events-auto relative mx-auto max-w-lg">
-        <AnimatePresence>
-          {menuOpen ? (
-            <motion.div
-              ref={menuRef}
-              role="menu"
-              aria-label="Agregar gasto o ingreso"
-              initial={
-                reduceMotion
-                  ? { opacity: 1, scale: 1 }
-                  : { opacity: 0, scale: 0.92, y: 8 }
-              }
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={
-                reduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.92, y: 8 }
-              }
-              transition={reduceMotion ? { duration: 0 } : MENU_TRANSITION}
-              className={cn(
-                'absolute bottom-[calc(100%+0.75rem)] left-1/2 z-10 w-[min(17.5rem,calc(100vw-1.5rem))] -translate-x-1/2',
-                GLASS_MENU_PANEL_CLASS,
-              )}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                aria-label="Agregar gasto"
-                className={GLASS_MENU_ITEM_CLASS}
-                onClick={handleChooseExpense}
-              >
-                <span className={GLASS_MENU_ICON_PILL_CLASS}>
-                  <ArrowDownCircle aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">Gasto</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Planear o marcar como pagado
-                  </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                aria-label="Agregar ingreso"
-                className={GLASS_MENU_ITEM_CLASS}
-                onClick={handleChooseIncome}
-              >
-                <span className={GLASS_MENU_ICON_PILL_CLASS}>
-                  <ArrowUpCircle aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">Ingreso</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Solo esta quincena
-                  </span>
-                </span>
-              </button>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
         <div className={MOBILE_DOCK_SHELL_CLASS}>
           <DockTabLink
             title={tabs[0].title}
@@ -309,30 +196,50 @@ function MobileBottomDockInner() {
           />
 
           <div className="relative flex min-w-0 flex-1 items-center justify-center">
-            <motion.button
-              ref={plusRef}
-              type="button"
-              aria-label="Agregar gasto o ingreso"
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              tabIndex={0}
-              onClick={handleToggleMenu}
-              onKeyDown={handlePlusKeyDown}
-              whileTap={reduceMotion ? undefined : { scale: 0.9 }}
-              className={cn(
-                TOOLBAR_GLASS_ICON,
-                'flex size-12 items-center justify-center active:scale-100',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-              )}
-            >
-              <motion.span
-                animate={{ rotate: menuOpen ? 45 : 0 }}
-                transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
-                className="flex"
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <motion.button
+                  type="button"
+                  aria-label="Agregar gasto o ingreso"
+                  whileTap={reduceMotion ? undefined : { scale: 0.9 }}
+                  className={cn(
+                    TOOLBAR_GLASS_ICON,
+                    'flex size-12 items-center justify-center active:scale-100 sm:size-12',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  )}
+                >
+                  <motion.span
+                    animate={{ rotate: menuOpen ? 45 : 0 }}
+                    transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
+                    className="flex"
+                  >
+                    <Plus className="size-6" aria-hidden />
+                  </motion.span>
+                </motion.button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="center"
+                sideOffset={18}
+                aria-label="Agregar gasto o ingreso"
+                className="w-[17.5rem]"
+                // The form that opens takes the focus.
+                onCloseAutoFocus={(event) => event.preventDefault()}
               >
-                <Plus className="size-6" aria-hidden />
-              </motion.span>
-            </motion.button>
+                <DockMenuItem
+                  icon={ArrowDownCircle}
+                  title="Gasto"
+                  hint="Planear o marcar como pagado"
+                  onSelect={() => quickCapture?.openExpense()}
+                />
+                <DockMenuItem
+                  icon={ArrowUpCircle}
+                  title="Ingreso"
+                  hint="Una sola vez"
+                  onSelect={() => quickCapture?.openIncome()}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           <DockTabLink
@@ -351,9 +258,7 @@ function MobileBottomDockInner() {
             <button
               type="button"
               aria-label="Más opciones de navegación"
-              tabIndex={0}
               onClick={handleOpenMore}
-              onKeyDown={handleMoreKeyDown}
               className={cn(
                 'relative z-0 flex h-14 min-h-11 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-caption font-medium transition-colors',
                 moreActive ? DOCK_ITEM_ACTIVE_CLASS : DOCK_ITEM_IDLE_CLASS,

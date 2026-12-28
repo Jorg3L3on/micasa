@@ -21,11 +21,7 @@ import FortnightCardPaymentsPanel from '@/components/planner/FortnightCardPaymen
 import { periodObligationPrefillAmount } from '@/lib/finance/card-period-obligation';
 import { panelSnapshotFromDueItem } from '@/lib/finance/card-period-surfaces';
 import FortnightLoanPaymentsPanel from '@/components/planner/FortnightLoanPaymentsPanel';
-import {
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-  AURA_TAB_INDICATOR_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
+import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1080,8 +1076,6 @@ export default function FortnightColumn({
           frameClassName="flex min-w-0 items-center"
           wrapperClassName="min-w-0 w-full flex-1"
           listClassName="min-w-full"
-          indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-          activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
           overflowControls="fade"
           options={[
             {

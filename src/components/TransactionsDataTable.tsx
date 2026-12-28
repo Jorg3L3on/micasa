@@ -25,6 +25,12 @@ import {
   useRegisterToolbarActions,
   useToolbarFiltersSelectOpenChange,
 } from '@/context/toolbar-actions-context';
+import {
+  GroupedRow,
+  OVERLAY_GROUPED_CARD_CLASS,
+  OVERLAY_ROW_TRIGGER_CLASS,
+  OVERLAY_SECONDARY_BUTTON_CLASS,
+} from '@/components/overlay/overlay-form';
 import { Money } from '@/components/money';
 import { STATUS_BADGE_CLASS, STATUS_SOFT_CLASS } from '@/lib/status-tone';
 import { formatMonthPhrase } from '@/lib/calendar-dates';
@@ -263,6 +269,7 @@ export default function TransactionsDataTable({
     () => [
       {
         accessorKey: 'date',
+        meta: { label: 'Fecha' },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Fecha" />
         ),
@@ -274,6 +281,7 @@ export default function TransactionsDataTable({
       },
       {
         accessorKey: 'description',
+        meta: { label: 'Descripción' },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Descripción" />
         ),
@@ -304,6 +312,7 @@ export default function TransactionsDataTable({
       },
       {
         accessorKey: 'amount',
+        meta: { label: 'Monto' },
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
@@ -396,9 +405,7 @@ export default function TransactionsDataTable({
       <ToolbarFiltersPortal>
         <div className="flex flex-col gap-4">
           <div>
-            <p className="mb-1.5 eyebrow text-muted-foreground">
-              Tipo
-            </p>
+            <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">Tipo</p>
             <div
               className="flex flex-wrap gap-2"
               role="group"
@@ -419,17 +426,14 @@ export default function TransactionsDataTable({
             </div>
           </div>
 
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-            <div className="min-w-0 flex-1">
-              <p className="mb-1.5 eyebrow text-muted-foreground">
-                Mes
-              </p>
+          <div className={OVERLAY_GROUPED_CARD_CLASS}>
+            <GroupedRow label="Mes">
               <Select
                 value={month || ALL_VALUE}
                 onValueChange={(v) => handleServerFilter('month', v)}
                 onOpenChange={handleFiltersSelectOpenChange}
               >
-                <SelectTrigger className="w-full" aria-label="Filtrar por mes">
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por mes">
                   <SelectValue placeholder="Mes" />
                 </SelectTrigger>
                 <SelectContent>
@@ -441,17 +445,14 @@ export default function TransactionsDataTable({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="mb-1.5 eyebrow text-muted-foreground">
-                Año
-              </p>
+            </GroupedRow>
+            <GroupedRow label="Año">
               <Select
                 value={year || ALL_VALUE}
                 onValueChange={(v) => handleServerFilter('year', v)}
                 onOpenChange={handleFiltersSelectOpenChange}
               >
-                <SelectTrigger className="w-full" aria-label="Filtrar por año">
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por año">
                   <SelectValue placeholder="Año" />
                 </SelectTrigger>
                 <SelectContent>
@@ -463,90 +464,77 @@ export default function TransactionsDataTable({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-          </div>
-
-          {month && year ? (
-            <div>
-              <p className="mb-1.5 eyebrow text-muted-foreground">
-                Quincena
-              </p>
-              <Select
-                value={period || ALL_VALUE}
-                onValueChange={(v) => handleServerFilter('period', v)}
-                onOpenChange={handleFiltersSelectOpenChange}
-              >
-                <SelectTrigger className="w-full" aria-label="Filtrar por quincena">
-                  <SelectValue placeholder="Quincena" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_VALUE}>Ambas quincenas</SelectItem>
-                  <SelectItem value="FIRST">Primera quincena</SelectItem>
-                  <SelectItem value="SECOND">Segunda quincena</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-
-          {categories.length > 0 ? (
-            <div>
-              <p className="mb-1.5 eyebrow text-muted-foreground">
-                Categoría
-              </p>
-              <Select
-                value={categoryFilter}
-                onValueChange={setCategoryFilter}
-                onOpenChange={handleFiltersSelectOpenChange}
-              >
-                <SelectTrigger className="w-full" aria-label="Filtrar por categoría">
-                  <SelectValue placeholder="Categoría" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_VALUE}>Todas las categorías</SelectItem>
-                  {categories.map(({ name, icon }) => (
-                    <SelectItem key={name} value={name}>
-                      {formatCategoryLabel(name, icon)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-
-          {paymentMethods.length > 0 ? (
-            <div>
-              <p className="mb-1.5 eyebrow text-muted-foreground">
-                Método de pago
-              </p>
-              <Select
-                value={paymentMethodFilter}
-                onValueChange={setPaymentMethodFilter}
-                onOpenChange={handleFiltersSelectOpenChange}
-              >
-                <SelectTrigger
-                  className="w-full"
-                  aria-label="Filtrar por método de pago"
+            </GroupedRow>
+            {month && year ? (
+              <GroupedRow label="Quincena">
+                <Select
+                  value={period || ALL_VALUE}
+                  onValueChange={(v) => handleServerFilter('period', v)}
+                  onOpenChange={handleFiltersSelectOpenChange}
                 >
-                  <SelectValue placeholder="Método de pago" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_VALUE}>Todos los métodos</SelectItem>
-                  {paymentMethods.map((pm) => (
-                    <SelectItem key={pm} value={pm}>
-                      {pm}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
+                  <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por quincena">
+                    <SelectValue placeholder="Quincena" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>Ambas quincenas</SelectItem>
+                    <SelectItem value="FIRST">Primera quincena</SelectItem>
+                    <SelectItem value="SECOND">Segunda quincena</SelectItem>
+                  </SelectContent>
+                </Select>
+              </GroupedRow>
+            ) : null}
+            {categories.length > 0 ? (
+              <GroupedRow label="Categoría">
+                <Select
+                  value={categoryFilter}
+                  onValueChange={setCategoryFilter}
+                  onOpenChange={handleFiltersSelectOpenChange}
+                >
+                  <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por categoría">
+                    <SelectValue placeholder="Categoría" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>Todas las categorías</SelectItem>
+                    {categories.map(({ name, icon }) => (
+                      <SelectItem key={name} value={name}>
+                        {formatCategoryLabel(name, icon)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </GroupedRow>
+            ) : null}
+            {paymentMethods.length > 0 ? (
+              <GroupedRow label="Método">
+                <Select
+                  value={paymentMethodFilter}
+                  onValueChange={setPaymentMethodFilter}
+                  onOpenChange={handleFiltersSelectOpenChange}
+                >
+                  <SelectTrigger
+                    className={OVERLAY_ROW_TRIGGER_CLASS}
+                    aria-label="Filtrar por método de pago"
+                  >
+                    <SelectValue placeholder="Método de pago" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>Todos los métodos</SelectItem>
+                    {paymentMethods.map((pm) => (
+                      <SelectItem key={pm} value={pm}>
+                        {pm}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </GroupedRow>
+            ) : null}
+          </div>
 
           {hasActiveFilters ? (
             <Button
               type="button"
-              variant="ghost"
-              size="sm"
-              className="h-9 shrink-0 self-start text-muted-foreground"
+              variant="outline"
+              className={OVERLAY_SECONDARY_BUTTON_CLASS}
               onClick={handleClearAllFilters}
               aria-label="Limpiar filtros de movimientos"
             >
@@ -558,13 +546,12 @@ export default function TransactionsDataTable({
 
       <div
         className={cn(
-          'max-w-full overflow-hidden rounded-xl border border-border/60 bg-card shadow-card transition-opacity',
+          'min-w-0 max-w-full transition-opacity',
           pages.loading && 'opacity-60 delay-150',
         )}
         aria-busy={pages.loading}
       >
         <DataTable
-          embedded
           data={pages.complete ? filteredTransactions : pages.rows}
           columns={columns}
           sorting={sorting}

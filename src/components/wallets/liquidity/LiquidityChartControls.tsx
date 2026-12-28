@@ -4,10 +4,6 @@ import { Undo2 } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { SegmentedControl } from '@/components/segmented-control';
 import {
-  AURA_TAB_INDICATOR_CLASS,
-  GLASS_TAB_ACTIVE_LABEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
-import {
   formatCustomChartRangeLabel,
   LIQUIDITY_CHART_RANGE_OPTIONS,
   type LiquidityChartRangeId,
@@ -87,8 +83,6 @@ export const LiquidityRangeToggle = ({
         stretch
         wrapperClassName="min-w-0 flex-1"
         listClassName="w-full"
-        indicatorClassName={AURA_TAB_INDICATOR_CLASS}
-        activeLabelClassName={GLASS_TAB_ACTIVE_LABEL_CLASS}
         triggerClassName="px-2.5"
         options={options}
       />

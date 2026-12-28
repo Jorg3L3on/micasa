@@ -3,13 +3,14 @@ import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
 /**
- * Custom type-scale sizes from `@theme` (`text-display`, `text-title`, …).
- * Without this group, tailwind-merge treats them as text colors and drops
- * them next to `text-foreground`.
+ * Names from `@theme` that tailwind-merge does not know: the type scale
+ * (`text-display`, `text-title`, …), which it would take for text colors and
+ * drop next to `text-foreground`, and the `rounded-face` radius.
  */
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
+      rounded: [{ rounded: ['face'] }],
       'font-size': [
         {
           text: ['display', 'title', 'section', 'body', 'caption', 'eyebrow'],

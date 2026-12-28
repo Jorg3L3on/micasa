@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -38,7 +39,6 @@ import { ToolbarFiltersControl } from '@/components/toolbar-filters-control';
 import {
   GLASS_MENU_ICON_PILL_CLASS,
   GLASS_MENU_ITEM_CLASS,
-  GLASS_MENU_PANEL_CLASS,
   TOOLBAR_GLASS_CANCEL,
   TOOLBAR_GLASS_FIELD,
   TOOLBAR_GLASS_GROUP,
@@ -63,6 +63,14 @@ const takeoverTransition = {
 };
 
 const TITLE_GAP_PX = 8;
+
+/** The list is filtered by a text while the field is closed. */
+const SEARCH_APPLIED_CLASS =
+  'border-primary/35 bg-primary/15 text-foreground dark:border-primary/45 dark:bg-primary/25';
+
+/** Side padding that also clears the notch in landscape. */
+const BAR_PADDING_CLASS =
+  'pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))]';
 
 function ToolbarIconButton({
   label,
@@ -117,6 +125,7 @@ export default function AppHeaderToolbar() {
   const idleBarRef = useRef<HTMLDivElement>(null);
   const leftClusterRef = useRef<HTMLDivElement>(null);
   const rightClusterRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const [titleStyle, setTitleStyle] = useState<CSSProperties>({
     left: '50%',
     maxWidth: '40%',
@@ -168,7 +177,10 @@ export default function AppHeaderToolbar() {
     const start = leftRect.right - barRect.left + TITLE_GAP_PX;
     const end = rightRect.left - barRect.left - TITLE_GAP_PX;
     const maxWidth = Math.max(0, end - start);
-    const center = start + maxWidth / 2;
+    // Centered on the screen; a side cluster only pushes it as far as it must.
+    const heading = titleRef.current?.firstElementChild;
+    const half = Math.min(heading?.scrollWidth ?? maxWidth, maxWidth) / 2;
+    const center = Math.min(Math.max(barRect.width / 2, start + half), end - half);
 
     setTitleStyle({
       left: center,
@@ -186,6 +198,7 @@ export default function AppHeaderToolbar() {
     if (idleBarRef.current) ro.observe(idleBarRef.current);
     if (leftClusterRef.current) ro.observe(leftClusterRef.current);
     if (rightClusterRef.current) ro.observe(rightClusterRef.current);
+    if (titleRef.current) ro.observe(titleRef.current);
     window.addEventListener('resize', updateTitlePosition);
     return () => {
       ro.disconnect();
@@ -231,13 +244,22 @@ export default function AppHeaderToolbar() {
     router.push(homeHref);
   };
 
-  const dismissSearch = useCallback(() => {
+  /** Leaves the field; the text stays applied and the search icon says so. */
+  const leaveSearch = useCallback(() => {
     filters?.onOpenChange(false);
     setSearchMode(false);
   }, [filters, setSearchMode]);
 
+  /** Cancelar and Escape also drop the text. */
+  const cancelSearch = () => {
+    search?.onChange('');
+    leaveSearch();
+  };
+
   const openSearch = useCallback(() => {
-    setSearchMode(true);
+    // iPhone only opens the keyboard when the focus happens inside the tap.
+    flushSync(() => setSearchMode(true));
+    searchInputRef.current?.focus();
   }, [setSearchMode]);
 
   const handleSearchChromeBlur = (event: FocusEvent<HTMLDivElement>) => {
@@ -251,7 +273,7 @@ export default function AppHeaderToolbar() {
       if (filters?.open) return;
       const active = document.activeElement;
       if (active && searchChromeRef.current?.contains(active)) return;
-      dismissSearch();
+      leaveSearch();
     }, 0);
   };
 
@@ -286,7 +308,7 @@ export default function AppHeaderToolbar() {
         sideOffset={8}
         className={
           hasRichOverflow
-            ? cn(GLASS_MENU_PANEL_CLASS, 'w-[min(17.5rem,calc(100vw-1.5rem))]')
+            ? 'w-[17.5rem]'
             : 'w-52'
         }
       >
@@ -298,7 +320,7 @@ export default function AppHeaderToolbar() {
               disabled={item.disabled}
               className={cn(
                 GLASS_MENU_ITEM_CLASS,
-                'cursor-pointer focus:bg-muted/40',
+                'cursor-pointer',
               )}
               variant={item.destructive ? 'destructive' : 'default'}
             >
@@ -385,11 +407,13 @@ export default function AppHeaderToolbar() {
     </div>
   ) : null;
 
+  const appliedSearch = search?.value.trim() ?? '';
   const idleSearchPill = search ? (
     isMobile ? (
       <ToolbarIconButton
-        label={search.placeholder ?? 'Buscar'}
+        label={appliedSearch ? `Buscar. Aplicado: ${appliedSearch}` : (search.placeholder ?? 'Buscar')}
         onClick={openSearch}
+        className={appliedSearch ? SEARCH_APPLIED_CLASS : undefined}
       >
         <Search data-icon="inline-start" />
       </ToolbarIconButton>
@@ -397,14 +421,18 @@ export default function AppHeaderToolbar() {
       <Button
         type="button"
         variant="ghost"
-        className={cn(TOOLBAR_GLASS_SEARCH_PILL, 'justify-start font-normal')}
+        className={cn(
+          TOOLBAR_GLASS_SEARCH_PILL,
+          'justify-start font-normal',
+          appliedSearch && SEARCH_APPLIED_CLASS,
+        )}
         aria-label={search.placeholder ?? 'Buscar'}
         onClick={openSearch}
         onFocus={openSearch}
       >
         <Search className="size-5 shrink-0" data-icon="inline-start" />
         <span className="truncate text-body">
-          {search.value.trim() || search.placeholder || 'Buscar'}
+          {appliedSearch || search.placeholder || 'Buscar'}
         </span>
       </Button>
     )
@@ -422,7 +450,7 @@ export default function AppHeaderToolbar() {
             key="search-takeover"
             ref={searchChromeRef}
             role="search"
-            className="absolute inset-0 flex items-center gap-2 px-3 sm:px-5"
+            className={cn('absolute inset-0 flex items-center gap-2', BAR_PADDING_CLASS)}
             onBlur={handleSearchChromeBlur}
             initial={
               reduceMotion ? { opacity: 1 } : { opacity: 0, x: 10 }
@@ -435,7 +463,9 @@ export default function AppHeaderToolbar() {
               type="button"
               variant="ghost"
               className={TOOLBAR_GLASS_CANCEL}
-              onClick={dismissSearch}
+              // Keep the focus in the field, or its blur closes the search first.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={cancelSearch}
             >
               Cancelar
             </Button>
@@ -452,13 +482,14 @@ export default function AppHeaderToolbar() {
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.preventDefault();
-                    dismissSearch();
+                    cancelSearch();
                   }
                 }}
                 className={cn(TOOLBAR_GLASS_FIELD, 'shadow-none')}
                 aria-label={search.placeholder ?? 'Buscar'}
                 type="text"
                 inputMode="search"
+                enterKeyHint="search"
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -472,7 +503,7 @@ export default function AppHeaderToolbar() {
           <motion.div
             key="toolbar-idle"
             ref={idleBarRef}
-            className="absolute inset-0 flex items-center gap-2 px-3 sm:px-5"
+            className={cn('absolute inset-0 flex items-center gap-2', BAR_PADDING_CLASS)}
             initial={
               reduceMotion ? { opacity: 1 } : { opacity: 0, x: -8 }
             }
@@ -484,12 +515,14 @@ export default function AppHeaderToolbar() {
               ref={leftClusterRef}
               className="z-10 flex min-w-0 shrink-0 items-center gap-0.5"
             >
-              {/* Desktop only: mobile keeps the switcher in the Más sheet. */}
-              {isMobile ? null : (
-                <div className="mr-1.5 hidden min-w-0 md:flex">
-                  <Suspense fallback={<TeamSwitcherShell variant="header" />}>
+              {/* A detail page belongs to one owner: on phones Back takes the slot. */}
+              {isMobile && showBack ? null : (
+                <div className="flex min-w-0 md:mr-1.5">
+                  <Suspense
+                    fallback={<TeamSwitcherShell variant={isMobile ? 'compact' : 'header'} />}
+                  >
                     <TeamSwitcher
-                      variant="header"
+                      variant={isMobile ? 'compact' : 'header'}
                       accountHref={accountHref}
                     />
                   </Suspense>
@@ -523,7 +556,7 @@ export default function AppHeaderToolbar() {
                 <>
                   <Separator
                     orientation="vertical"
-                    className="mx-1.5 shrink-0 bg-border/50 data-[orientation=vertical]:h-5 dark:bg-white/15"
+                    className="mx-1.5 hidden shrink-0 bg-border/50 data-[orientation=vertical]:h-5 md:block dark:bg-white/15"
                   />
                   <ToolbarIconButton
                     label={
@@ -543,10 +576,10 @@ export default function AppHeaderToolbar() {
 
             {/* Optical center between left chrome and right actions */}
             <div
-              className="pointer-events-none absolute top-1/2 z-0 -translate-x-1/2 -translate-y-1/2"
+              className="pointer-events-none absolute top-1/2 z-0 w-max -translate-x-1/2 -translate-y-1/2"
               style={titleStyle}
             >
-              <div className="min-w-0 truncate text-center">
+              <div ref={titleRef} className="min-w-0 truncate text-center">
                 <PageTitle />
               </div>
             </div>

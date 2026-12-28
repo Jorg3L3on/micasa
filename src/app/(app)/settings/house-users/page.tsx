@@ -143,6 +143,7 @@ export default function HouseUsersPage() {
     const base: ColumnDef<HouseUserItem>[] = [
       {
         accessorKey: 'name',
+        meta: { label: 'Nombre' },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Nombre" />
         ),
