@@ -31,6 +31,7 @@ describe('mapPendingCardDueToTransactionRow', () => {
 
     expect(row).toMatchObject({
       id: -8,
+      statement_due_date: '2026-09-29',
       description: 'Pago tarjeta: Tarjeta del hogar',
       amount: 2100,
       planning_row_kind: 'card_payment',

@@ -25,7 +25,7 @@ import {
   getLiquidityProjection,
 } from '@/lib/finance/liquidity-projection.service';
 import {
-  listLoanPaymentsDueInPlannerMonth,
+  listLoanPaymentsDueInMonth,
   listLoanPaymentsForPlannerMonth,
 } from '@/lib/finance/loan.service';
 import {
@@ -476,7 +476,7 @@ const listOverdueLoanCommitments = async (
 };
 
 /**
- * Unified upcoming commitments for a planner month.
+ * Unified upcoming commitments for a civil month: each one in the month of its day.
  *
  * Per card/date: sum(MSI plan cuotas in month) + leftover revolving (resto al
  * corte). Never drop MSI because a leftover revolving row exists; never stack
@@ -496,7 +496,7 @@ export async function listUpcomingCommitmentsForMonth(
   const [cardDue, planPayments, loanPayments] = await Promise.all([
     listCardDuesAroundMonth(ownerFilter, year, month),
     listPendingPlanPayments(ownerFilter, year, month),
-    listLoanPaymentsDueInPlannerMonth(ownerFilter, year, month),
+    listLoanPaymentsDueInMonth(ownerFilter, year, month),
   ]);
 
   const msiByWalletDate = sumMsiByWalletDate(planPayments);
@@ -554,7 +554,7 @@ export async function listUpcomingCommitmentsForMonth(
 
   items.push(
     ...loanCommitments(
-      [...loanPayments.first, ...loanPayments.second].filter(
+      loanPayments.filter(
         (payment) =>
           payment.status === 'SCHEDULED' && !(options.skipOverdueLoans && isOverdueLoan(payment)),
       ),

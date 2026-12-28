@@ -33,6 +33,7 @@ import { resolvePaymentCategoryId } from '@/lib/finance/payment-category';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import {
   getCalendarFortnightRefForYmd,
+  getDaysInCalendarMonth,
   getFortnightYmdBounds,
   ymdFallsInFortnight,
 } from '@/lib/fortnight-calendar';
@@ -956,6 +957,21 @@ export async function listLoanPaymentsDueInPlannerMonth(
       ymdFallsInFortnight(payment.dueDate, year, month, 'SECOND'),
     ),
   };
+}
+
+/** Loan payments due on a day of this civil month, its last day included. */
+export function listLoanPaymentsDueInMonth(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<LoanDuePaymentItem[]> {
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  return queryPlannerLoanPayments(ownerFilter, {
+    due_date: {
+      gte: parseDateOnly(`${monthKey}-01`),
+      lte: parseDateOnly(`${monthKey}-${getDaysInCalendarMonth(year, month)}`),
+    },
+  });
 }
 
 async function listLoanPaymentsForPlannerMonthImpl(

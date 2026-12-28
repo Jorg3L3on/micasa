@@ -78,6 +78,8 @@ export type TransactionRow = {
   type?: 'income' | 'expense';
   is_paid: boolean;
   due_day?: number | null;
+  /** Card statement still to pay: its due date. `date` can be the day of one of its cuotas. */
+  statement_due_date?: string;
   /** Civil day the expense was marked paid. Empty while it is still pending. */
   paid_at?: string | null;
 };

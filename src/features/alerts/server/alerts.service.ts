@@ -11,7 +11,7 @@ import { partitionLoanPaymentsForPlanningTotals } from '@/lib/finance/planning-p
 import { aggregateLoanPaymentsForFortnights } from '@/lib/finance/loan.service';
 import { summarizeOverdueLoans } from '@/lib/finance/lender-alert-copy';
 import * as alertsQueries from './alerts.queries';
-import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
+import { dueYmdInFortnight, getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import type {
   AlertsResponse,
   FinanceAlert,
@@ -85,7 +85,9 @@ const buildAlerts = (input: {
       const fort = e.fortnight;
       const dueDay = e.due_day ?? null;
       if (!dueDay || !fort) return null;
-      const dueYmd = `${fort.year}-${String(fort.month).padStart(2, '0')}-${String(Math.min(dueDay, 28)).padStart(2, '0')}`;
+      // As in the Panel: a day outside the expense's quincena is no date, so it is never late.
+      const dueYmd = dueYmdInFortnight(dueDay, fort.year, fort.month, fort.period);
+      if (!dueYmd) return null;
       return {
         amount: Number(e.amount),
         is_paid: e.is_paid,
