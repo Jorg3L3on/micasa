@@ -2,6 +2,8 @@ import {
   endOfCalendarDay,
   formatCalendarDate,
   startOfCalendarDay,
+  wallClockDay,
+  wallClockDayRange,
 } from '@/lib/calendar-dates';
 import { expenseEffectiveDate, whereExpenseEffectiveBetween } from '@/lib/finance/expense-effective-date';
 import { formatCardPaymentDescription } from '@/lib/finance/planning-credit-card-payments';
@@ -68,7 +70,7 @@ export const mapCardPaymentToWalletMovement = (
   walletId: number,
 ): WalletMovement | null => {
   const amount = toNumber(payment.amount);
-  const date = toISODate(payment.paid_at);
+  const date = wallClockDay(payment.paid_at);
 
   if (payment.source_wallet_id === walletId) {
     return {
@@ -223,7 +225,7 @@ export async function listWalletMovements(
           { source_wallet_id: walletId },
           { credit_card_wallet_id: walletId },
         ],
-        paid_at: { gte: fromDate, lte: toDate },
+        paid_at: wallClockDayRange(fromDate, toDate),
       },
       include: {
         credit_card_wallet: { select: { name: true } },

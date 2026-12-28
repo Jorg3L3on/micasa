@@ -42,9 +42,6 @@ export type MonthOutstandingSnapshot = {
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
-export const calendarMonthKeyFromDate = (date: Date): string =>
-  formatCalendarDate(date).slice(0, 7);
-
 export const loanRemainingAtAsOf = (
   payments: readonly LoanPaymentSnapshot[],
   asOfYmd: string,

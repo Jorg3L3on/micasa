@@ -1,11 +1,12 @@
 import prisma from '@/lib/prisma';
 import { PaymentMethodType, type Prisma } from '@/generated/prisma/client';
 import {
-  formatCalendarDate,
   parseCalendarDate,
   todayCalendarDate,
   startOfCalendarDay,
   endOfCalendarDay,
+  wallClockDay,
+  wallClockDayRange,
 } from '@/lib/calendar-dates';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type {
@@ -62,11 +63,11 @@ const mapRow = (row: {
 }): CreditCardScheduledPaymentItem => ({
   id: row.id,
   creditCardWalletId: row.credit_card_wallet_id,
-  dueDate: formatCalendarDate(row.due_date),
+  dueDate: wallClockDay(row.due_date),
   amount: decimalToNumber(row.amount),
   label: row.label,
   status: row.status,
-  paidAt: row.paid_at ? formatCalendarDate(row.paid_at) : null,
+  paidAt: row.paid_at ? wallClockDay(row.paid_at) : null,
 });
 
 async function assertCreditCardWallet(
@@ -297,7 +298,7 @@ export async function listScheduledPaymentsForPlannerMonth(
     where: {
       ...ownerFilter,
       status: 'SCHEDULED',
-      due_date: { gte: from, lte: to },
+      due_date: wallClockDayRange(from, to),
       credit_card_wallet: {
         active: true,
         type: { in: creditCardWalletTypes },

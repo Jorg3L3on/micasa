@@ -3,6 +3,8 @@ import {
   formatCalendarDate,
   parseDateOnly,
   startOfCalendarDay,
+  wallClockDay,
+  wallClockDayRange,
 } from '@/lib/calendar-dates';
 import { LoanPaymentStatus, PaymentMethodType } from '@/generated/prisma/client';
 import { listWalletMovements } from '@/lib/finance/wallet-movements';
@@ -13,7 +15,6 @@ import {
 } from '@/lib/finance/liquidity-chart-range';
 import {
   buildMonthOutstandingSnapshot,
-  calendarMonthKeyFromDate,
   type DebtWalletSnapshot,
   type LoanPaymentSnapshot,
   type MonthOutstandingSnapshot,
@@ -53,7 +54,7 @@ export const loadHistoricalOutstandingByMonth = async (
     prisma.creditCardPayment.findMany({
       where: {
         ...ownerFilter,
-        paid_at: { gte: rangeFrom, lte: rangeTo },
+        paid_at: wallClockDayRange(rangeFrom, rangeTo),
       },
       select: {
         amount: true,
@@ -153,7 +154,7 @@ export const loadHistoricalOutstandingByMonth = async (
 
   const cardPaymentsByMonth = new Map<string, Map<number, number>>();
   for (const payment of cardPayments) {
-    const monthKey = calendarMonthKeyFromDate(payment.paid_at);
+    const monthKey = wallClockDay(payment.paid_at).slice(0, 7);
     const walletMap = cardPaymentsByMonth.get(monthKey) ?? new Map<number, number>();
     walletMap.set(
       payment.credit_card_wallet_id,

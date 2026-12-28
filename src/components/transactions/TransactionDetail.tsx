@@ -178,7 +178,11 @@ export const TransactionDetail = ({
             onOpenChange={closeWhenDone}
             onConfirm={handleDelete}
             title="Eliminar gasto"
-            description="El gasto se borra y el saldo de su billetera se ajusta. No se puede deshacer."
+            description={
+              row.movesWallet
+                ? 'El gasto se borra y el saldo de su billetera se ajusta. No se puede deshacer.'
+                : 'El gasto se borra. No se descontó de una billetera, así que ningún saldo cambia. No se puede deshacer.'
+            }
             itemName={row.description}
             error={error}
           />

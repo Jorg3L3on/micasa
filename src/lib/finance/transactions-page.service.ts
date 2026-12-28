@@ -160,6 +160,7 @@ const matchingRowsSql = (owner: OwnerFilter, query: TransactionsPageQuery) => {
 };
 
 type PageSqlRow = {
+  moves_wallet: boolean;
   total: number;
   kind: number | null;
   id: number;
@@ -198,6 +199,7 @@ const queryTransactions = async (
     page AS (${pageSql(query, whole)})
     SELECT t.total, page.tx_kind AS kind, page.tx_id AS id, to_char(page.tx_day, 'YYYY-MM-DD') AS date,
            coalesce(e.description, i.source) AS description, coalesce(e.amount, i.amount) AS amount,
+           coalesce(e.wallet_debited AND e.wallet_id IS NOT NULL, false) AS moves_wallet,
            c.name AS category, c.icon AS category_icon,
            CASE WHEN page.tx_kind = 0 THEN ${EXPENSE_METHOD} ELSE ${INCOME_METHOD} END AS payment_method
       FROM (SELECT count(*)::int AS total FROM tx) t
@@ -222,6 +224,7 @@ const queryTransactions = async (
         categoryIcon: row.category_icon,
         paymentMethod: row.payment_method,
         type: row.kind === 0 ? 'expense' : 'income',
+        movesWallet: row.moves_wallet,
       })),
   };
 };

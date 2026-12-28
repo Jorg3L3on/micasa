@@ -256,6 +256,12 @@ export const wallClockDayRange = (start: Date, end: Date): InclusiveDateRange =>
   lte: new Date(parseDateOnly(formatCalendarDate(end)).getTime() + 86_400_000 - 1),
 });
 
+/**
+ * Civil day of one of those columns. An imported card payment is stored at
+ * 00:00, so {@link formatCalendarDate} would show it on the day before.
+ */
+export const wallClockDay = (stored: Date): string => formatDateOnly(stored);
+
 export const isInDateRange = (value: Date, range: InclusiveDateRange): boolean =>
   value.getTime() >= range.gte.getTime() && value.getTime() <= range.lte.getTime();
 
