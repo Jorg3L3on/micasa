@@ -1,34 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DB_URL, auditRowsSince, closeTestPool, testPool, type AuditRow } from './db-test-utils'
 
-// The PDF layer is out of scope here: the parser returns two purchases.
-vi.mock('@/lib/server/credit-card-statement/parse-mercado-pago-statement', async (importOriginal) => {
-  const original = await importOriginal<object>()
-  return {
-    ...original,
-    extractMercadoPagoStatementText: vi.fn(async () => 'Estado de cuenta Mercado Pago '.repeat(4)),
-    parseMercadoPagoStatementText: vi.fn(() => ({
-      accountNumber: '1234',
-      statementIssueDate: new Date('2026-09-20T18:00:00Z'),
-      statementYear: 2026,
-      periodStart: new Date('2026-08-21T18:00:00Z'),
-      periodEnd: new Date('2026-09-20T18:00:00Z'),
-      totalDue: 350,
-      movements: [
-        { rawLine: 'a', day: 2, month: 9, description: 'Compra en OXXO', amount: 150, paymentDate: new Date('2026-09-02T18:00:00Z') },
-        { rawLine: 'b', day: 5, month: 9, description: 'Compra en Farmacia', amount: 200, paymentDate: new Date('2026-09-05T18:00:00Z') },
-      ],
-      warnings: [],
-    })),
-  }
-})
-
 /**
- * Statement import and its rollback are each one labelled batch: every audit
- * row they produce shares the request's batch_id and the label.
+ * Undoing a statement import is one labelled batch: every audit row it produces
+ * shares the request's batch_id and the label.
  */
-describe.skipIf(!DB_URL)('statement import batches (DB)', () => {
+describe.skipIf(!DB_URL)('statement import rollback batch (DB)', () => {
   let prisma: typeof import('@/lib/prisma').default
   let audit: typeof import('@/lib/server/audit/audit-context')
   let userId = 0
@@ -74,43 +52,37 @@ describe.skipIf(!DB_URL)('statement import batches (DB)', () => {
     expect(rows.some((r) => r.metadata?.missing_actor)).toBe(false)
   }
 
-  it('an import and its rollback are each one labelled batch', async () => {
-    const { importStatementPdf } = await import('@/lib/server/credit-card-statement/statement-import.service')
+  it('a rollback is one labelled batch', async () => {
+    const { writeStatementImport } = await import('./statement-import-fixture')
     const { rollbackCreditCardStatementImport } = await import(
       '@/lib/server/credit-card-statement/rollback-statement-import.service'
     )
-    const webActor = () => ({ source: 'WEB' as const, userId, actorName: 'Importa', sessionId: randomUUID() })
-    const ownerFilter = { user_id: userId, house_id: null }
-
-    const beforeImport = await maxId()
-    const result = await audit.runWithAuditActor(webActor(), () =>
-      importStatementPdf('MERCADO_PAGO', {
-        buffer: Buffer.from('%PDF-fake'),
-        fileName: 'estado.pdf',
-        mimeType: 'application/pdf',
-        storeFile: false,
-        creditCardWalletId: cardId,
-        ownerType: 'user',
-        ownerId: userId,
-        ownerFilter,
-        categoryId: null,
-        skipDuplicates: true,
-        createdByUserId: userId,
+    const importId = await audit.runWithAuditActor({ source: 'SYSTEM', label: 'test setup' }, () =>
+      writeStatementImport({
+        userId,
+        cardId,
+        provider: 'MERCADO_PAGO',
+        total: 350,
+        lines: [
+          { day: '2026-09-02', text: 'Compra en OXXO', amount: 150 },
+          { day: '2026-09-05', text: 'Compra en Farmacia', amount: 200 },
+        ],
       }),
     )
-    expect(result.expensesCreated).toBe(2)
-    const imported = await rowsSince(beforeImport)
-    expectOneBatch(imported, 'Importación de estado de cuenta: Mercado Pago')
-    expect(imported.filter((r) => r.entity_type === 'Expense' && r.action === 'CREATE')).toHaveLength(2)
-    expect(imported.some((r) => r.entity_type === 'CreditCardStatementImport')).toBe(true)
 
     const beforeRollback = await maxId()
-    await audit.runWithAuditActor(webActor(), () =>
-      rollbackCreditCardStatementImport({ creditCardWalletId: cardId, importId: result.importId, ownerFilter }),
+    await audit.runWithAuditActor(
+      { source: 'WEB', userId, actorName: 'Importa', sessionId: randomUUID() },
+      () =>
+        rollbackCreditCardStatementImport({
+          creditCardWalletId: cardId,
+          importId,
+          ownerFilter: { user_id: userId, house_id: null },
+        }),
     )
     const rolledBack = await rowsSince(beforeRollback)
     expectOneBatch(rolledBack, 'Reversión de importación de estado de cuenta: Mercado Pago')
     expect(rolledBack.filter((r) => r.entity_type === 'Expense' && r.action === 'DELETE')).toHaveLength(2)
-    expect(imported[0]!.batch_id).not.toBe(rolledBack[0]!.batch_id)
+    expect(rolledBack.some((r) => r.entity_type === 'CreditCardStatementImport')).toBe(true)
   })
 })

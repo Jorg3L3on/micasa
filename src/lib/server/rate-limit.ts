@@ -8,7 +8,6 @@ import { NextResponse } from 'next/server';
 export type RateLimitPolicyId =
   | 'auth:login'
   | 'auth:register'
-  | 'mutation:statement-import'
   | 'mutation:receipt-upload'
   | 'mutation:api-key-create'
   | 'mcp:tool'
@@ -27,7 +26,6 @@ type RateLimitPolicy = {
 export const RATE_LIMIT_POLICIES: Record<RateLimitPolicyId, RateLimitPolicy> = {
   'auth:login': { max: 5, windowMs: 15 * 60 * 1000, scope: 'ip' },
   'auth:register': { max: 10, windowMs: 60 * 60 * 1000, scope: 'ip' },
-  'mutation:statement-import': { max: 20, windowMs: 60 * 60 * 1000, scope: 'user' },
   'mutation:receipt-upload': { max: 20, windowMs: 60 * 60 * 1000, scope: 'user' },
   'mutation:api-key-create': { max: 10, windowMs: 60 * 60 * 1000, scope: 'user' },
   // MCP tool calls per agent (identity = api key id, passed as userId).

@@ -70,10 +70,10 @@ const TILES = [
     ),
   },
   {
-    title: 'Estado de cuenta',
-    text: 'Subes el PDF de la tarjeta, revisas los movimientos y confirmas. No conectamos tu banco.',
+    title: 'Tarjetas',
+    text: 'El corte, la fecha de pago y lo que toca pagar en cada ciclo. No conectamos tu banco.',
     color: '#34d399',
-    icon: <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 13h5M10 17h5" />,
+    icon: <path d="M4 6h16v12H4zM4 10h16M8 15h4" />,
   },
   {
     title: 'Operaciones',
@@ -288,7 +288,7 @@ const QUESTIONS = [
   { q: '¿Cuánto cuesta?', a: 'Es gratis. No hay planes de pago.' },
   {
     q: '¿Se conecta a mi banco?',
-    a: 'No, y no te pedimos tus claves. Si quieres cargar los movimientos de una tarjeta, subes el PDF del estado de cuenta, los revisas y confirmas.',
+    a: 'No, y no te pedimos tus claves. Tú registras tus compras y tus pagos, y MiCasa los acomoda en su quincena y en el ciclo de cada tarjeta.',
   },
   {
     q: '¿Qué cuenta como quincena?',
