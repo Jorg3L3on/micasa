@@ -1,7 +1,8 @@
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import { formatMonthHeading } from '@/lib/calendar-dates';
 import { fetchFromApi, type OwnerContext } from '@/lib/api-server';
 import FortnightHeader from '@/components/FortnightHeader';
-import ExpenseTable from '@/components/ExpenseTable';
+import { FortnightExpensesCard } from '@/components/planner/FortnightExpensesCard';
+import { MissingMonthState } from '@/components/planner/MissingMonthState';
 import SummaryBlock from '@/components/SummaryBlock';
 import { ErrorBanner } from '@/components/error-banner';
 import { ReceivePayrollTrigger } from '@/components/ReceivePayrollButton';
@@ -19,10 +20,6 @@ import type {
   TransactionRow,
   WalletListItem,
 } from '@/types/catalog';
-import {
-  filterFortnightExpenseTabRows,
-  visibleFortnightExpenseDateKeys,
-} from '@/lib/finance/fortnight-expense-tab';
 import { getPendingLiquidityLineItems } from '@/lib/finance/pending-liquidity-items';
 
 type Summary = {
@@ -45,31 +42,12 @@ type Summary = {
   planningPayrollLoanDeduction?: PlannerPayrollLoanDeductionSummary | null;
 } & ReportsSummaryFundingFields;
 
-const dateKeyOf = (transaction: TransactionRow) =>
-  formatCalendarDate(new Date(transaction.date));
-
-function groupTransactionsByDate(
-  transactions: TransactionRow[],
-): Record<string, TransactionRow[]> {
-  return transactions.reduce(
-    (acc, transaction) => {
-      const date = dateKeyOf(transaction);
-      if (!acc[date]) {
-        acc[date] = [];
-      }
-      acc[date].push(transaction);
-      return acc;
-    },
-    {} as Record<string, TransactionRow[]>,
-  );
-}
-
 async function getFortnightInfo(
   year: string,
   month: string,
   period: string,
   ownerContext?: OwnerContext,
-): Promise<{ label: string; id: number | null }> {
+): Promise<{ label: string; id: number | null; failed?: boolean }> {
   try {
     const response = await fetchFromApi<{ id: number; label: string } | null>(
       `/api/fortnights?year=${year}&month=${month}&period=${period}`,
@@ -79,7 +57,7 @@ async function getFortnightInfo(
     return { label: response.label, id: response.id };
   } catch (error) {
     console.error('Error fetching fortnight info:', error);
-    return { label: `${month}/${year} - ${period}`, id: null };
+    return { label: `${month}/${year} - ${period}`, id: null, failed: true };
   }
 }
 
@@ -145,7 +123,7 @@ export async function generateMetadata({
   const period = periodParam.toUpperCase();
   if (
     !Number.isFinite(year) ||
-    !Number.isFinite(month) ||
+    !(month >= 1 && month <= 12) ||
     (period !== 'FIRST' && period !== 'SECOND')
   ) {
     return { title: 'Quincena' };
@@ -180,7 +158,7 @@ export default async function FortnightPage({
   const year = parseInt(yearParam, 10);
   const month = parseInt(monthParam, 10);
   const period = parseFortnightPeriod(periodParam);
-  if (!period || !Number.isFinite(year) || !Number.isFinite(month)) {
+  if (!period || !Number.isFinite(year) || !(month >= 1 && month <= 12)) {
     notFound();
   }
   if (periodParam !== period) {
@@ -204,14 +182,10 @@ export default async function FortnightPage({
     fetchFromApi<WalletListItem[]>('/api/wallets', ownerContext).catch(() => []),
   ]);
   const transactions = transactionResult.rows;
-  const expenseListRows = filterFortnightExpenseTabRows(transactions);
   const summary = summaryResult.summary;
-  const movementsFailed = transactionResult.failed || summaryResult.failed;
+  const movementsFailed = 
+    transactionResult.failed || summaryResult.failed || fortnightInfo.failed;
   const fortnightId = fortnightInfo.id;
-
-  const transactionsByDate = groupTransactionsByDate(transactions);
-  const visibleByDate = groupTransactionsByDate(expenseListRows);
-  const sortedDates = visibleFortnightExpenseDateKeys(transactions, dateKeyOf);
 
   const tenemos = summary.totalIncome;
   const libre = summary.balance;
@@ -240,9 +214,13 @@ export default async function FortnightPage({
         <ErrorBanner>
           No se pudieron cargar los gastos de esta quincena.
         </ErrorBanner>
+      ) : fortnightId == null ? (
+        <MissingMonthState
+          target={{ year, month, label: formatMonthHeading(month, year) }}
+          stay
+        />
       ) : (
       <>
-      {/* TOP SECTION - Summary Cards */}
       <SummaryBlock
         tenemos={tenemos}
         libre={libre}
@@ -277,22 +255,13 @@ export default async function FortnightPage({
         fundingWalletBreakdown={summary.fundingWalletBreakdown}
       />
 
-      {/* BOTTOM SECTION - Expense Tables */}
-      <div className="space-y-6">
-        {sortedDates.map((date) => (
-          <ExpenseTable
-            key={date}
-            date={date}
-            expenses={visibleByDate[date] ?? []}
-            cashFlowRows={transactionsByDate[date]}
-            totalIncome={tenemos}
-            year={year}
-            month={month}
-            period={period}
-            wallets={wallets}
-          />
-        ))}
-      </div>
+      <FortnightExpensesCard
+        transactions={transactions}
+        wallets={wallets}
+        year={year}
+        month={month}
+        period={period}
+      />
       </>
       )}
     </div>

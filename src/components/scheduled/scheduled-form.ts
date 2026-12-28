@@ -72,7 +72,11 @@ export const cardCutoffHint = (
 // Form values
 // ---------------------------------------------------------------------------
 
-const nameSchema = z.string().trim().min(1, 'Escribe un nombre').max(255);
+/** Column size of the name and the origin. */
+export const TEXT_MAX_LENGTH = 255;
+const TOO_LONG = `No puede tener más de ${TEXT_MAX_LENGTH} caracteres`;
+
+const nameSchema = z.string().trim().min(1, 'Escribe un nombre').max(TEXT_MAX_LENGTH, TOO_LONG);
 const categorySchema = z.number().int().positive('Elige una categoría');
 /** Null = variable; the amount row turns an empty field into null. */
 const amountSchema = maxAmountSchema.nullable();
@@ -95,7 +99,7 @@ export const incomeFormSchema = z
     categoryId: categorySchema,
     amount: amountSchema,
     walletId: walletSchema,
-    source: z.string().max(255),
+    source: z.string().max(TEXT_MAX_LENGTH, TOO_LONG),
     first: z.boolean(),
     second: z.boolean(),
     active: z.boolean(),

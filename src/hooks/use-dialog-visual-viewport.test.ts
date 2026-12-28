@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeDialogVisualViewportLayout } from './use-dialog-visual-viewport';
+import {
+  computeDialogVisualViewportLayout,
+  computeFieldScrollDelta,
+  FIELD_REVEAL_MARGIN_PX,
+} from './use-dialog-visual-viewport';
 
 describe('computeDialogVisualViewportLayout', () => {
   it('returns null when the viewport is not shortened', () => {
@@ -29,5 +33,31 @@ describe('computeDialogVisualViewportLayout', () => {
       margin: 'auto',
       transform: 'none',
     });
+  });
+});
+
+describe('computeFieldScrollDelta', () => {
+  const body = { top: 100, bottom: 400 };
+
+  it('leaves a visible field alone', () => {
+    expect(computeFieldScrollDelta(body, { top: 200, bottom: 244 })).toBe(0);
+  });
+
+  it('scrolls down to a field the keyboard left below the body', () => {
+    expect(computeFieldScrollDelta(body, { top: 600, bottom: 644 })).toBe(
+      244 + FIELD_REVEAL_MARGIN_PX,
+    );
+  });
+
+  it('scrolls up to a field above the body', () => {
+    expect(computeFieldScrollDelta(body, { top: 40, bottom: 84 })).toBe(
+      -60 - FIELD_REVEAL_MARGIN_PX,
+    );
+  });
+
+  it('shows the top of a field taller than the body', () => {
+    expect(computeFieldScrollDelta(body, { top: 300, bottom: 900 })).toBe(
+      200 - FIELD_REVEAL_MARGIN_PX,
+    );
   });
 });

@@ -4,22 +4,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { StatusChip, type ChipTone } from '@/components/glass/StatusChip';
+import { clientFetchFromApi, type ClientApiError } from '@/lib/api/client-fetch';
 import { urlBase64ToUint8Array } from '@/lib/push/vapid-key';
 
-type Status = 'loading' | 'unsupported' | 'denied' | 'off' | 'on';
+type Status = 'loading' | 'unavailable' | 'unsupported' | 'denied' | 'off' | 'on';
 
 const ENDPOINT = '/api/account/push-subscriptions';
 
 const LABEL: Record<Status, string> = {
   loading: 'Revisando…',
+  unavailable: 'No disponible',
   unsupported: 'No disponible',
   denied: 'Sin permiso',
   off: 'Desactivados',
@@ -28,12 +24,22 @@ const LABEL: Record<Status, string> = {
 
 const HINT: Record<Status, string> = {
   loading: '',
+  unavailable: 'Los avisos no están disponibles por ahora.',
   unsupported:
     'Este navegador no admite avisos. En iPhone, agrega MiCasa a la pantalla de inicio y ábrela desde ahí.',
   denied:
     'Bloqueaste los avisos para MiCasa. Permítelos en los ajustes del navegador y vuelve aquí.',
   off: 'Activa los avisos para saber, la víspera, qué pagos vencen mañana.',
   on: 'Este dispositivo recibirá un aviso la víspera de cada pago pendiente.',
+};
+
+const TONE: Record<Status, ChipTone> = {
+  loading: 'neutral',
+  unavailable: 'neutral',
+  unsupported: 'neutral',
+  denied: 'pending',
+  off: 'neutral',
+  on: 'success',
 };
 
 export default function PushNotificationsCard({
@@ -45,8 +51,11 @@ export default function PushNotificationsCard({
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
+    if (!publicKey) {
+      setStatus('unavailable');
+      return;
+    }
     if (
-      !publicKey ||
       !('serviceWorker' in navigator) ||
       !('PushManager' in window) ||
       !('Notification' in window)
@@ -142,7 +151,10 @@ export default function PushNotificationsCard({
         await clientFetchFromApi(ENDPOINT, {
           method: 'DELETE',
           body: JSON.stringify({ endpoint: subscription.endpoint }),
-        }).catch(() => undefined);
+        }).catch((error: ClientApiError) => {
+          // Already gone on the server: only this device is left to clean.
+          if (error.status !== 404) throw error;
+        });
         await subscription.unsubscribe();
       }
       setStatus('off');
@@ -159,54 +171,36 @@ export default function PushNotificationsCard({
   };
 
   const Icon = status === 'on' ? Bell : BellOff;
-  const chip =
-    status === 'on'
-      ? 'bg-emerald-500/10 text-emerald-400'
-      : status === 'denied'
-        ? 'bg-amber-500/10 text-amber-400'
-        : 'bg-muted text-muted-foreground';
 
   return (
-    <Card className="border-border/60">
-      <CardHeader className="space-y-3">
-        <div className="flex items-center gap-3">
-          <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-          <CardTitle className="min-w-0 flex-1 text-base">
-            Avisos de pago
-          </CardTitle>
-          <span
-            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${chip}`}
-            data-testid="push-status"
-          >
-            {LABEL[status]}
-          </span>
-        </div>
-        <CardDescription>
-          Una notificación en este dispositivo la víspera de cada pago.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {HINT[status] ? (
-          <p className="text-sm text-muted-foreground">{HINT[status]}</p>
+    <GlassCard
+      title="Avisos de pago"
+      subtitle="Una notificación en este dispositivo la víspera de cada pago."
+      icon={Icon}
+      actions={
+        <span data-testid="push-status">
+          <StatusChip tone={TONE[status]}>{LABEL[status]}</StatusChip>
+        </span>
+      }
+    >
+      <div className="space-y-3">
+        {HINT[status] ? <p className="text-sm text-muted-foreground">{HINT[status]}</p> : null}
+        {status === 'off' ? (
+          <Button className="h-11 w-full sm:w-auto" onClick={enable} disabled={busy}>
+            {busy ? 'Activando…' : 'Activar avisos'}
+          </Button>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          {status === 'off' ? (
-            <Button onClick={enable} disabled={busy}>
-              Activar avisos
+        {status === 'on' ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11" onClick={sendTest} disabled={busy}>
+              Enviar aviso de prueba
             </Button>
-          ) : null}
-          {status === 'on' ? (
-            <>
-              <Button variant="outline" onClick={sendTest} disabled={busy}>
-                Enviar aviso de prueba
-              </Button>
-              <Button variant="ghost" onClick={disable} disabled={busy}>
-                Desactivar
-              </Button>
-            </>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+            <Button variant="ghost" className="h-11" onClick={disable} disabled={busy}>
+              Desactivar
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </GlassCard>
   );
 }

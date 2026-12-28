@@ -35,6 +35,7 @@ import { useFinanceContext } from '@/context/finance-context';
 import dynamic from 'next/dynamic';
 import { cardChargeErrorMessage } from '@/components/credit-cards/over-debt-reason';
 import { AuraRowBloom } from '@/components/aura/aura-surface';
+import { DueChip } from '@/components/planner/DueChip';
 import { DueRowProviderLogo } from '@/components/planner/DueRowProviderLogo';
 import { getWalletProviderLogoOption } from '@/lib/wallet-provider-icons';
 import { MONTHLY_PANEL_SHELL_CLASS } from '@/components/monthly/monthly-panel-shell';
@@ -59,18 +60,6 @@ const getDaysLeft = (statementDueDateYmd: string, todayYmd: string): number => {
   const due = Date.UTC(dy, dm - 1, dd);
   const today = Date.UTC(ty, tm - 1, td);
   return Math.round((due - today) / 86_400_000);
-};
-
-const daysLeftColor = (days: number, status: PlannerCardPaymentStatus) => {
-  if (status === 'pagado' || status === 'sin_cargo' || status === 'falta_dato') {
-    return status === 'falta_dato'
-      ? 'text-status-pending'
-      : 'text-muted-foreground';
-  }
-  if (days < 0) return 'text-destructive';
-  if (days <= 3) return 'text-destructive';
-  if (days <= 7) return 'text-status-pending';
-  return 'text-status-info';
 };
 
 const CARD_STATUS_TO_DUE_ROW: Record<PlannerCardPaymentStatus, DueRowStatus> = {
@@ -270,20 +259,9 @@ const FortnightCardPaymentsPanel = ({
               item.visibleDueDate ?? item.statementDueDate;
             const displayDueDate = formatDate(displayDueDateStr);
             const daysLeft = getDaysLeft(displayDueDateStr, todayYmd);
-            const dateColor = showRelativeDueTiming
-              ? daysLeftColor(daysLeft, status)
-              : 'text-muted-foreground';
-
-            const daysLabel = (() => {
-              if (!showRelativeDueTiming) return null;
-              if (status === 'pagado' || status === 'sin_cargo' || status === 'falta_dato') {
-                return null;
-              }
-              // Row accent already signals overdue — don't repeat "vencido" in the subtitle.
-              if (status === 'vencido' || daysLeft < 0) return null;
-              if (daysLeft === 0) return 'vence hoy';
-              return `en ${daysLeft} día${daysLeft !== 1 ? 's' : ''}`;
-            })();
+            // "Vencido" always shows; the days left only near their quincena.
+            const showDueChip =
+              status === 'vencido' || (status === 'por_pagar' && effectiveAmount > 0);
 
             const isDueSoon =
               status === 'por_pagar' && daysLeft <= 7;
@@ -353,14 +331,16 @@ const FortnightCardPaymentsPanel = ({
                   )}
                 </span>
 
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                {/* Phones: name + amount, then date + actions. From sm: one line. */}
+                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 sm:flex sm:gap-2.5">
+                <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-0.5">
                   {/* Two lines, never one truncated line: "Liverpool Carmen" vs "Liverpool Jorge". */}
                   <Link
                     href={href}
                     title={item.walletName}
                     className={cn(
                       // -my/py: 44px tall hit area on phones without moving the row.
-                      'min-w-0 line-clamp-2 break-words font-semibold leading-snug hover:underline -my-3 py-3 sm:my-0 sm:py-0',
+                      'col-start-1 row-start-1 min-w-0 line-clamp-2 break-words font-semibold leading-snug hover:underline -my-3 py-3 sm:my-0 sm:py-0',
                       isCompact ? 'text-xs' : 'text-sm',
                       status === 'pagado' || status === 'sin_cargo'
                         ? 'text-muted-foreground'
@@ -371,24 +351,17 @@ const FortnightCardPaymentsPanel = ({
                   >
                     {item.walletName}
                   </Link>
-                  <div className="flex flex-wrap items-baseline gap-1 text-caption">
+                  <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1 text-caption">
                     <span
-                      className={cn('font-medium tabular-nums', dateColor)}
+                      className="font-medium tabular-nums text-muted-foreground"
                     >
                       {displayDueDate}
                     </span>
-                    {daysLabel ? (
-                      <>
-                        <span className="text-muted-foreground/30">·</span>
-                        <span
-                          className={cn(
-                            'font-semibold tabular-nums',
-                            dateColor,
-                          )}
-                        >
-                          {daysLabel}
-                        </span>
-                      </>
+                    {showDueChip ? (
+                      <DueChip
+                        daysLeft={status === 'vencido' ? -1 : daysLeft}
+                        showCountdown={showRelativeDueTiming}
+                      />
                     ) : null}
                     {item.cutoff_day != null ? (
                       <>
@@ -408,19 +381,18 @@ const FortnightCardPaymentsPanel = ({
                     ) : null}
                   </div>
                   {item.periodObligation?.overRecordedMessage ? (
-                    <p className="text-caption text-muted-foreground">
+                    <p className="col-span-2 row-start-3 text-caption text-muted-foreground">
                       {item.periodObligation.overRecordedMessage}
                     </p>
                   ) : null}
                 </div>
 
-                {/* Below sm the amount sits over the actions so the name keeps its width. */}
-                <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+                <div className="contents sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
                   {/* Missing corte with a capture flow: the pill replaces the "—" amount. */}
                   {showCapture ? null : (
                     <div
                       className={cn(
-                        'flex items-end gap-2',
+                        'col-start-2 row-start-1 flex items-end justify-end gap-2',
                         status === 'pagado'
                           ? 'flex-col items-end gap-0.5'
                           : 'flex-row',
@@ -477,9 +449,7 @@ const FortnightCardPaymentsPanel = ({
                     </div>
                   )}
 
-                  {/* Below sm the pill and the icon actions stack, so the
-                      column is only as wide as the pill. */}
-                  <div className="flex flex-col items-end gap-1 empty:hidden sm:flex-row sm:items-center sm:gap-1.5">
+                  <div className="col-start-2 row-start-2 flex items-center justify-end empty:hidden sm:gap-1.5">
                     {showCapture ? (
                       <Button
                         type="button"
@@ -567,6 +537,7 @@ const FortnightCardPaymentsPanel = ({
                       </Tooltip>
                     ) : null}
                   </div>
+                </div>
                 </div>
               </li>
             );

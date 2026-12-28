@@ -257,7 +257,7 @@ describe('payment dialog over the recorded debt', () => {
     expect(screen.getByRole('combobox', { name: 'Motivo del cargo' }).textContent).toContain(
       'Intereses',
     );
-    await user.click(screen.getByRole('button', { name: 'Ya pagado' }));
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
         amount: 1800,

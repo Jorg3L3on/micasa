@@ -7,12 +7,31 @@ import {
 } from '@/components/view-transition/SuspenseReveal';
 import { loadTransactionsFirstPage } from '@/lib/finance/transactions-page.service';
 import { getOwnerContextFromPageSearchParams } from '@/lib/server/get-owner-context';
-import { transactionsPageQuerySchema } from '@/schemas/transactions-page.schema';
+import {
+  transactionsPageQuerySchema,
+  transactionsScopeSchema,
+  type TransactionsScope,
+} from '@/schemas/transactions-page.schema';
 import type { TransactionsLoad } from '@/types/transactions-page';
 
 type TransactionSearchParams = Record<string, string | string[] | undefined>;
 
 const FILTER_KEYS = ['month', 'year', 'period', 'type'] as const;
+
+/** One bad value in the URL drops that filter, not the whole list. */
+const readFilters = (
+  searchParams: TransactionSearchParams,
+): Pick<TransactionsScope, (typeof FILTER_KEYS)[number]> =>
+  Object.assign(
+    {},
+    ...FILTER_KEYS.map((key) => {
+      const parsed = transactionsScopeSchema.safeParse({ [key]: searchParams[key] });
+      const value = parsed.success ? parsed.data[key] : undefined;
+      if (key === 'month' && !(Number(value) >= 1 && Number(value) <= 12)) return {};
+      if (key === 'year' && !(Number(value) >= 1000)) return {};
+      return { [key]: value };
+    }),
+  );
 
 const toQuery = (values: Record<string, unknown>): string => {
   const params = new URLSearchParams();
@@ -30,9 +49,7 @@ async function loadTransactions(
   const owner = ownerType && ownerId ? { ownerType, ownerId } : {};
   const load = {
     ownerQuery: toQuery(owner),
-    filterQuery: toQuery(
-      Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams[key]])),
-    ),
+    filterQuery: toQuery(readFilters(searchParams)),
   };
   try {
     const context = await getOwnerContextFromPageSearchParams(owner);

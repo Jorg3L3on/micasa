@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
+import { attentionPillToneClass } from '@/components/wallets/WalletCoverFlow';
 import { WalletFlowFace } from '@/components/wallets/WalletFlowFace';
 import { walletDetailHref } from '@/components/wallets/WalletFlowSection';
 import { useFinanceContext } from '@/context/finance-context';
@@ -23,6 +24,7 @@ import {
   attentionCaption,
   type WalletAttentionItem,
 } from '@/lib/ui/wallet-cover-flow';
+import { cn } from '@/lib/utils';
 import type { WalletListItem } from '@/types/catalog';
 
 type WalletsGalleryProps = {
@@ -117,7 +119,10 @@ export const WalletsGallery = ({
                 </ViewTransition>
               </Link>
               {item ? (
-                <span className="pointer-events-none absolute -top-2 right-4 rounded-full border border-status-pending-border bg-card px-2.5 py-0.5 text-caption font-medium text-status-pending shadow-sm">
+                <span className={cn(
+                    'pointer-events-none absolute -top-2 right-4 rounded-full border bg-card px-2.5 py-0.5 text-caption font-medium shadow-sm',
+                    attentionPillToneClass(item),
+                  )}>
                   {attentionCaption(item)}
                 </span>
               ) : null}

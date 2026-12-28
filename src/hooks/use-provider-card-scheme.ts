@@ -2,17 +2,16 @@
 
 import { useTheme } from 'next-themes';
 import { useClientMounted } from '@/hooks/use-client-mounted';
-import type { ProviderCardScheme } from '@/lib/provider-card-style';
+import type { MaybeProviderCardScheme } from '@/lib/provider-card-style';
 
 /**
- * Theme-aware provider card scheme that stays stable across SSR → hydrate.
- * next-themes leaves `resolvedTheme` unset on the server; treating that as
- * "dark" causes hydration mismatches when the client preference is light.
- * Until mount, always return "light"; after mount, follow resolvedTheme.
+ * Theme for provider cards. Null on the server and in the first client paint,
+ * where the theme is unknown: `getProviderCardStyle` then returns nothing and
+ * the card draws its neutral face, which follows the theme through CSS.
  */
-export function useProviderCardScheme(): ProviderCardScheme {
+export function useProviderCardScheme(): MaybeProviderCardScheme {
   const { resolvedTheme } = useTheme();
   const mounted = useClientMounted();
-  if (!mounted) return 'light';
+  if (!mounted) return null;
   return resolvedTheme === 'dark' ? 'dark' : 'light';
 }

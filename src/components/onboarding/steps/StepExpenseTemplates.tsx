@@ -11,6 +11,10 @@ import {
   useOnboarding,
   type ExpenseTemplateDraft,
 } from '@/components/onboarding/OnboardingContext';
+import { OnboardingDeleteHint } from '@/components/onboarding/OnboardingDeletableRow';
+import { useFocusField } from '@/components/onboarding/use-focus-field';
+import { AMOUNT_TOO_HIGH_HINT, MAX_AMOUNT } from '@/components/onboarding/steps/amount-limit';
+import { Button } from '@/components/ui/button';
 import { OnboardingChip } from '@/components/onboarding/OnboardingChip';
 import { ExpenseRow } from '@/components/onboarding/steps/ExpenseRow';
 import {
@@ -31,6 +35,7 @@ export const expensesAreValid = (expenses: ExpenseTemplateDraft[]): boolean =>
       expense.name.trim() !== '' &&
       Number.isFinite(expense.amount) &&
       expense.amount > 0 &&
+      expense.amount <= MAX_AMOUNT &&
       expense.categoryId !== '' &&
       expense.walletId !== '',
   );
@@ -49,20 +54,8 @@ export default function StepExpenseTemplates() {
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   // Already loaded on an earlier visit to this step: show the rows at once.
   const [categoriesLoading, setCategoriesLoading] = useState(loadedCategories === null);
-  // `n` changes on every request, so tapping the same pressed chip refocuses.
-  const [focusRequest, setFocusRequest] = useState<{ id: string; n: number } | null>(null);
-
-  // Bring the row into view and put the cursor on its amount.
-  useEffect(() => {
-    if (!focusRequest) return;
-    const input = document.getElementById(`expense-amount-${focusRequest.id}`);
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    input?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-    input?.focus({ preventScroll: true });
-  }, [focusRequest]);
-
-  const requestFocus = (id: string) =>
-    setFocusRequest((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
+  const focusField = useFocusField();
+  const requestFocus = (id: string) => focusField(`expense-amount-${id}`);
 
   const loadCategories = useCallback(async (signal?: { cancelled: boolean }) => {
     setCategoriesLoading(true);
@@ -173,7 +166,9 @@ export default function StepExpenseTemplates() {
   };
 
   const hints = expenseTemplates
-    .map(expenseRowHint)
+    .map((expense) =>
+      expense.amount > MAX_AMOUNT ? AMOUNT_TOO_HIGH_HINT : expenseRowHint(expense),
+    )
     .filter((hint): hint is string => hint !== null);
 
   return (
@@ -200,14 +195,17 @@ export default function StepExpenseTemplates() {
 
       {categoriesError ? (
         <ErrorBanner>
-          <span>{categoriesError} </span>
-          <button
-            type="button"
-            onClick={() => void loadCategories()}
-            className="font-medium underline underline-offset-2"
-          >
-            Reintentar
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{categoriesError}</span>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 md:h-9"
+              onClick={() => void loadCategories()}
+            >
+              Reintentar
+            </Button>
+          </div>
         </ErrorBanner>
       ) : null}
 
@@ -252,10 +250,10 @@ export default function StepExpenseTemplates() {
             </div>
           ) : (
             <OverlayHint>
-              Toca un gasto para cambiar su nombre, categoría o billetera. Desliza o usa el
-              bote para quitarlo.
+              Toca un gasto para cambiar su nombre, categoría o billetera.
             </OverlayHint>
           )}
+          <OnboardingDeleteHint>un gasto</OnboardingDeleteHint>
         </>
       )}
     </div>

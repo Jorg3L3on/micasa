@@ -702,6 +702,13 @@ html:has(.mc-root) body {
   }
 }
 
+/* A phone on its side has no room for the drawn labels: they cross the title. */
+@media (orientation: landscape) and (max-height: 450px) {
+  .mc-lb {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mc-rise,
   .mc-orb {

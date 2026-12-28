@@ -345,20 +345,38 @@ type BatchRow = {
 
 const pluralEntity = (model: string) => ENTITY_LABELS[model]?.plural ?? model;
 
+/** What a person set out to do; the wallet or budget rows of the same batch only follow from it. */
+export const BATCH_TITLE_ENTITIES: readonly string[] = [
+  'Expense',
+  'Income',
+  'CreditCardPayment',
+  'LoanPayment',
+  'LenderPayment',
+  'WalletTransfer',
+  'Transfer',
+];
+
+/** Label the sign-up route gives its rows (`/api/auth/register`). */
+const SIGNUP_LABEL = 'Registro';
+
 export const batchSummary = (b: Pick<
   BatchRow,
   'total' | 'creates' | 'updates' | 'deletes' | 'label' | 'first_entity_type' | 'first_entity_label' | 'first_action' | 'entity_types'
 >): string => {
   if (b.total === 1) return rowSummary(b.first_action, b.first_entity_type, b.first_entity_label);
   const counts = `${b.total} cambios`;
+  if (b.label === SIGNUP_LABEL) return `creó su cuenta · ${counts}`;
   if (b.label) return `${b.label} · ${counts}`;
   if (b.entity_types === 1) {
     const only =
       b.creates === b.total ? 'CREATE' : b.updates === b.total ? 'UPDATE' : b.deletes === b.total ? 'DELETE' : null;
     if (only) return `${ACTION_LABELS[only].verb} ${b.total} ${pluralEntity(b.first_entity_type)}`;
   }
-  return `${rowSummary(b.first_action, b.first_entity_type, b.first_entity_label)} y ${b.total - 1} cambios más`;
+  const rest = b.total - 1;
+  return `${rowSummary(b.first_action, b.first_entity_type, b.first_entity_label)} y ${rest} ${rest === 1 ? 'cambio' : 'cambios'} más`;
 };
+
+const batchTitleOrder = Prisma.sql`(a.entity_type IN (${Prisma.join([...BATCH_TITLE_ENTITIES])})) DESC, a.id`;
 
 const BATCH_COLUMNS = Prisma.sql`
   max(a.occurred_at) AS occurred_at,
@@ -373,9 +391,9 @@ const BATCH_COLUMNS = Prisma.sql`
   (array_agg(a.actor_name ORDER BY a.id))[1] AS actor_name,
   max(a.label) AS label,
   (array_agg(a.session_id ORDER BY a.id))[1] AS session_id,
-  (array_agg(a.entity_type ORDER BY a.id))[1] AS first_entity_type,
-  (array_agg(a.entity_label ORDER BY a.id))[1] AS first_entity_label,
-  (array_agg(a.action::text ORDER BY a.id))[1] AS first_action,
+  (array_agg(a.entity_type ORDER BY ${batchTitleOrder}))[1] AS first_entity_type,
+  (array_agg(a.entity_label ORDER BY ${batchTitleOrder}))[1] AS first_entity_label,
+  (array_agg(a.action::text ORDER BY ${batchTitleOrder}))[1] AS first_action,
   count(DISTINCT a.entity_type)::int AS entity_types,
   bool_or(coalesce(a.metadata->>'missing_actor', 'false') = 'true') AS missing_actor,
   max(a.metadata->>'agent') AS agent,
@@ -480,6 +498,13 @@ const queryBatches = async (
   return queryAllBatches(scope, q, cursor);
 };
 
+/** Nobody is signed in while signing up: the person is the account it created. */
+const batchActorDto = (b: BatchRow): AuditActorDto => {
+  const actor = actorDto(b);
+  const isSignup = b.label === SIGNUP_LABEL && b.first_entity_type === 'User' && b.first_action === 'CREATE';
+  return isSignup && !actor.name ? { ...actor, name: b.first_entity_label } : actor;
+};
+
 export const listAuditBatches = async (
   scope: AnyScope,
   q: Partial<AuditQuery> & { limit: number },
@@ -495,7 +520,7 @@ export const listAuditBatches = async (
       startedAt: fromDatabaseTimestamp(b.started_at).toISOString(),
       label: b.label,
       sessionId: b.session_id,
-      actor: actorDto(b),
+      actor: batchActorDto(b),
       counts: { total: b.total, create: b.creates, update: b.updates, delete: b.deletes },
       summary: batchSummary(b),
     })),

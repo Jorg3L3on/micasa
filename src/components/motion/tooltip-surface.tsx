@@ -3,12 +3,12 @@
 import { motion, useReducedMotion } from "framer-motion";
 import type { ComponentProps, ReactNode, Ref } from "react";
 import { EASE_OUT } from "@/components/motion/ease";
+import { GLASS_TOOLTIP_CLASS } from "@/components/toolbar-glass";
 import { cn } from "@/lib/utils";
 
 /** Presentation only: the unanimated parent owns measurement and positioning. */
 export function TooltipSurface({
   children,
-  side: _side = "top",
   className,
   ref,
   ready = true,
@@ -18,7 +18,6 @@ export function TooltipSurface({
   children?: ReactNode;
   /** Start the entrance only after the positioning layer has been measured. */
   ready?: boolean;
-  side?: "top" | "right" | "bottom" | "left";
   ref?: Ref<HTMLSpanElement>;
 }) {
   const reduce = useReducedMotion();
@@ -35,7 +34,8 @@ export function TooltipSurface({
       exit={{ ...closed, transition: { duration: 0.12, ease: EASE_OUT } }}
       style={{ transformOrigin: "var(--tooltip-origin, center)", ...style }}
       className={cn(
-        "block whitespace-nowrap rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-lg",
+        GLASS_TOOLTIP_CLASS,
+        "block whitespace-nowrap px-2.5 py-1 text-xs font-medium",
         className,
       )}
       {...props}

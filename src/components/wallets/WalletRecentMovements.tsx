@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CreditCard, Plus } from 'lucide-react';
+import { ArrowRight, CreditCard, Plus, Receipt } from 'lucide-react';
 import { CategoryIcon } from '@/components/categories/CategoryIcon';
 import { motion, useReducedMotion } from 'framer-motion';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
+import { Money } from '@/components/money';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFinanceContext } from '@/context/finance-context';
 import {
@@ -13,7 +16,7 @@ import {
   recentMovementsKey,
   RECENT_MOVEMENTS_LIMIT,
 } from '@/lib/ui/wallet-recent-movements';
-import { cn, formatCurrency, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import type { WalletListItem } from '@/types/catalog';
 import type { WalletMovement } from '@/types/wallet-movements';
 
@@ -54,33 +57,36 @@ export const WalletRecentMovements = ({
   }, [cached, context, key, loaded.key, wallet.id]);
 
   return (
-    <section
-      aria-label="Últimos movimientos"
-      className="mt-5 w-full rounded-2xl border border-border/60 bg-card/60 p-2 shadow-sm"
-    >
-      <div className="flex items-baseline justify-between gap-2 px-2 pb-1 pt-1.5">
-        <h3 className="text-section text-foreground">Últimos movimientos</h3>
-        {movements != null && movements.length > 0 ? (
+    <GlassCard
+      icon={Receipt}
+      title="Últimos movimientos"
+      actions={
+        movements != null && movements.length > 0 ? (
           <Link
             href={detailHref}
-            className="rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="-my-2.5 inline-flex min-h-11 items-center rounded-md px-1 text-sm font-medium text-primary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             Ver todos
           </Link>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+    >
       {movements == null && !failed ? (
         <div className="space-y-1" aria-busy="true" aria-label="Cargando movimientos">
           {Array.from({ length: RECENT_MOVEMENTS_LIMIT }).map((_, index) => (
             <Skeleton key={index} className="h-14 w-full rounded-xl" />
           ))}
         </div>
-      ) : movements == null || movements.length === 0 ? (
+      ) : movements == null ? (
+        <PageState
+          kind="error"
+          inCard
+          title="No se pudieron cargar los movimientos"
+          onRetry={() => setLoaded({ key: '', movements: null })}
+        />
+      ) : movements.length === 0 ? (
         <p className="px-3 py-5 text-center text-body text-muted-foreground">
-          {failed
-            ? 'No se pudieron cargar los movimientos'
-            : 'Sin movimientos recientes'}
+          Sin movimientos recientes
         </p>
       ) : (
         <motion.div
@@ -105,7 +111,7 @@ export const WalletRecentMovements = ({
                 >
                   <Link
                     href={detailHref}
-                    className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex min-h-14 items-center gap-3 rounded-xl px-1 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
                     <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-muted/70">
                       {movement.categoryIcon ? (
@@ -138,15 +144,9 @@ export const WalletRecentMovements = ({
                           .join(' · ')}
                       </span>
                     </span>
-                    <span
-                      className={cn(
-                        'shrink-0 text-sm font-semibold tabular-nums',
-                        isIn ? 'text-status-income' : 'text-foreground',
-                      )}
-                    >
-                      {isIn ? '+' : '−'}
-                      {formatCurrency(Math.abs(movement.amount))}
-                    </span>
+                    <Money
+                      value={isIn ? movement.amount : -movement.amount}
+                    />
                   </Link>
                 </motion.li>
               );
@@ -154,6 +154,6 @@ export const WalletRecentMovements = ({
           </ul>
         </motion.div>
       )}
-    </section>
+    </GlassCard>
   );
 };

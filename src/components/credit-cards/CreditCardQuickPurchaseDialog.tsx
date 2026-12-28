@@ -1,22 +1,19 @@
 'use client';
 
-import { ErrorBanner } from '@/components/error-banner';
 import {
   useCallback,
   useEffect,
   useMemo,
   useState,
   type FormEvent,
-  type ReactNode,
 } from 'react';
-import { ChevronLeft, ChevronRight, WalletCards } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { CurrencyInput } from '@/components/ui/currency-input';
-import { Label } from '@/components/ui/label';
+import { GlassInset } from '@/components/glass/GlassInset';
+import { Money } from '@/components/money';
 import { ToggleField } from '@/components/ui/toggle';
-import { METRIC_STRIP_CLASS } from '@/components/ui/metric-strip';
 import type { FinanceContextType } from '@/types/finance-context';
 import type { CategoryOption, CreditCardListItem } from '@/types/catalog';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
@@ -24,16 +21,22 @@ import { createCreditCardPurchase } from '@/lib/api/credit-cards';
 import { Skeleton } from '@/components/ui/skeleton';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
-  OVERLAY_AMOUNT_INPUT_CLASS,
+  AmountRow,
+  DateStepper,
+  GroupedRow,
   OVERLAY_GROUPED_CARD_CLASS,
+  OVERLAY_GROUPED_LABEL_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
+  OVERLAY_ROW_NUMBER_INPUT_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
+  OverlayErrorBanner,
+  OverlayHint,
+  OverlaySectionLabel,
 } from '@/components/overlay/overlay-form';
-import { cn, formatCurrency } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 
 type FortnightPeriod = 'FIRST' | 'SECOND';
@@ -100,29 +103,21 @@ const shiftMonth = (
   return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
 };
 
-const groupedLabelClass =
-  'w-[5.5rem] shrink-0 text-sm font-medium leading-none text-foreground';
+type PurchaseField = 'amount' | 'fortnight' | 'category' | 'description' | 'installments';
 
-function GroupedRow({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1 px-3 py-1.5">
-      <div className="flex min-h-11 items-center gap-3">
-        <Label htmlFor={htmlFor} className={groupedLabelClass}>
-          {label}
-        </Label>
-        <div className="min-w-0 flex-1">{children}</div>
-      </div>
-    </div>
-  );
-}
+/** Rows carry this id so a failed save can bring the first one into view. */
+const fieldRowId = (field: PurchaseField) => `qp-row-${field}`;
+
+const FieldError = ({ children }: { children: string }) => (
+  <p role="alert" className="px-3 pb-2 text-xs text-destructive">
+    {children}
+  </p>
+);
+
+const PERIOD_OPTIONS = [
+  { value: 'FIRST', label: '1ª quincena' },
+  { value: 'SECOND', label: '2ª quincena' },
+] as const;
 
 function FortnightMonthStepper({
   year,
@@ -148,8 +143,8 @@ function FortnightMonthStepper({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className="shrink-0"
+          size="icon"
+          className="size-11 shrink-0 md:size-9"
           aria-label="Mes anterior"
           onClick={() => {
             const next = shiftMonth(year, month, -1);
@@ -164,8 +159,8 @@ function FortnightMonthStepper({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className="shrink-0"
+          size="icon"
+          className="size-11 shrink-0 md:size-9"
           aria-label="Mes siguiente"
           onClick={() => {
             const next = shiftMonth(year, month, 1);
@@ -176,28 +171,22 @@ function FortnightMonthStepper({
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        <Button
-          type="button"
-          variant={selectedPeriod === 'FIRST' ? 'default' : 'outline'}
-          size="sm"
-          className="h-9 rounded-lg text-xs"
-          disabled={!first}
-          aria-pressed={selectedPeriod === 'FIRST'}
-          onClick={() => onPickPeriod('FIRST')}
-        >
-          1ª quincena
-        </Button>
-        <Button
-          type="button"
-          variant={selectedPeriod === 'SECOND' ? 'default' : 'outline'}
-          size="sm"
-          className="h-9 rounded-lg text-xs"
-          disabled={!second}
-          aria-pressed={selectedPeriod === 'SECOND'}
-          onClick={() => onPickPeriod('SECOND')}
-        >
-          2ª quincena
-        </Button>
+        {PERIOD_OPTIONS.map(({ value, label }) => (
+          <Button
+            key={value}
+            type="button"
+            variant="outline"
+            className={cn(
+              'h-11 rounded-lg px-1 text-xs text-muted-foreground md:h-9',
+              selectedPeriod === value && 'border-primary/40 bg-primary/15 text-foreground',
+            )}
+            disabled={value === 'FIRST' ? !first : !second}
+            aria-pressed={selectedPeriod === value}
+            onClick={() => onPickPeriod(value)}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
       {!first && !second ? (
         <p className="text-caption text-muted-foreground">
@@ -234,8 +223,6 @@ const CreditCardQuickPurchaseDialog = ({
   creditLimit: creditLimitProp,
   defaultAlreadyInCardBalance = false,
 }: CreditCardQuickPurchaseDialogProps) => {
-  const isMobile = useIsMobile();
-
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [fortnights, setFortnights] = useState<FortnightCatalogItem[]>([]);
   const [fetchedAvailable, setFetchedAvailable] = useState<number | null>(null);
@@ -243,6 +230,9 @@ const CreditCardQuickPurchaseDialog = ({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: PurchaseField; message: string } | null>(
+    null,
+  );
   const [fortnightId, setFortnightId] = useState('');
   const [fortnightManualOverride, setFortnightManualOverride] = useState(false);
   const [pickerYear, setPickerYear] = useState(() => {
@@ -341,6 +331,7 @@ const CreditCardQuickPurchaseDialog = ({
       setAlreadyInCardBalance(defaultAlreadyInCardBalance);
       setFortnightManualOverride(false);
       setError(null);
+      setFieldError(null);
       void loadCatalog();
     }
   }, [open, loadCatalog, defaultAlreadyInCardBalance]);
@@ -413,19 +404,36 @@ const CreditCardQuickPurchaseDialog = ({
     purchasePreview > 0 &&
     purchasePreview > resolvedAvailable;
 
+  /** Marks the row, brings it into view and focuses its control. */
+  const failField = (field: PurchaseField, message: string) => {
+    setFieldError({ field, message });
+    const row = document.getElementById(fieldRowId(field));
+    row?.scrollIntoView({ block: 'center' });
+    row?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
+  };
+
+  const errorOf = (field: PurchaseField) =>
+    fieldError?.field === field ? <FieldError>{fieldError.message}</FieldError> : null;
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!fortnightId || !categoryId) {
-      setError('Selecciona quincena y categoría');
-      return;
-    }
+    setError(null);
+    setFieldError(null);
     const numAmount = Number(amount);
     if (!Number.isFinite(numAmount) || numAmount <= 0) {
-      setError('El monto debe ser mayor a 0');
+      failField('amount', 'Indica un monto mayor a 0');
+      return;
+    }
+    if (!fortnightId) {
+      failField('fortnight', 'Elige una quincena');
+      return;
+    }
+    if (!categoryId) {
+      failField('category', 'Elige una categoría');
       return;
     }
     if (!description.trim()) {
-      setError('La descripción es obligatoria');
+      failField('description', 'Escribe una descripción');
       return;
     }
     const instCurTrim = installmentCurrent.trim();
@@ -440,22 +448,20 @@ const CreditCardQuickPurchaseDialog = ({
         tot < 1 ||
         cur > tot
       ) {
-        setError(
-          'Opcional: indica cuota actual y total (enteros, 1 ≤ actual ≤ total)',
+        failField(
+          'installments',
+          'Llena las dos: la cuota actual no puede pasar del total.',
         );
         return;
       }
     }
     if (exceedsCreditLimit) {
-      setError(
-        'El monto supera el crédito disponible. Reduce el monto o registra un pago primero.',
-      );
+      failField('amount', 'El monto supera el crédito disponible.');
       return;
     }
 
     try {
       setSubmitting(true);
-      setError(null);
       const installmentPayload =
         installmentCurrent.trim() && installmentTotal.trim()
           ? {
@@ -485,7 +491,7 @@ const CreditCardQuickPurchaseDialog = ({
       );
       toast.success(
         alreadyInCardBalance
-          ? 'Compra registrada en bitácora (deuda sin cambio)'
+          ? 'Compra registrada sin cambiar la deuda'
           : 'Compra registrada',
       );
       onOpenChange(false);
@@ -508,80 +514,27 @@ const CreditCardQuickPurchaseDialog = ({
   ) => (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className={cn('flex flex-col gap-4', isMobile && 'pb-1')}
+      className="flex flex-col gap-4"
+      noValidate
     >
-      {error ? (
-        <ErrorBanner>{error}</ErrorBanner>
-      ) : null}
-
       {!alreadyInCardBalance &&
         resolvedLimit != null &&
         remainingAvailable != null && (
-          <div
-            className={cn(
-              METRIC_STRIP_CLASS,
-              'px-3 py-2.5',
-              'border-black/[0.06] bg-black/[0.02] shadow-none',
-              'dark:border-white/10 dark:bg-white/[0.04]',
-              exceedsCreditLimit && 'ring-1 ring-destructive/25',
-            )}
-            role="status"
-            aria-live="polite"
-            aria-label="Crédito disponible"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className={cn(
-                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-md',
-                    exceedsCreditLimit
-                      ? 'bg-destructive/10 dark:bg-destructive/15'
-                      : 'bg-black/[0.05] dark:bg-white/[0.08]',
-                  )}
-                  aria-hidden
-                >
-                  <WalletCards
-                    className={cn(
-                      'h-3.5 w-3.5',
-                      exceedsCreditLimit
-                        ? 'text-destructive'
-                        : 'text-foreground/70',
-                    )}
-                    data-icon="inline-start"
-                  />
-                </span>
-                <p
-                  className={cn(
-                    'text-caption font-medium tracking-[-0.01em]',
-                    exceedsCreditLimit
-                      ? 'text-destructive'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  Crédito disponible
-                </p>
-              </div>
-              <p
-                className={cn(
-                  'shrink-0 font-sans text-body font-semibold tabular-nums tracking-tight',
-                  exceedsCreditLimit
-                    ? 'text-destructive'
-                    : 'text-foreground',
-                )}
-              >
-                {formatCurrency(remainingAvailable)}
-              </p>
+          <GlassInset role="status" aria-label="Crédito disponible">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Crédito disponible</span>
+              <Money
+                value={remainingAvailable}
+                tone="neutral"
+                className={cn(exceedsCreditLimit && 'text-status-overdue')}
+              />
             </div>
             {exceedsCreditLimit ? (
-              <p
-                className="mt-1.5 text-caption leading-snug text-destructive/90"
-                role="alert"
-              >
-                Este monto supera el límite disponible; reduce el monto o
-                registra un pago primero.
+              <p className="mt-1 text-xs text-status-overdue">
+                Este monto supera el límite disponible. Baja el monto o registra un pago primero.
               </p>
             ) : null}
-          </div>
+          </GlassInset>
         )}
 
       {loading ? (
@@ -597,22 +550,27 @@ const CreditCardQuickPurchaseDialog = ({
       ) : (
         <>
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
-            <GroupedRow label="Fecha" htmlFor="qp-date">
-              <Input
-                id="qp-date"
-                type="date"
+            <div id={fieldRowId('amount')}>
+              <AmountRow
+                id="qp-amount"
+                value={Number(amount) || 0}
+                onChange={(val) => setAmount(val === 0 ? '' : String(val))}
+                ariaLabel="Monto de la compra"
+              />
+              {errorOf('amount')}
+            </div>
+
+            <GroupedRow label="Fecha">
+              <DateStepper
                 value={paymentDate}
-                onChange={(e) => handlePaymentDateChange(e.target.value)}
-                aria-label="Fecha de la compra"
-                className={OVERLAY_ROW_INPUT_CLASS}
+                onChange={handlePaymentDateChange}
+                label="Fecha de la compra"
               />
             </GroupedRow>
 
-            <div className="space-y-1 px-3 py-1.5">
-              <div className="flex items-start gap-3">
-                <Label className={cn(groupedLabelClass, 'pt-2.5')}>
-                  Quincena
-                </Label>
+            <div id={fieldRowId('fortnight')}>
+              <div className="flex items-start gap-3 px-3 py-1.5">
+                <span className={cn(OVERLAY_GROUPED_LABEL_CLASS, 'pt-4')}>Quincena</span>
                 <div className="min-w-0 flex-1 space-y-1">
                   <FortnightMonthStepper
                     year={pickerYear}
@@ -636,66 +594,44 @@ const CreditCardQuickPurchaseDialog = ({
                   ) : null}
                 </div>
               </div>
+              {errorOf('fortnight')}
             </div>
 
-            <GroupedRow label="Categoría">
-              <CategoryGroupedSelect
-                categories={categories}
-                value={categoryId ? Number(categoryId) : undefined}
-                onValueChange={(id) => setCategoryId(String(id))}
-                onOpenChange={handleSelectOpenChange}
-                includeCategoryId={categoryId ? Number(categoryId) : null}
-                triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
-                placeholder="Selecciona"
-                ariaLabel="Categoría del gasto"
-              />
-            </GroupedRow>
-
-            <GroupedRow label="Descripción" htmlFor="qp-desc">
-              <Input
-                id="qp-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                aria-label="Descripción de la compra"
-                autoCapitalize="sentences"
-                autoComplete="off"
-                className={OVERLAY_ROW_INPUT_CLASS}
-              />
-            </GroupedRow>
-
-            <div className="space-y-1 px-3 py-2">
-              <Label
-                htmlFor="qp-amount"
-                className="text-sm font-medium text-foreground"
-              >
-                Monto
-              </Label>
-              <div className="flex items-center gap-2">
-                <span
-                  className="mr-[2.5rem] inline-flex h-7 shrink-0 items-center rounded-md bg-muted px-2 text-xs font-semibold tracking-wide text-muted-foreground"
-                  aria-hidden
-                >
-                  MXN
-                </span>
-                <CurrencyInput
-                  id="qp-amount"
-                  hideSymbol
-                  clearable
-                  value={Number(amount) || 0}
-                  onChange={(val) => setAmount(val === 0 ? '' : String(val))}
-                  placeholder="0.00"
-                  aria-label="Monto de la compra"
-                  className={OVERLAY_AMOUNT_INPUT_CLASS}
+            <div id={fieldRowId('category')}>
+              <GroupedRow label="Categoría">
+                <CategoryGroupedSelect
+                  categories={categories}
+                  value={categoryId ? Number(categoryId) : undefined}
+                  onValueChange={(id) => setCategoryId(String(id))}
+                  onOpenChange={handleSelectOpenChange}
+                  includeCategoryId={categoryId ? Number(categoryId) : null}
+                  triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
+                  placeholder="Selecciona"
+                  ariaLabel="Categoría del gasto"
                 />
-              </div>
+              </GroupedRow>
+              {errorOf('category')}
+            </div>
+
+            <div id={fieldRowId('description')}>
+              <GroupedRow label="Descripción" htmlFor="qp-desc" labelWidth="wide">
+                <Input
+                  id="qp-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  aria-label="Descripción de la compra"
+                  autoCapitalize="sentences"
+                  autoComplete="off"
+                  className={OVERLAY_ROW_INPUT_CLASS}
+                />
+              </GroupedRow>
+              {errorOf('description')}
             </div>
           </div>
 
-          <div>
-            <p className="mb-1.5 eyebrow text-muted-foreground">
-              Cuotas (opcional)
-            </p>
-            <div className={OVERLAY_GROUPED_CARD_CLASS}>
+          <div className="space-y-1.5">
+            <OverlaySectionLabel>Cuotas (opcional)</OverlaySectionLabel>
+            <div id={fieldRowId('installments')} className={OVERLAY_GROUPED_CARD_CLASS}>
               <GroupedRow label="Actual" htmlFor="qp-installment-cur">
                 <Input
                   id="qp-installment-cur"
@@ -707,7 +643,7 @@ const CreditCardQuickPurchaseDialog = ({
                   value={installmentCurrent}
                   onChange={(e) => setInstallmentCurrent(e.target.value)}
                   aria-label="Número de cuota actual (compra en varios meses)"
-                  className={OVERLAY_ROW_INPUT_CLASS}
+                  className={OVERLAY_ROW_NUMBER_INPUT_CLASS}
                 />
               </GroupedRow>
               <GroupedRow label="Total" htmlFor="qp-installment-tot">
@@ -721,43 +657,36 @@ const CreditCardQuickPurchaseDialog = ({
                   value={installmentTotal}
                   onChange={(e) => setInstallmentTotal(e.target.value)}
                   aria-label="Total de cuotas del plan"
-                  className={OVERLAY_ROW_INPUT_CLASS}
+                  className={OVERLAY_ROW_NUMBER_INPUT_CLASS}
                 />
               </GroupedRow>
+              {errorOf('installments')}
             </div>
-            <p className="mt-1.5 text-caption text-muted-foreground">
-              Si rellenas ambos, la compra se trata como pago en cuotas y no
-              aparece en la planeación por quincena (sí en el estado de cuenta
-              de la tarjeta).
-            </p>
+            <OverlayHint>
+              Si llenas las dos, la compra va en el estado de cuenta de la
+              tarjeta y no en la planeación por quincena.
+            </OverlayHint>
           </div>
 
-          <div>
-            <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
-              <div className="px-3 py-1.5">
-                <ToggleField
-                  label="Ya está en el saldo"
-                  checked={alreadyInCardBalance}
-                  onCheckedChange={setAlreadyInCardBalance}
-                  layout="row"
-                  className="[&>div]:min-h-11"
-                />
-              </div>
-            </div>
-            <p className="mt-1.5 text-caption text-muted-foreground">
-              Actívalo si ya ajustaste la deuda al corte. El movimiento queda en
-              bitácora sin volver a subir la deuda.
-            </p>
-          </div>
+          <ToggleField
+            label="Ya está en el saldo"
+            helper="Actívalo si ya ajustaste la deuda al corte: la compra se guarda sin volver a subirla."
+            checked={alreadyInCardBalance}
+            onCheckedChange={setAlreadyInCardBalance}
+            layout="row"
+            className="px-3"
+          />
         </>
       )}
+
+      {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
       <Button
         type="submit"
         disabled={submitting || loading || exceedsCreditLimit}
         className={OVERLAY_PRIMARY_BUTTON_CLASS}
       >
-        {submitting ? 'Guardando…' : 'Guardar'}
+        {submitting ? 'Guardando…' : 'Agregar compra'}
       </Button>
     </form>
   );

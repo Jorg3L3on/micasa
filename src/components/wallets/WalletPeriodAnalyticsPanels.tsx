@@ -1,7 +1,6 @@
 'use client';
 
 import { motion, useReducedMotion } from 'framer-motion';
-import EmptyState from '@/components/EmptyState';
 import {
   Activity,
   ArrowDownLeft,
@@ -24,22 +23,22 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { CategoryLabel } from '@/components/categories/CategoryLabel';
 import { ChartTooltip } from '@/components/charts/chart-tooltip';
 import { CHART_AXIS_TICK, CHART_COLOR, chartSliceColor } from '@/components/charts/chart-theme';
 import { EASE_OUT } from '@/components/motion/ease';
 import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import { Money } from '@/components/money';
-import { SectionHeader } from '@/components/section-header';
-import { Card, CardContent } from '@/components/ui/card';
 import type { WalletPeriodAnalytics } from '@/lib/finance/wallet-period-analytics';
 import { formatAxisMoney } from '@/lib/money';
-import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
 import { cn, formatDate } from '@/lib/utils';
 
 type WalletPeriodAnalyticsPanelsProps = {
   analytics: WalletPeriodAnalytics;
-  rangeLabel: string;
+  /** Month inside a sentence: "diciembre". */
+  rangePhrase: string;
   /** The panels stay mounted; turning active replays the reveal and the charts. */
   active?: boolean;
 };
@@ -53,10 +52,8 @@ const FLOW_FILL = {
   cumulative: CHART_COLOR.info,
 } as const;
 
-const PANEL_CARD_CLASS = 'gap-0 overflow-hidden border-border/60 py-0';
-const HEADER_ICON_CLASS =
-  'flex size-8 shrink-0 items-center justify-center rounded-lg';
-const TILE_CLASS = 'rounded-xl border border-border/50 bg-muted/10 px-3 py-2';
+/** One label every five days: 1, 6, 11… */
+const DAY_TICK_INTERVAL = 4;
 
 const FLOW_LEGEND = [
   { label: 'Ingresos', color: FLOW_FILL.inflow, markerClass: 'size-2 rounded-full' },
@@ -66,7 +63,9 @@ const FLOW_LEGEND = [
 ] as const;
 
 const EmptyChartState = ({ message }: { message: string }) => (
-  <EmptyState message={message} className="h-52 py-6" />
+  <p className="flex min-h-40 items-center justify-center px-4 text-center text-body text-muted-foreground">
+    {message}
+  </p>
 );
 
 const InsightStat = ({
@@ -78,7 +77,7 @@ const InsightStat = ({
   label: string;
   value: string;
 }) => (
-  <div className={TILE_CLASS}>
+  <GlassInset className="px-3 py-2">
     <div className="mb-1 flex items-center gap-1.5 eyebrow text-muted-foreground">
       <Icon className="h-3.5 w-3.5" aria-hidden data-icon="inline-start" />
       {label}
@@ -86,12 +85,12 @@ const InsightStat = ({
     <p className="font-sans text-sm font-bold tabular-nums text-foreground">
       {value}
     </p>
-  </div>
+  </GlassInset>
 );
 
 export const WalletPeriodAnalyticsPanels = ({
   analytics,
-  rangeLabel,
+  rangePhrase,
   active = true,
 }: WalletPeriodAnalyticsPanelsProps) => {
   const reduceMotion = useReducedMotion();
@@ -114,12 +113,12 @@ export const WalletPeriodAnalyticsPanels = ({
       color: CHART_COLOR.expense,
     },
     {
-      name: 'Abonos TC',
+      name: 'Abonos a tarjeta',
       value: analytics.movementMix.cardPaymentIn,
       color: chartSliceColor(1),
     },
     {
-      name: 'Pagos TC',
+      name: 'Pagos a tarjeta',
       value: analytics.movementMix.cardPaymentOut,
       color: chartSliceColor(3),
     },
@@ -132,125 +131,112 @@ export const WalletPeriodAnalyticsPanels = ({
   return (
     <RevealGroup
       active={active}
-      className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,0.95fr)]"
+      className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,0.95fr)]"
     >
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-5">
         <RevealItem index={0}>
-        <Card className={PANEL_CARD_CLASS}>
-          <CardContent className="px-4 py-4">
-            <SectionHeader
-              className="mb-3"
-              title="Flujo diario"
-              subtitle={`Ingresos, egresos y neto acumulado de ${rangeLabel}`}
-              actions={
-                <span className={cn(HEADER_ICON_CLASS, STATUS_SOFT_CLASS.info)}>
-                  <TrendingUp className="h-4 w-4" aria-hidden data-icon="inline-start" />
-                </span>
-              }
-            />
+          <GlassCard
+            title="Flujo diario"
+            subtitle={`Ingresos, egresos y neto acumulado de ${rangePhrase}`}
+            icon={TrendingUp}
+          >
             {hasDailyActivity ? (
               <>
-              <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
-                {FLOW_LEGEND.map(({ label, color, markerClass }) => (
-                  <li key={label} className="flex items-center gap-1.5">
-                    <span
-                      className={cn('shrink-0', markerClass)}
-                      style={{ backgroundColor: color }}
-                      aria-hidden
-                    />
-                    {label}
-                  </li>
-                ))}
-              </ul>
-              <div
-                className="h-64 w-full"
-                role="img"
-                aria-label={`Flujo diario de ${rangeLabel}: ingresos, egresos y neto acumulado`}
-              >
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart key={chartKey} data={analytics.dailyFlow}>
-                    <CartesianGrid
-                      stroke={CHART_COLOR.grid}
-                      strokeDasharray="3 3"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={CHART_AXIS_TICK}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      tick={CHART_AXIS_TICK}
-                      tickLine={false}
-                      axisLine={false}
-                      width={58}
-                      tickFormatter={formatAxisMoney}
-                    />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        const date = payload?.[0]?.payload?.date as string | undefined;
-                        return (
-                          <ChartTooltip
-                            active={active}
-                            label={date ? formatDate(date) : undefined}
-                            payload={payload?.map((entry) => ({
-                              name: String(entry.name ?? ''),
-                              value: entry.value as number | string,
-                              dataKey: String(entry.dataKey ?? ''),
-                            }))}
-                          />
-                        );
-                      }}
-                    />
-                    <Bar
-                      dataKey="inflow"
-                      name="Ingresos"
-                      fill={FLOW_FILL.inflow}
-                      radius={[4, 4, 0, 0]}
-                      {...chartMotion}
-                    />
-                    <Bar
-                      dataKey="outflow"
-                      name="Egresos"
-                      fill={FLOW_FILL.outflow}
-                      radius={[4, 4, 0, 0]}
-                      {...chartMotion}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="cumulativeNet"
-                      name="Neto acumulado"
-                      stroke={FLOW_FILL.cumulative}
-                      fill="color-mix(in srgb, var(--status-info) 14%, transparent)"
-                      strokeWidth={2}
-                      {...chartMotion}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
+                <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                  {FLOW_LEGEND.map(({ label, color, markerClass }) => (
+                    <li key={label} className="flex items-center gap-1.5">
+                      <span
+                        className={cn('shrink-0', markerClass)}
+                        style={{ backgroundColor: color }}
+                        aria-hidden
+                      />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+                <div
+                  className="h-64 w-full"
+                  role="img"
+                  aria-label={`Flujo diario de ${rangePhrase}: ingresos, egresos y neto acumulado`}
+                >
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart key={chartKey} data={analytics.dailyFlow}>
+                      <CartesianGrid
+                        stroke={CHART_COLOR.grid}
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                        interval={DAY_TICK_INTERVAL}
+                      />
+                      <YAxis
+                        tick={CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                        width={58}
+                        tickFormatter={formatAxisMoney}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          const date = payload?.[0]?.payload?.date as string | undefined;
+                          return (
+                            <ChartTooltip
+                              active={active}
+                              label={date ? formatDate(date) : undefined}
+                              payload={payload?.map((entry) => ({
+                                name: String(entry.name ?? ''),
+                                value: entry.value as number | string,
+                                dataKey: String(entry.dataKey ?? ''),
+                              }))}
+                            />
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="inflow"
+                        name="Ingresos"
+                        fill={FLOW_FILL.inflow}
+                        radius={[4, 4, 0, 0]}
+                        {...chartMotion}
+                      />
+                      <Bar
+                        dataKey="outflow"
+                        name="Egresos"
+                        fill={FLOW_FILL.outflow}
+                        radius={[4, 4, 0, 0]}
+                        {...chartMotion}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="cumulativeNet"
+                        name="Neto acumulado"
+                        stroke={FLOW_FILL.cumulative}
+                        fill="color-mix(in srgb, var(--status-info) 14%, transparent)"
+                        strokeWidth={2}
+                        {...chartMotion}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
               </>
             ) : (
               <EmptyChartState message="Sin movimientos para graficar este periodo." />
             )}
-          </CardContent>
-        </Card>
+          </GlassCard>
         </RevealItem>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
           <RevealItem index={1}>
-          <Card className={cn(PANEL_CARD_CLASS, 'h-full')}>
-            <CardContent className="px-4 py-4">
-              <SectionHeader
-              className="mb-3"
+            <GlassCard
               title="Gasto por categoría"
-              subtitle="Top categorías por egreso"
-              actions={
-                <span className={cn(HEADER_ICON_CLASS, STATUS_SOFT_CLASS.info)}>
-                  <BarChart3 className="h-4 w-4" aria-hidden data-icon="inline-start" />
-                </span>
-              }
-            />
+              subtitle="Las seis con más egresos"
+              icon={BarChart3}
+              className="h-full"
+            >
               {topCategories.length > 0 ? (
                 <ul className="space-y-3">
                   {topCategories.map((row, index) => (
@@ -272,7 +258,7 @@ export const WalletPeriodAnalyticsPanels = ({
                           </p>
                         </div>
                       </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-muted/50">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
                         <motion.div
                           key={chartKey}
                           className="h-full rounded-full"
@@ -291,23 +277,16 @@ export const WalletPeriodAnalyticsPanels = ({
               ) : (
                 <EmptyChartState message="No hay egresos categorizados en este periodo." />
               )}
-            </CardContent>
-          </Card>
+            </GlassCard>
           </RevealItem>
 
           <RevealItem index={2}>
-          <Card className={cn(PANEL_CARD_CLASS, 'h-full')}>
-            <CardContent className="px-4 py-4">
-              <SectionHeader
-              className="mb-3"
+            <GlassCard
               title="Mezcla de movimientos"
               subtitle="Ingresos, egresos y pagos a tarjeta"
-              actions={
-                <span className={cn(HEADER_ICON_CLASS, STATUS_SOFT_CLASS.income)}>
-                  <PieChartIcon className="h-4 w-4" aria-hidden data-icon="inline-start" />
-                </span>
-              }
-            />
+              icon={PieChartIcon}
+              className="h-full"
+            >
               {mixRows.length > 0 ? (
                 <div className="grid items-center gap-3 sm:grid-cols-[160px_1fr]">
                   <div className="h-40" role="img" aria-label="Mezcla de movimientos del periodo">
@@ -320,7 +299,8 @@ export const WalletPeriodAnalyticsPanels = ({
                           nameKey="name"
                           innerRadius={42}
                           outerRadius={65}
-                          paddingAngle={2}
+                          paddingAngle={mixRows.length > 1 ? 2 : 0}
+                          stroke="transparent"
                         >
                           {mixRows.map((row) => (
                             <Cell key={row.name} fill={row.color} />
@@ -351,24 +331,18 @@ export const WalletPeriodAnalyticsPanels = ({
               ) : (
                 <EmptyChartState message="Sin movimientos para comparar." />
               )}
-            </CardContent>
-          </Card>
+            </GlassCard>
           </RevealItem>
         </div>
       </div>
 
-      <aside>
+      <aside className="min-w-0">
         <RevealItem index={3} className="xl:h-full">
-        <Card className={cn(PANEL_CARD_CLASS, 'xl:h-full')}>
-          <CardContent className="space-y-3 px-4 py-4">
-            <SectionHeader
-              title="Movimientos destacados"
-              actions={
-                <span className={cn(HEADER_ICON_CLASS, STATUS_SOFT_CLASS.info)}>
-                  <Star className="h-4 w-4" aria-hidden data-icon="inline-start" />
-                </span>
-              }
-            />
+          <GlassCard
+            title="Movimientos destacados"
+            icon={Star}
+            className="xl:h-full"
+          >
             <div className="space-y-2">
               <InsightStat
                 icon={Activity}
@@ -376,7 +350,7 @@ export const WalletPeriodAnalyticsPanels = ({
                 value={`${analytics.activeDays}/${analytics.daysInRange}`}
               />
               {analytics.largestOutflow ? (
-                <div className={TILE_CLASS}>
+                <GlassInset className="px-3 py-2">
                   <p className="mb-1 flex items-center gap-1.5 eyebrow text-muted-foreground">
                     <ArrowUpRight className="h-3.5 w-3.5 text-status-expense" data-icon="inline-start" />
                     Mayor egreso
@@ -392,10 +366,10 @@ export const WalletPeriodAnalyticsPanels = ({
                     tone="neutral"
                     className="block font-bold"
                   />
-                </div>
+                </GlassInset>
               ) : null}
               {analytics.largestInflow ? (
-                <div className={TILE_CLASS}>
+                <GlassInset className="px-3 py-2">
                   <p className="mb-1 flex items-center gap-1.5 eyebrow text-muted-foreground">
                     <ArrowDownLeft className="h-3.5 w-3.5 text-status-income" data-icon="inline-start" />
                     Mayor ingreso
@@ -411,14 +385,13 @@ export const WalletPeriodAnalyticsPanels = ({
                     tone="positive"
                     className="block font-bold"
                   />
-                </div>
+                </GlassInset>
               ) : null}
               {!analytics.largestOutflow && !analytics.largestInflow ? (
                 <EmptyChartState message="Aún no hay movimientos destacados." />
               ) : null}
             </div>
-          </CardContent>
-        </Card>
+          </GlassCard>
         </RevealItem>
       </aside>
     </RevealGroup>

@@ -12,7 +12,10 @@ import {
   type IncomeTemplateDraft,
   type WalletDraft,
 } from '@/components/onboarding/OnboardingContext';
-import { OnboardingDeletableRow } from '@/components/onboarding/OnboardingDeletableRow';
+import {
+  OnboardingDeletableRow,
+  OnboardingDeleteHint,
+} from '@/components/onboarding/OnboardingDeletableRow';
 import { OnboardingChip, OnboardingFieldCaption } from '@/components/onboarding/OnboardingChip';
 import {
   flagsFromFrequency,
@@ -22,6 +25,8 @@ import {
   INCOME_WHEN_CHIPS,
   monthlyIncomeEquivalent,
 } from '@/components/onboarding/steps/onboarding-rows';
+import { AMOUNT_TOO_HIGH_HINT, MAX_AMOUNT } from '@/components/onboarding/steps/amount-limit';
+import { useFocusField } from '@/components/onboarding/use-focus-field';
 import { createClientId } from '@/lib/polyfills';
 import { formatCurrency, cn } from '@/lib/utils';
 
@@ -32,6 +37,7 @@ export const incomesAreValid = (incomes: IncomeTemplateDraft[]): boolean =>
       income.name.trim() !== '' &&
       Number.isFinite(income.amount) &&
       income.amount > 0 &&
+      income.amount <= MAX_AMOUNT &&
       income.walletId !== '',
   );
 
@@ -92,7 +98,6 @@ function IncomeBlock({
               <div className="flex">
                 <CurrencyInput
                   id={amountId}
-                  grouped
                   value={income.amount || ''}
                   onChange={(value) =>
                     onChange({ amount: Number.isFinite(value) ? value : 0 })
@@ -117,7 +122,7 @@ function IncomeBlock({
                     key={chip.value}
                     selected={frequency === chip.value}
                     onClick={() => onChange(flagsFromFrequency(chip.value))}
-                    className="flex-1 basis-28"
+                    className="flex-auto px-2.5 whitespace-nowrap"
                   >
                     {chip.label}
                   </OnboardingChip>
@@ -183,6 +188,9 @@ function IncomeBlock({
           </div>
         )}
       </OnboardingDeletableRow>
+      {income.amount > MAX_AMOUNT ? (
+        <OverlayHint role="status">{AMOUNT_TOO_HIGH_HINT}</OverlayHint>
+      ) : null}
       {detailsForced ? (
         <OverlayHint role="status">Ponle un nombre a este ingreso para continuar.</OverlayHint>
       ) : null}
@@ -209,11 +217,15 @@ export default function StepIncomeTemplates() {
     );
   };
 
+  const focusField = useFocusField();
+
   const handleAdd = () => {
+    const id = createClientId();
+    focusField(`income-amount-${id}`);
     setIncomeTemplates((prev) => [
       ...prev,
       {
-        id: createClientId(),
+        id,
         name: '',
         amount: 0,
         walletId: defaultWalletId,
@@ -249,6 +261,10 @@ export default function StepIncomeTemplates() {
         <OverlayHint role="status">
           Escribe cuánto cobras para continuar. Un aproximado basta; lo ajustas cuando cobres.
         </OverlayHint>
+      ) : null}
+
+      {incomeTemplates.length > 1 ? (
+        <OnboardingDeleteHint>un ingreso</OnboardingDeleteHint>
       ) : null}
 
       <Button

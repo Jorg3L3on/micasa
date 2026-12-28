@@ -5,10 +5,12 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { GLASS_OVERLAY_CLASS } from "@/components/toolbar-glass"
 import { Button } from "@/components/ui/button"
 import {
   scrollDialogFieldIntoView,
   useDialogVisualViewport,
+  useRevealFieldAboveKeyboard,
 } from "@/hooks/use-dialog-visual-viewport"
 
 function Dialog({
@@ -63,6 +65,7 @@ function DialogContent({
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null)
   const viewportLayout = useDialogVisualViewport()
+  useRevealFieldAboveKeyboard(contentRef, viewportLayout)
 
   const handleFocusCapture = (event: React.FocusEvent<HTMLDivElement>) => {
     onFocusCapture?.(event)
@@ -93,7 +96,9 @@ function DialogContent({
             : style
         }
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto overscroll-y-contain rounded-lg border p-6 shadow-lg duration-(--motion-panel) ease-(--ease-out-soft) motion-reduce:animate-none outline-none [-webkit-overflow-scrolling:touch] sm:max-w-lg",
+          GLASS_OVERLAY_CLASS,
+          // One bounded column: a long child truncates instead of widening the dialog.
+          "grid-cols-[minmax(0,1fr)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto overscroll-y-contain rounded-2xl border p-6 duration-(--motion-panel) ease-(--ease-out-soft) motion-reduce:animate-none outline-none [-webkit-overflow-scrolling:touch] sm:max-w-lg",
           viewportLayout &&
             "data-[keyboard-open]:animate-none data-[keyboard-open]:zoom-in-100",
           !viewportLayout &&
@@ -106,10 +111,10 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="ring-offset-background focus:ring-ring data-[state=open]:text-muted-foreground absolute top-2 right-2 flex size-11 items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">Cerrar</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
@@ -147,7 +152,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">Cerrar</Button>
         </DialogPrimitive.Close>
       )}
     </div>

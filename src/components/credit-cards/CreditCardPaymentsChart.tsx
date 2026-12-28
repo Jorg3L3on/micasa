@@ -1,7 +1,6 @@
 'use client';
 
-import EmptyState from '@/components/EmptyState';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Bar,
@@ -14,8 +13,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { MoreVertical, Pencil, Trash2, TrendingUp } from 'lucide-react';
-import { SectionHeader } from '@/components/section-header';
+import { ChevronDown, MoreVertical, Pencil, Trash2, TrendingUp } from 'lucide-react';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
+import { PageState } from '@/components/glass/PageState';
+import { Money } from '@/components/money';
 import { CHART_AXIS_TICK, CHART_COLOR } from '@/components/charts/chart-theme';
 import { ChartTooltip } from '@/components/charts/chart-tooltip';
 import { todayCalendarDate } from '@/lib/calendar-dates';
@@ -87,11 +89,81 @@ const PaymentsTooltip = ({ active, payload, label }: TooltipProps) => {
   );
 };
 
+/** Months listed before "Ver N más". */
+const VISIBLE_MONTHS = 4;
 
-const sourceKindLabel: Record<UpcomingPaymentSourceRow['kind'], string> = {
-  scheduled: 'Programado',
-  msi: 'MSI',
-  plan: 'Plan',
+const sourceSubtitle = (row: UpcomingPaymentSourceRow) => {
+  if (row.kind === 'msi') return row.subtitle;
+  const kind = row.kind === 'plan' ? 'Plan' : 'Programado';
+  return row.dueDate ? `${kind} · vence ${formatDate(row.dueDate)}` : kind;
+};
+
+const SourceRow = ({
+  row,
+  scheduled,
+  onEdit,
+  onDelete,
+}: {
+  row: UpcomingPaymentSourceRow;
+  scheduled?: CreditCardScheduledPaymentItem;
+  onEdit?: (item: CreditCardScheduledPaymentItem) => void;
+  onDelete?: (item: CreditCardScheduledPaymentItem) => void;
+}) => {
+  const body = (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium" title={row.title}>
+          {row.title}
+        </span>
+        <span className="block text-xs text-muted-foreground">{sourceSubtitle(row)}</span>
+      </span>
+      <Money value={row.amount} tone="neutral" />
+    </>
+  );
+  const bodyClass = 'flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 pr-2';
+
+  return (
+    <li className="flex items-center">
+      {row.fortnightHref ? (
+        <Link
+          href={row.fortnightHref}
+          className={cn(
+            bodyClass,
+            'rounded-lg transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+          )}
+        >
+          {body}
+        </Link>
+      ) : (
+        <div className={bodyClass}>{body}</div>
+      )}
+      {scheduled && onEdit && onDelete ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11 shrink-0"
+              aria-label={`Opciones para ${row.title}`}
+            >
+              <MoreVertical className="size-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => onEdit(scheduled)}>
+              <Pencil aria-hidden />
+              Editar
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onClick={() => onDelete(scheduled)}>
+              <Trash2 aria-hidden />
+              Eliminar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </li>
+  );
 };
 
 type Props = {
@@ -101,6 +173,8 @@ type Props = {
   scheduledPayments?: CreditCardScheduledPaymentItem[];
   installmentPlans?: CreditCardInstallmentPlanItem[];
   ownerQueryString?: string;
+  /** Right side of the header: the add menu. */
+  actions?: ReactNode;
   onEditScheduled?: (item: CreditCardScheduledPaymentItem) => void;
   onDeleteScheduled?: (item: CreditCardScheduledPaymentItem) => void;
 };
@@ -112,10 +186,12 @@ export const CreditCardPaymentsChart = ({
   scheduledPayments = [],
   installmentPlans = [],
   ownerQueryString = '',
+  actions,
   onEditScheduled,
   onDeleteScheduled,
 }: Props) => {
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
+  const [showAllMonths, setShowAllMonths] = useState(false);
   const gridColor = CHART_COLOR.grid;
   const blue = CHART_COLOR.info;
   const amber = CHART_COLOR.pending;
@@ -179,31 +255,33 @@ export const CreditCardPaymentsChart = ({
   const handleBarClick = (point: UpcomingPaymentsChartPoint | undefined) => {
     if (!point || point.pending <= 0) return;
     setSelectedMonthKey(point.monthKey);
-    const node = document.getElementById(`chart-month-${point.monthKey}`);
-    node?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
-  const handleSourceSubtitle = (row: UpcomingPaymentSourceRow) => {
-    if (row.kind === 'msi') return row.subtitle;
-    if (row.dueDate) return `Vence ${formatDate(row.dueDate)}`;
-    return row.subtitle;
-  };
+  // A month picked on the chart stays listed even when it sits past the fold.
+  const listedMonths = showAllMonths
+    ? pendingMonths
+    : pendingMonths.filter(
+        (month, index) => index < VISIBLE_MONTHS || month.monthKey === activeMonthKey,
+      );
+  const hiddenMonths = pendingMonths.length - listedMonths.length;
 
   return (
-    <div className="space-y-4">
-      <SectionHeader
-        level={3}
-        icon={TrendingUp}
-        title="Por pagar de aquí en adelante"
-        subtitle={
-          lastLabel
-            ? `Este mes hasta ${lastLabel} · toca una barra para ver de qué se arma`
-            : 'Cuotas MSI, planes y pagos programados'
-        }
-      />
+    <GlassCard
+      icon={TrendingUp}
+      title="Cuotas y pagos futuros"
+      subtitle={
+        hasData && lastLabel ? `Este mes hasta ${lastLabel}` : 'MSI, planes y pagos programados'
+      }
+      actions={actions}
+    >
       <div className="space-y-4">
         {!hasData ? (
-          <EmptyState message="No hay pagos ni cuotas pendientes desde este mes." className="py-6" />
+          <PageState
+            kind="empty"
+            inCard
+            title="Sin pagos pendientes"
+            description="No hay cuotas ni pagos programados desde este mes."
+          />
         ) : (
           <>
             <div className="h-52 w-full min-w-0">
@@ -235,9 +313,11 @@ export const CreditCardPaymentsChart = ({
                     cursor={{ fill: gridColor }}
                   />
                   <Legend
-                    formatter={(value) =>
-                      value === 'paid' ? 'Pagos realizados' : 'Por pagar'
-                    }
+                    formatter={(value) => (
+                      <span className="text-muted-foreground">
+                        {value === 'paid' ? 'Pagos realizados' : 'Por pagar'}
+                      </span>
+                    )}
                     wrapperStyle={{ fontSize: 11, paddingTop: 4 }}
                   />
                   <Bar
@@ -270,132 +350,80 @@ export const CreditCardPaymentsChart = ({
             </div>
 
             {pendingMonths.length > 0 ? (
-              <div className="space-y-2">
-                <p className="eyebrow text-muted-foreground">
-                  Desglose de la gráfica
-                </p>
-                <div className="space-y-2">
-                  {pendingMonths.map((month) => {
-                    const monthSources = sources.filter(
-                      (row) => row.monthKey === month.monthKey,
-                    );
+              <div>
+                <ul className="divide-y divide-border/40">
+                  {listedMonths.map((month) => {
                     const isActive = month.monthKey === activeMonthKey;
                     return (
-                      <div
-                        key={month.monthKey}
-                        id={`chart-month-${month.monthKey}`}
-                        className={cn(
-                          'rounded-xl border border-border/60 bg-card/40',
-                          isActive &&
-                            'border-status-pending-border ring-1 ring-status-pending-border',
-                        )}
-                      >
+                      <li key={month.monthKey}>
                         <button
                           type="button"
-                          className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left"
+                          className={cn(
+                            'flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                            isActive ? 'bg-primary/10' : 'hover:bg-muted/40',
+                          )}
                           onClick={() => setSelectedMonthKey(month.monthKey)}
-                          aria-pressed={isActive}
-                          aria-label={`Ver ${month.label}`}
+                          aria-expanded={isActive}
                         >
-                          <span className="text-xs font-semibold capitalize text-foreground">
+                          <span className="font-medium capitalize text-foreground">
                             {month.label}
                           </span>
-                          <span className="font-sans text-xs font-bold tabular-nums text-status-pending">
-                            {formatCurrency(month.pending)}
+                          <span className="flex shrink-0 items-center gap-2">
+                            <Money value={month.pending} tone="neutral" />
+                            <ChevronDown
+                              className={cn(
+                                'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
+                                isActive && 'rotate-180',
+                              )}
+                              aria-hidden
+                            />
                           </span>
                         </button>
-                        <ul className="border-t border-border/40">
-                          {monthSources.map((row) => {
-                            const scheduled =
-                              row.scheduledPaymentId != null
-                                ? scheduledById.get(row.scheduledPaymentId)
-                                : undefined;
-                            const body = (
-                              <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-medium">
-                                    {row.title}
-                                  </p>
-                                  <p className="text-caption text-muted-foreground">
-                                    <span className="font-semibold uppercase tracking-wider">
-                                      {sourceKindLabel[row.kind]}
-                                    </span>
-                                    {' · '}
-                                    {handleSourceSubtitle(row)}
-                                  </p>
-                                </div>
-                                <span className="shrink-0 font-sans text-sm font-semibold tabular-nums">
-                                  {formatCurrency(row.amount)}
-                                </span>
-                              </div>
-                            );
-
-                            return (
-                              <li
-                                key={row.id}
-                                className="flex items-center gap-1 px-3 py-2"
-                              >
-                                {row.fortnightHref ? (
-                                  <Link
-                                    href={row.fortnightHref}
-                                    className="min-w-0 flex-1 rounded-md transition-colors hover:bg-muted/40"
-                                  >
-                                    {body}
-                                  </Link>
-                                ) : (
-                                  body
-                                )}
-                                {scheduled && onEditScheduled && onDeleteScheduled ? (
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 shrink-0"
-                                        aria-label={`Opciones para ${row.title}`}
-                                      >
-                                        <MoreVertical className="h-4 w-4" />
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" className="w-40">
-                                      <DropdownMenuItem
-                                        onClick={() => onEditScheduled(scheduled)}
-                                      >
-                                        <Pencil className="mr-2 h-4 w-4" />
-                                        Editar
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        className="text-destructive focus:text-destructive"
-                                        onClick={() =>
-                                          void onDeleteScheduled(scheduled)
-                                        }
-                                      >
-                                        <Trash2 className="mr-2 h-4 w-4" />
-                                        Eliminar
-                                      </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
+                        {isActive ? (
+                          <ul className="divide-y divide-border/40 pl-2">
+                            {sources
+                              .filter((row) => row.monthKey === month.monthKey)
+                              .map((row) => (
+                                <SourceRow
+                                  key={row.id}
+                                  row={row}
+                                  scheduled={
+                                    row.scheduledPaymentId != null
+                                      ? scheduledById.get(row.scheduledPaymentId)
+                                      : undefined
+                                  }
+                                  onEdit={onEditScheduled}
+                                  onDelete={onDeleteScheduled}
+                                />
+                              ))}
+                          </ul>
+                        ) : null}
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
+                {pendingMonths.length > VISIBLE_MONTHS && (hiddenMonths > 0 || showAllMonths) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-3 h-11 w-full rounded-xl"
+                    aria-expanded={showAllMonths}
+                    onClick={() => setShowAllMonths((value) => !value)}
+                  >
+                    {showAllMonths ? 'Ver menos' : `Ver ${hiddenMonths} más`}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 
             {paidScheduled.length > 0 ? (
-              <details className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2">
-                <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+              <GlassInset as="details" className="px-3 py-0">
+                <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground">
                   {paidScheduled.length} cuota
                   {paidScheduled.length === 1 ? '' : 's'} cubierta
                   {paidScheduled.length === 1 ? '' : 's'}
                 </summary>
-                <ul className="mt-2 space-y-1">
+                <ul className="space-y-1 pb-3">
                   {paidScheduled.map((item) => (
                     <li
                       key={item.id}
@@ -411,11 +439,11 @@ export const CreditCardPaymentsChart = ({
                     </li>
                   ))}
                 </ul>
-              </details>
+              </GlassInset>
             ) : null}
           </>
         )}
       </div>
-    </div>
+    </GlassCard>
   );
 };

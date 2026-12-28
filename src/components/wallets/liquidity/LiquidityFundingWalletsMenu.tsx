@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Settings2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useFinanceContext } from '@/context/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { updateWalletLiquidityInclusion } from '@/lib/api/wallets';
@@ -39,8 +40,6 @@ export const LiquidityFundingWalletsMenu = ({
 
   const loadWallets = useCallback(async () => {
     if (!context || (context.type === 'user' && context.id === 0)) {
-      setWallets([]);
-      setLoading(false);
       return;
     }
     try {
@@ -80,6 +79,7 @@ export const LiquidityFundingWalletsMenu = ({
       onChanged?.();
     } catch {
       setWallets(previous);
+      toast.error('No pudimos guardar el cambio. Inténtalo de nuevo.');
     } finally {
       setTogglingId(null);
     }
@@ -98,7 +98,7 @@ export const LiquidityFundingWalletsMenu = ({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="h-11 min-w-11 gap-1 px-2 text-xs sm:h-9 text-muted-foreground hover:text-foreground"
               aria-label={
                 wallets.length > 0
                   ? `Elegir qué cuentas suman a tu dinero disponible (${includedCount} de ${wallets.length})`

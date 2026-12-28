@@ -4,7 +4,10 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { OverlaySectionLabel } from '@/components/overlay/overlay-form';
+import { PANEL_INSET_CLASS } from '@/components/monthly/monthly-panel-shell';
 import {
+  getCategoryIconOption,
   listCategoryIconOptions,
   type CategoryIconKey,
 } from '@/lib/category-icons';
@@ -35,28 +38,35 @@ export const CategoryIconPicker = ({
     );
   }, [options, query]);
 
+  const selectedLabel = getCategoryIconOption(value)?.label ?? 'Ninguno';
+
   const handleSelect = (key: CategoryIconKey) => {
     onChange(key);
   };
 
   return (
     <div className={cn('space-y-2', className)}>
+      <OverlaySectionLabel>Ícono: {selectedLabel}</OverlaySectionLabel>
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden data-icon="inline-start" />
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar ícono…"
-          className="h-8 pl-8 text-sm"
+          className="h-11 rounded-xl pl-9"
           aria-label="Buscar ícono de categoría"
         />
       </div>
       <div
         role="listbox"
         aria-label="Íconos de categoría"
-        className="grid max-h-40 grid-cols-6 gap-1.5 overflow-y-auto rounded-md border border-border/60 p-2 sm:grid-cols-8"
+        data-no-sheet-drag
+        className={cn(
+          PANEL_INSET_CLASS,
+          'grid max-h-52 grid-cols-6 gap-1 overflow-y-auto overscroll-contain p-1.5 sm:grid-cols-8',
+        )}
       >
         <button
           type="button"
@@ -65,8 +75,8 @@ export const CategoryIconPicker = ({
           aria-label="Sin ícono"
           onClick={() => onChange('')}
           className={cn(
-            'flex h-9 w-full items-center justify-center rounded-md border text-xs text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            !value && 'border-primary bg-primary/5 text-foreground',
+            'flex h-11 w-full items-center justify-center rounded-lg border border-transparent text-sm text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            !value && 'border-primary/40 bg-primary/15 text-foreground',
           )}
         >
           —
@@ -83,11 +93,11 @@ export const CategoryIconPicker = ({
               title={option.label}
               onClick={() => handleSelect(option.key)}
               className={cn(
-                'flex h-9 w-full items-center justify-center rounded-md border border-transparent transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                selected && 'border-primary bg-primary/5',
+                'flex h-11 w-full items-center justify-center rounded-lg border border-transparent transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selected && 'border-primary/40 bg-primary/15',
               )}
             >
-              <CategoryIcon icon={option.key} iconClassName="h-4 w-4" />
+              <CategoryIcon icon={option.key} iconClassName="size-5" />
             </button>
           );
         })}

@@ -26,6 +26,12 @@ import {
   navNext,
   type OnboardingNavState,
 } from '@/components/onboarding/onboarding-navigation';
+import {
+  previousEntryStep,
+  pushStepEntry,
+  replaceStepEntry,
+  stepFromSearch,
+} from '@/components/onboarding/step-history';
 
 export type WalletDraftType = 'CASH' | 'BANK' | 'CREDIT';
 
@@ -264,19 +270,59 @@ const OnboardingStateProvider = ({
     wallets[0]?.id ??
     '';
 
+  // The first history entry names the step it opened on (a draft can resume later).
+  // After a tick: on mount the router writes its own URL over this entry.
+  useEffect(() => {
+    if (!isDraftReady) return;
+    const timer = window.setTimeout(() => replaceStepEntry(initial.step), 0);
+    return () => window.clearTimeout(timer);
+  }, [isDraftReady, initial.step]);
+
+  // Browser Back and Forward move between steps.
+  useEffect(() => {
+    if (!isDraftReady) return;
+    const handlePopState = () => {
+      const step =
+        stepFromSearch(window.location.search, ONBOARDING_TOTAL_STEPS) ?? initial.step;
+      if (step === currentStep) return;
+      if (step > currentStep && !canProceed) {
+        // Same rule as Continuar: an unfinished step cannot be skipped.
+        pushStepEntry(currentStep, step);
+        return;
+      }
+      setNav({ step, returnStep: null });
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isDraftReady, currentStep, canProceed, initial.step]);
+
+  const moveTo = useCallback(
+    (next: OnboardingNavState) => {
+      if (next.step !== currentStep) pushStepEntry(next.step, currentStep);
+      setNav(next);
+    },
+    [currentStep],
+  );
+
   const goNext = useCallback(() => {
-    setNav((prev) => navNext(prev, ONBOARDING_TOTAL_STEPS));
-  }, []);
+    moveTo(navNext(nav, ONBOARDING_TOTAL_STEPS));
+  }, [moveTo, nav]);
 
   const goBack = useCallback(() => {
-    setNav(navBack);
-  }, []);
+    const next = navBack(nav);
+    if (previousEntryStep() === next.step) {
+      window.history.back();
+      return;
+    }
+    replaceStepEntry(next.step);
+    setNav(next);
+  }, [nav]);
 
   const goToStep = useCallback(
     (step: number, options?: { returnHere?: boolean }) => {
-      setNav((prev) => navGoTo(prev, step, ONBOARDING_TOTAL_STEPS, options));
+      moveTo(navGoTo(nav, step, ONBOARDING_TOTAL_STEPS, options));
     },
-    [],
+    [moveTo, nav],
   );
 
   const value = useMemo<OnboardingContextValue>(

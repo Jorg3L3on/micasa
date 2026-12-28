@@ -14,25 +14,24 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ToggleField } from '@/components/ui/toggle';
-import { useFinanceContext } from '@/context/finance-context';
-import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import {
   quickExpenseSchema,
   type QuickExpenseFormValues,
 } from '@/schemas/transaction.schema';
-import type { CategoryOption, PaymentMethodOption } from '@/types/catalog';
 import { formatMonthInPhrase, todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
-import { isGoalWalletType } from '@/domain/payment-method';
 import { paidExpenseExceedsWalletBalance } from '@/lib/finance/expense-wallet-balance';
-import {
-  InsufficientWalletExpenseDialog,
-  InsufficientWalletExpenseNotice,
-} from '@/components/expenses/insufficient-wallet-expense';
+import { InsufficientWalletExpenseDialog } from '@/components/expenses/insufficient-wallet-expense';
 import { formatCurrency } from '@/lib/utils';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
+import {
+  CatalogErrorNotice,
+  CatalogRetryButton,
+  DraftNotice,
+  NoWalletNotice,
+} from '@/components/quick-capture/QuickFormNotices';
+import { useQuickCatalogs, useQuickDraft } from '@/components/quick-capture/use-quick-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   DateStepper,
@@ -78,13 +77,15 @@ export function QuickExpenseSheet({
   onSave,
   error,
 }: QuickExpenseSheetProps) {
-  const { context } = useFinanceContext();
-  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>(
-    [],
-  );
+  const {
+    loading,
+    failed,
+    retry,
+    categories,
+    wallets: expenseWallets,
+    withoutWallets,
+  } = useQuickCatalogs(open, '/api/categories');
 
   const form = useForm<QuickExpenseFormValues>({
     resolver: zodResolver(quickExpenseSchema) as never,
@@ -103,50 +104,7 @@ export function QuickExpenseSheet({
     [dateValue],
   );
 
-  const expenseWallets = useMemo(
-    () =>
-      paymentMethods.filter(
-        (pm) =>
-          !isGoalWalletType(pm.type) &&
-          (pm.type === 'CASH' || pm.type === 'DEBIT_CARD'),
-      ),
-    [paymentMethods],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    form.reset(emptyValues());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on open
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [categoriesData, paymentMethodsData] = await Promise.all([
-          clientFetchFromApi<CategoryOption[]>(
-            '/api/categories',
-            undefined,
-            context,
-          ),
-          getPaymentMethodOptions(context),
-        ]);
-        if (cancelled) return;
-        setCategories(categoriesData);
-        setPaymentMethods(paymentMethodsData);
-      } catch (err) {
-        console.error('Error fetching quick expense catalogs:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void fetchData();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, context]);
+  const draft = useQuickDraft(form, open, emptyValues);
 
   useEffect(() => {
     if (!open || loading) return;
@@ -156,7 +114,7 @@ export function QuickExpenseSheet({
     form.setValue('paymentMethodId', expenseWallets[0].id, {
       shouldValidate: true,
     });
-  }, [open, loading, expenseWallets, form]);
+  }, [open, loading, expenseWallets, form, draft.restored]);
 
   const selectedWallet = useMemo(
     () => expenseWallets.find((pm) => pm.id === Number(selectedWalletId)),
@@ -184,16 +142,15 @@ export function QuickExpenseSheet({
         ...values,
         applyWalletDelta: exceedsFundingBalance ? false : values.applyWalletDelta,
       });
-      setConfirmWithoutDelta(false);
+      draft.markSaved();
+    } catch {
+      // The host shows it through `error`.
     } finally {
+      // Closed on a failure too, or it would cover the message.
+      setConfirmWithoutDelta(false);
       setSubmitting(false);
     }
   });
-
-  const walletHint =
-    expenseWallets.length === 0
-      ? 'Necesitas una billetera de efectivo o débito.'
-      : 'De aquí sale el gasto. Si hay varias, elige una; no se asigna sola.';
 
   return (
     <>
@@ -209,6 +166,8 @@ export function QuickExpenseSheet({
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <OverlayHint role="status">{preview}</OverlayHint>
 
+            {draft.restored ? <DraftNotice onStartOver={draft.startOver} /> : null}
+            {failed ? <CatalogErrorNotice /> : null}
             {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
             <div className={OVERLAY_GROUPED_CARD_CLASS}>
@@ -343,15 +302,7 @@ export function QuickExpenseSheet({
               />
             </div>
 
-            <OverlayHint>{walletHint}</OverlayHint>
-
-            {exceedsFundingBalance && selectedWallet ? (
-              <InsufficientWalletExpenseNotice
-                walletName={selectedWallet.name}
-                balance={fundingBalance}
-                amount={Number(selectedAmount || 0)}
-              />
-            ) : null}
+            {withoutWallets ? <NoWalletNotice /> : null}
 
             <ToggleField
               layout="row"
@@ -359,7 +310,7 @@ export function QuickExpenseSheet({
               label="¿Ya se pagó?"
               helper={
                 isPaid
-                  ? 'Se descuenta de la billetera elegida'
+                  ? 'Se registra como pagado en esa fecha'
                   : 'Queda planificado en esa quincena; la billetera no se mueve hasta pagarlo'
               }
               checked={Boolean(isPaid)}
@@ -374,26 +325,29 @@ export function QuickExpenseSheet({
                 className="px-3"
                 label="Descontar de la billetera"
                 helper={
-                  applyWalletDelta
+                  exceedsFundingBalance && selectedWallet
+                    ? `${selectedWallet.name} tiene ${formatCurrency(fundingBalance)}. El gasto supera el saldo, así que se registra sin descontarlo.`
+                    : applyWalletDelta
                     ? 'Se restará del saldo. Apaga esto si el saldo ya incluye el pago.'
                     : 'El saldo ya está al día: solo se registra el gasto.'
                 }
-                checked={Boolean(applyWalletDelta)}
+                checked={Boolean(applyWalletDelta) && !exceedsFundingBalance}
                 onCheckedChange={(checked) =>
                   form.setValue('applyWalletDelta', checked)
                 }
-                disabled={loading || submitting}
+                disabled={loading || submitting || exceedsFundingBalance}
                 aria-label="Descontar de la billetera"
               />
             ) : null}
 
             <Button
               type="submit"
-              disabled={submitting || loading}
+              disabled={submitting || loading || failed}
               className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
               {submitting ? 'Guardando…' : 'Guardar'}
             </Button>
+            {failed ? <CatalogRetryButton onRetry={retry} /> : null}
           </form>
         </Form>
       )}

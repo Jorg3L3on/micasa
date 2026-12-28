@@ -183,7 +183,6 @@ export const PayoffForm = ({
             label="Monto para liquidar"
             value={amounts[single.id] ?? 0}
             onChange={(amount) => setAmount(single.id, amount)}
-            grouped
           />
         </div>
       ) : (
@@ -211,7 +210,6 @@ export const PayoffForm = ({
               <span className="flex w-28 shrink-0">
                 <CurrencyInput
                   hideSymbol
-                  grouped
                   value={amounts[loan.id] ?? 0}
                   onChange={(amount) => setAmount(loan.id, amount)}
                   placeholder="0.00"

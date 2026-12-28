@@ -9,7 +9,11 @@ export const metadata: Metadata = {
   title: 'Primeros pasos',
 };
 
-export default async function OnboardingPage() {
+type OnboardingPageProps = {
+  searchParams: Promise<{ ownerType?: string; ownerId?: string }>;
+};
+
+export default async function OnboardingPage({ searchParams }: OnboardingPageProps) {
   const session = await auth();
   if (!session?.user?.id) {
     redirect('/login');
@@ -23,7 +27,12 @@ export default async function OnboardingPage() {
     });
 
     if (user?.onboarding_completed) {
-      redirect(getAppHomeHref());
+      const { ownerType, ownerId } = await searchParams;
+      redirect(
+        getAppHomeHref(
+          ownerType && ownerId ? new URLSearchParams({ ownerType, ownerId }) : undefined,
+        ),
+      );
     }
   }
 

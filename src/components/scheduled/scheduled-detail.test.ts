@@ -67,6 +67,12 @@ describe('detailCaption', () => {
     expect(detailCaption(expenseRow())).toBe('al mes · $3,600.00 al año');
   });
 
+  it('gives no monthly or yearly total to an inactive item', () => {
+    expect(detailCaption(expenseRow({ active: false }))).toBe('al mes');
+    expect(detailCaption(incomeRow({ active: false }))).toBe('por quincena');
+    expect(detailCaption(expenseRow({ active: false, suggestedAmount: null }))).toBeNull();
+  });
+
   it('adds "por quincena" when it occurs in both', () => {
     expect(detailCaption(incomeRow())).toBe(
       'por quincena · $10,000.00 al mes · $120,000.00 al año',
@@ -118,7 +124,7 @@ describe('detailRows', () => {
     }
   });
 
-  it('omits rows with no value and says Sin día fijo for a quincena with no day', () => {
+  it('omits rows with no value, says Sin billetera without a wallet and Sin día fijo for a quincena with no day', () => {
     const row = expenseRow({
       category: '',
       paymentMethod: null,
@@ -129,7 +135,11 @@ describe('detailRows', () => {
       dueDaySecond: 26,
       dueDay: 26,
     });
-    expect(labels(detailRows(row))).toEqual(['1ª quincena: Sin día fijo', '2ª quincena: Día 26']);
+    expect(labels(detailRows(row))).toEqual([
+      'Paga con: Sin billetera',
+      '1ª quincena: Sin día fijo',
+      '2ª quincena: Día 26',
+    ]);
   });
 
   it('uses the legacy due day in both quincenas', () => {

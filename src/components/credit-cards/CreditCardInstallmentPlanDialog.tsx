@@ -21,6 +21,8 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
+  OverlayErrorBanner,
+  OverlayHint,
 } from '@/components/overlay/overlay-form';
 
 type CreditCardInstallmentPlanDialogProps = {
@@ -67,6 +69,7 @@ export const CreditCardInstallmentPlanDialog = ({
     initial.issuerRemainingBalance,
   );
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const parsedTotal = Number.parseInt(totalInstallments.trim(), 10);
   const parsedPaid = Number.parseInt(paidInstallments.trim(), 10);
@@ -75,30 +78,26 @@ export const CreditCardInstallmentPlanDialog = ({
     return Math.max(parsedTotal - parsedPaid, 0);
   }, [parsedPaid, parsedTotal]);
 
-  const nextInstallmentNumber = useMemo(() => {
-    if (!Number.isFinite(parsedPaid)) return null;
-    return parsedPaid + 1;
-  }, [parsedPaid]);
-
   const handleSubmit = useCallback(async () => {
+    setError(null);
     if (!name.trim()) {
-      toast.error('Indica el nombre de la compra');
+      setError('Indica el nombre de la compra');
       return;
     }
     if (!Number.isFinite(installmentAmount) || installmentAmount <= 0) {
-      toast.error('Indica un monto de cuota válido');
+      setError('Indica un monto de cuota válido');
       return;
     }
     if (!Number.isFinite(parsedTotal) || parsedTotal < 2) {
-      toast.error('Indica al menos 2 meses');
+      setError('Indica al menos 2 meses');
       return;
     }
     if (!Number.isFinite(parsedPaid) || parsedPaid < 0 || parsedPaid >= parsedTotal) {
-      toast.error('Las cuotas pagadas deben ser de 0 a total − 1');
+      setError('Las cuotas pagadas deben ser de 0 a total − 1');
       return;
     }
     if (!nextDueDate) {
-      toast.error('Indica la fecha de la próxima cuota');
+      setError('Indica la fecha de la próxima cuota');
       return;
     }
 
@@ -130,7 +129,7 @@ export const CreditCardInstallmentPlanDialog = ({
       onOpenChange(false);
       await onSuccess();
     } catch (err) {
-      toast.error(
+      setError(
         err instanceof Error
           ? err.message
           : isEditing
@@ -232,15 +231,12 @@ export const CreditCardInstallmentPlanDialog = ({
           </GroupedRow>
         </div>
 
-        {nextInstallmentNumber != null && remainingInstallments != null ? (
-          <div
-            className="rounded-xl border border-border/60 px-3 py-2 text-xs"
-            role="status"
-          >
-            <p className="font-medium text-foreground">
-              Progreso: {nextInstallmentNumber} de {parsedTotal || '—'}
-            </p>
-            <p className="mt-1 text-muted-foreground">
+        {remainingInstallments != null ? (
+          <OverlayHint role="status">
+            <span className="block font-medium text-foreground">
+              {parsedPaid} de {parsedTotal || '—'} pagadas
+            </span>
+            <span className="mt-1 block">
               {isEditing ? 'Quedan' : 'Se crearán'} {remainingInstallments} cuota
               {remainingInstallments === 1 ? '' : 's'}{' '}
               {isEditing ? 'pendiente' : 'futura'}
@@ -251,12 +247,12 @@ export const CreditCardInstallmentPlanDialog = ({
               {issuerRemainingBalance > 0
                 ? ` · saldo del plan ${formatCurrency(issuerRemainingBalance)}`
                 : ''}
-            </p>
-            <p className="mt-1 text-muted-foreground">
+            </span>
+            <span className="mt-1 block">
               Este corte solo incluye la mensualidad. El saldo del plan es
               informativo.
-            </p>
-          </div>
+            </span>
+          </OverlayHint>
         ) : null}
 
         <div className="space-y-1.5">
@@ -285,6 +281,8 @@ export const CreditCardInstallmentPlanDialog = ({
           onCheckedChange={setAlreadyInBalance}
           aria-label="Ya está en el saldo de la tarjeta"
         />
+
+        {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
 
         <Button
           type="submit"

@@ -133,6 +133,31 @@ describe('Simular compra tab', () => {
     expect(within(q).getByRole('heading', { level: 3 }).textContent).not.toBe(before);
   });
 
+  it('opens the detail under the tapped row of the table (05-25)', async () => {
+    render(<PurchaseSimulatorTab />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    const table = await screen.findByRole('region', { name: PURCHASE_COPY.tableTitle.quincena });
+    expect(within(table).queryByRole('heading', { level: 3 })).toBeNull();
+    fireEvent.click(within(table).getAllByRole('button', { pressed: false })[0]!);
+    expect(within(table).getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0);
+  });
+
+  it('with a wrong price keeps the old result marked and "Ver el impacto" off (05-2)', async () => {
+    isMobile.current = true;
+    render(<PurchaseSimulatorTab />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    const button = screen.getByRole('button', { name: PURCHASE_COPY.seeImpact }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    typeTotal('9999999999');
+    await settle();
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(PURCHASE_COPY.previousResult)).toBeTruthy();
+  });
+
   it('reads balances again in place when Análisis refreshes, keeping the form and the result', async () => {
     const view = render(<PurchaseSimulatorTab refreshToken={0} />);
     await screen.findByText(PURCHASE_COPY.emptyTitle);
