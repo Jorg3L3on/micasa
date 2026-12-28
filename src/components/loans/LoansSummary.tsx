@@ -28,13 +28,17 @@ type LoansDebtCardProps = {
   className?: string;
 };
 
-/** What is left to pay to everyone, split by lender. */
+/** What is left to pay to everyone. The bar fills with what is already paid, split by lender. */
 export const LoansDebtCard = ({
   groups,
   totals,
   focusedKey,
   className,
 }: LoansDebtCardProps) => {
+  const paidText = `${percentText(totals.pct)} pagado`;
+  // Below half a percent the text says "0 %", so the bar stays empty too.
+  const paidGroups =
+    Math.round(totals.pct) > 0 ? groups.filter((group) => group.paid > 0) : [];
   const tone =
     totals.overdueAmount > totals.remaining * LATE_SHARE_ALERT
       ? AURA_TONE_HEX.destructive
@@ -62,32 +66,34 @@ export const LoansDebtCard = ({
       {totals.remaining > 0 ? (
         <div
           role="img"
-          aria-label={groups
-            .map((group) => `${group.name} ${formatCurrency(group.remaining)}`)
-            .join(', ')}
+          aria-label={[
+            paidText,
+            ...paidGroups.map(
+              (group) => `${group.name} ${formatCurrency(group.paid)}`,
+            ),
+          ].join(', ')}
           className="mt-2.5 flex h-3.5 gap-[3px] rounded-full bg-muted/40 p-[2px] ring-1 ring-inset ring-white/[0.08] xl:mt-5"
         >
-          {groups
-            .filter((group) => group.remaining > 0)
-            .map((group) => {
-              const color = getLenderColor(group.name, group.providerIconKey);
-              return (
-                <span
-                  key={group.key}
-                  className={cn(
-                    'relative min-w-1.5 basis-0 rounded-full transition-opacity duration-300 motion-reduce:transition-none',
-                    focusedKey && focusedKey !== group.key && 'opacity-30',
-                  )}
-                  style={{
-                    flexGrow: group.remaining,
-                    backgroundImage: `linear-gradient(180deg, ${color}, ${fadeColor(color, 0.7)})`,
-                    boxShadow: `0 0 14px -3px ${color}`,
-                  }}
-                >
-                  <span className="absolute inset-x-1 top-px h-px rounded-full bg-white/40" />
-                </span>
-              );
-            })}
+          {paidGroups.map((group) => {
+            const color = getLenderColor(group.name, group.providerIconKey);
+            return (
+              <span
+                key={group.key}
+                className={cn(
+                  'relative min-w-1.5 basis-0 rounded-full transition-opacity duration-300 motion-reduce:transition-none',
+                  focusedKey && focusedKey !== group.key && 'opacity-30',
+                )}
+                style={{
+                  flexGrow: group.paid,
+                  backgroundImage: `linear-gradient(180deg, ${color}, ${fadeColor(color, 0.7)})`,
+                  boxShadow: `0 0 14px -3px ${color}`,
+                }}
+              >
+                <span className="absolute inset-x-1 top-px h-px rounded-full bg-white/40" />
+              </span>
+            );
+          })}
+          <span className="basis-0" style={{ flexGrow: totals.remaining }} />
         </div>
       ) : null}
       <div className="mt-2.5 flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground xl:mt-3">
@@ -104,7 +110,7 @@ export const LoansDebtCard = ({
           )}
         </span>
         {totals.total > 0 ? (
-          <span className="tabular-nums">{percentText(totals.pct)} pagado</span>
+          <span className="tabular-nums">{paidText}</span>
         ) : null}
       </div>
     </section>
