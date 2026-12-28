@@ -7,6 +7,7 @@ import {
   startOfCalendarDay,
 } from '@/lib/calendar-dates';
 import {
+  getCalendarFortnightRefForYmd,
   getFortnightYmdBounds,
   type CalendarFortnightPeriod,
 } from '@/lib/fortnight-calendar';
@@ -128,13 +129,12 @@ export type BudgetScheduleChange = {
 /**
  * Drops the windows that fall entirely while the budget was paused or did not
  * repeat: pausing deletes its future periods, and resuming must not bring back
- * the ones in between. Days and weeks from before a change of frequency are
- * dropped too: that time was budgeted with the old one. (Not for BIWEEKLY, whose
- * alignment replaces the old periods.) `changes` go from oldest to newest.
+ * the ones in between. Windows from before a change of frequency are dropped
+ * too: that time was budgeted with the old one. `changes` go from oldest to
+ * newest.
  */
 export function windowsWhileRepeating(
   windows: DateRange[],
-  frequency: BudgetFrequency,
   changes: BudgetScheduleChange[],
 ): DateRange[] {
   const state = {
@@ -143,11 +143,12 @@ export function windowsWhileRepeating(
   };
   /** Exclusive on both ends; '' is before any date. */
   const stopped: Array<{ after: string; until: string }> = [];
+  const frequencyChange = lastFrequencyChange(changes);
+  if (frequencyChange) {
+    stopped.push({ after: '', until: frequencyChange.startYmd ?? frequencyChange.ymd });
+  }
   let stoppedOn = state.active && state.recurrent ? null : '';
   for (const change of changes) {
-    if (change.frequencyChanged && frequency !== 'BIWEEKLY') {
-      stopped.push({ after: '', until: change.startYmd ?? change.ymd });
-    }
     Object.assign(state, change.after);
     const repeating = state.active && state.recurrent;
     if (!repeating) {
@@ -163,6 +164,28 @@ export function windowsWhileRepeating(
     const end = readWallClockYmd(window.end_date);
     return !stopped.some((gap) => start > gap.after && end < gap.until);
   });
+}
+
+/**
+ * The change that put the current frequency to work, or null if it never
+ * changed. One made while the budget was paused applies when it resumes.
+ * `changes` go from oldest to newest.
+ */
+export function lastFrequencyChange(
+  changes: BudgetScheduleChange[],
+): BudgetScheduleChange | null {
+  let active = changes.find((c) => c.before.active !== undefined)?.before.active ?? true;
+  let waiting = false;
+  let last: BudgetScheduleChange | null = null;
+  for (const change of changes) {
+    active = change.after.active ?? active;
+    waiting ||= change.frequencyChanged;
+    if (waiting && active) {
+      last = change;
+      waiting = false;
+    }
+  }
+  return last;
 }
 
 /** Payday-aligned fortnight bounds for a named month (query-inclusive encoding). */
@@ -245,4 +268,26 @@ export function canonicalizeCustomPeriod(period: DateRange): DateRange {
     start_date: parseCalendarDate(readWallClockYmd(period.start_date)),
     end_date: parseCalendarDate(readWallClockYmd(period.end_date)),
   };
+}
+
+/**
+ * True when a period is one the frequency produces: a day, a Sunday-to-Saturday
+ * week or a quincena. Any range can be CUSTOM.
+ */
+export function periodFitsFrequency(period: DateRange, frequency: BudgetFrequency): boolean {
+  switch (frequency) {
+    case 'DAILY':
+      return periodMatchesCalendarWindow(period, canonicalizeDailyPeriod(period));
+    case 'WEEKLY':
+      return periodMatchesCalendarWindow(period, canonicalizeWeeklyPeriod(period));
+    case 'BIWEEKLY': {
+      const ref = getCalendarFortnightRefForYmd(readWallClockYmd(period.start_date));
+      return periodMatchesCalendarWindow(
+        period,
+        getCanonicalFortnightBounds(ref.year, ref.month, ref.period),
+      );
+    }
+    case 'CUSTOM':
+      return true;
+  }
 }

@@ -11,12 +11,16 @@ import type {
 import {
   computeEffectiveAllocated,
   computePeriodSpendsByAllocations,
-  getPeriodOverlap,
+  getCountedOverlaps,
   type DateRange,
   type PeriodSpendRequest,
   type PeriodSpendResult,
 } from '@/lib/finance/budget-period-spend';
-import { getCalendarFortnightBoundsForMonth } from '@/lib/finance/budget-period-windows';
+import {
+  getCalendarFortnightBoundsForMonth,
+  periodFitsFrequency,
+  periodMatchesCalendarWindow,
+} from '@/lib/finance/budget-period-windows';
 import { ensureBudgetPeriodsForMonth } from '@/lib/finance/budget-period.service';
 import {
   endOfCalendarDay,
@@ -51,8 +55,12 @@ type BudgetPanelPeriod = Prisma.BudgetPeriodGetPayload<{
         };
       };
     };
+    snapshot: { include: { allocations: true } };
   };
 }>;
+
+type PeriodAllocation = Omit<AllocationAgg, 'budgeted' | 'spent'> & { amount: number };
+type PeriodAmounts = { total: number; allocations: PeriodAllocation[] };
 
 type AllocationAgg = {
   categoryId: number;
@@ -87,6 +95,46 @@ function walletDisplay(
     walletAssignee: wallet?.assignee
       ? { id: wallet.assignee.id, name: wallet.assignee.name }
       : null,
+  };
+}
+
+/** False for a period from before the budget changed how often it repeats. */
+function followsCurrentSchedule({ budget, ...period }: BudgetPanelPeriod): boolean {
+  if (budget.frequency !== 'CUSTOM') return periodFitsFrequency(period, budget.frequency);
+  const { start_date, end_date } = budget;
+  return !start_date || !end_date || periodMatchesCalendarWindow(period, { start_date, end_date });
+}
+
+/**
+ * What a period gives each category: the budget's own amounts, or the ones saved
+ * with the period when it is from an earlier schedule (700 a quincena is not 700
+ * a week).
+ */
+function periodAmounts(period: BudgetPanelPeriod): PeriodAmounts {
+  const { budget, snapshot } = period;
+  if (!snapshot || followsCurrentSchedule(period)) {
+    return {
+      total: Number(budget.total_amount),
+      allocations: budget.allocations.map((allocation) => ({
+        categoryId: allocation.category_id,
+        categoryName: allocation.category.name,
+        categoryIcon: allocation.category.icon ?? null,
+        ...walletDisplay(allocation.wallet_id, allocation.wallet),
+        amount: Number(allocation.amount),
+      })),
+    };
+  }
+  const walletById = new Map(budget.allocations.map((a) => [a.wallet_id, a.wallet]));
+  return {
+    total: Number(snapshot.total_amount),
+    allocations: snapshot.allocations.map((allocation) => ({
+      categoryId: allocation.category_id,
+      categoryName: allocation.category_name,
+      categoryIcon: allocation.category_icon,
+      ...walletDisplay(allocation.wallet_id, walletById.get(allocation.wallet_id) ?? null),
+      walletName: allocation.wallet_name,
+      amount: Number(allocation.allocated_amount),
+    })),
   };
 }
 
@@ -138,6 +186,7 @@ async function getMonthlyBudgetPanelImpl(
           },
         },
       },
+      snapshot: { include: { allocations: true } },
     },
     orderBy: [{ budget_id: 'asc' }, { start_date: 'asc' }],
   });
@@ -149,19 +198,18 @@ async function getMonthlyBudgetPanelImpl(
   // Spend for every period overlapping either quincena in one batch (two
   // queries), then each scope merges its share in period order.
   const scopes = [firstFortnight, secondFortnight];
-  const overlapsByScope = scopes.map((scope) =>
-    periods.map((period) => getPeriodOverlap(period, scope)),
-  );
+  const amounts = periods.map(periodAmounts);
+  const overlapsByScope = scopes.map((scope) => getCountedOverlaps(periods, scope));
   const requests: PeriodSpendRequest[] = [];
   const requestIndex = overlapsByScope.map((overlaps) =>
     overlaps.map((overlap, index) => {
-      const allocations = periods[index].budget.allocations;
+      const { allocations } = amounts[index];
       if (!overlap || allocations.length === 0) return null;
       requests.push({
         allocations: allocations.map((a) => ({
-          wallet_id: a.wallet_id,
-          category_id: a.category_id,
-          amount: Number(a.amount),
+          wallet_id: a.walletId,
+          category_id: a.categoryId,
+          amount: a.amount,
         })),
         window: overlap,
       });
@@ -176,6 +224,7 @@ async function getMonthlyBudgetPanelImpl(
   const [first, second] = scopes.map((_, scopeIndex) =>
     buildBudgetScope(
       periods,
+      amounts,
       overlapsByScope[scopeIndex],
       requestIndex[scopeIndex].map((i) => (i == null ? null : results[i])),
       adjustments.get(scopeIndex === 0 ? 'FIRST' : 'SECOND') ?? new Map(),
@@ -301,6 +350,7 @@ type BudgetAgg = {
 
 function buildBudgetScope(
   periods: BudgetPanelPeriod[],
+  amounts: PeriodAmounts[],
   overlaps: (DateRange | null)[],
   spends: (PeriodSpendResult | null)[],
   adjustments: AdjustmentsByBudget = new Map(),
@@ -320,37 +370,21 @@ function buildBudgetScope(
         frequency:
           budget.frequency as MonthlyBudgetScope['sources'][number]['frequency'],
         templateTotal: 0,
-        rows: budget.allocations.map((allocation) => ({
-          categoryId: allocation.category_id,
-          categoryName: allocation.category.name,
-          categoryIcon: allocation.category.icon ?? null,
-          ...walletDisplay(allocation.wallet_id, allocation.wallet),
-          templateBudgeted: 0,
-          spent: 0,
-        })),
+        rows: [],
       };
       byBudget.set(budget.id, agg);
     }
-    agg.templateTotal += computeEffectiveAllocated(
-      Number(budget.total_amount),
-      period,
-      overlap,
-    );
-    for (const [allocIndex, allocation] of budget.allocations.entries()) {
-      const row = agg.rows[allocIndex];
-      if (!row) continue;
-      row.templateBudgeted += computeEffectiveAllocated(
-        Number(allocation.amount),
-        period,
-        overlap,
-      );
-    }
-    const spend = spends[index];
-    if (spend == null) continue;
-    for (const [allocIndex] of budget.allocations.entries()) {
-      const row = agg.rows[allocIndex];
-      if (!row) continue;
-      row.spent += spend.by_allocation[allocIndex]?.spent_amount ?? 0;
+    const { total, allocations } = amounts[index];
+    agg.templateTotal += computeEffectiveAllocated(total, period, overlap);
+    for (const [allocIndex, { amount, ...allocation }] of allocations.entries()) {
+      const key = allocationKey(allocation.walletId, allocation.categoryId);
+      let row = agg.rows.find((r) => allocationKey(r.walletId, r.categoryId) === key);
+      if (!row) {
+        row = { ...allocation, templateBudgeted: 0, spent: 0 };
+        agg.rows.push(row);
+      }
+      row.templateBudgeted += computeEffectiveAllocated(amount, period, overlap);
+      row.spent += spends[index]?.by_allocation[allocIndex]?.spent_amount ?? 0;
     }
   }
 
