@@ -15,9 +15,12 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import {
   assertIncomeFundingWallet,
+  assertTransferIncomeKept,
   deleteIncomeForOwner,
   INCOME_OVERRIDE_LOCKED_MESSAGE,
   IncomeServiceError,
+  isIncomeReceived,
+  LINKED_TRANSFER,
   resolveIncomeWalletId,
 } from '@/lib/finance/income.service';
 
@@ -149,6 +152,7 @@ export async function PUT(request: NextRequest) {
 
       const income = await prisma.income.findFirst({
         where: { id, ...ownerFilter },
+        include: LINKED_TRANSFER,
       });
       if (!income) {
         return NextResponse.json(
@@ -160,13 +164,17 @@ export async function PUT(request: NextRequest) {
       if (income.source === '__OVERRIDE__') {
         throw new IncomeServiceError(INCOME_OVERRIDE_LOCKED_MESSAGE);
       }
+      assertTransferIncomeKept(income, {
+        amount: validated.amount,
+        walletId: validated.wallet_id,
+        categoryId: validated.category_id,
+        forceWalletCredit: validated.force_wallet_credit,
+      });
 
       const oldAmount = Number(income.amount);
       const newAmount = validated.amount;
       const oldWalletId = income.wallet_id;
-      const wasCredited =
-        income.wallet_credited === true ||
-        (income.wallet_credited == null && oldWalletId != null);
+      const wasCredited = isIncomeReceived(income);
 
       if (validated.category_id !== undefined) {
         await assertOwnedCategoryOfKind(
@@ -243,13 +251,11 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(serializeIncome(updated), { status: 200 });
     });
   } catch (error) {
-    if (error instanceof IncomeServiceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.status },
-      );
-    }
-    if (error instanceof CategoryServiceError || error instanceof IncomeServiceError) {
+    if (
+      error instanceof CategoryServiceError ||
+      error instanceof IncomeServiceError ||
+      error instanceof DomainError
+    ) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status },

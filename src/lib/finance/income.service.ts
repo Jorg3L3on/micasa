@@ -173,10 +173,55 @@ export async function createIncomeForOwner(
   });
 }
 
+const toCents = (value: number) => Math.round(value * 100) / 100;
+
+export const LINKED_TRANSFER = { transferAsHouse: { select: { id: true } } } as const;
+
+/**
+ * True when the amount is already inside a wallet balance. The house wallet of
+ * a transfer always got the money when it was made, whatever the mark says:
+ * transfers saved before MIC-31 are marked as not credited.
+ */
+export const isIncomeReceived = (income: {
+  wallet_id: number | null;
+  wallet_credited: boolean | null;
+  transferAsHouse?: { id: number } | null;
+}): boolean =>
+  income.wallet_credited === true ||
+  (income.wallet_id != null &&
+    (income.wallet_credited == null || income.transferAsHouse != null));
+
+/**
+ * The house income of a transfer must keep matching its personal expense. It
+ * can still be received (wallet and category chosen once, same amount); any
+ * other change is refused, as in the edit form.
+ */
+export const assertTransferIncomeKept = (
+  income: {
+    amount: unknown;
+    wallet_id: number | null;
+    category_id: number | null;
+    transferAsHouse?: { id: number } | null;
+  },
+  next: { amount: number; walletId?: number; categoryId?: number; forceWalletCredit?: boolean },
+): void => {
+  if (income.transferAsHouse == null) return;
+  const received = income.wallet_id != null;
+  const kept =
+    toCents(next.amount) === toCents(Number(income.amount)) &&
+    (!received || next.walletId === undefined || next.walletId === income.wallet_id) &&
+    (!received || next.forceWalletCredit !== true) &&
+    (income.category_id == null ||
+      next.categoryId === undefined ||
+      next.categoryId === income.category_id);
+  if (!kept) throw new DomainError('INCOME_LOCKED', INCOME_TRANSFER_LOCKED_MESSAGE);
+};
+
 /** Same wallet delta rules as PUT /api/incomes?id=… */
 export async function updateIncomeForOwner(input: UpdateIncomeForOwnerInput) {
   const income = await prisma.income.findFirst({
     where: { id: input.id, ...input.ownerFilter },
+    include: LINKED_TRANSFER,
   });
   if (!income) {
     throw new DomainError('NOT_FOUND', 'Ingreso no encontrado');
@@ -185,13 +230,12 @@ export async function updateIncomeForOwner(input: UpdateIncomeForOwnerInput) {
   if (income.source === '__OVERRIDE__') {
     throw new DomainError('VALIDATION', INCOME_OVERRIDE_LOCKED_MESSAGE);
   }
+  assertTransferIncomeKept(income, input);
 
   const oldAmount = Number(income.amount);
   const newAmount = input.amount;
   const oldWalletId = income.wallet_id;
-  const wasCredited =
-    income.wallet_credited === true ||
-    (income.wallet_credited == null && oldWalletId != null);
+  const wasCredited = isIncomeReceived(income);
   const newWalletId = resolveIncomeWalletId(oldWalletId, input.walletId);
 
   const walletForIncome = await prisma.wallet.findFirst({
@@ -244,8 +288,6 @@ export async function updateIncomeForOwner(input: UpdateIncomeForOwnerInput) {
   };
 }
 
-const LINKED_TRANSFER = { transferAsHouse: { select: { id: true } } } as const;
-
 /** Why an income cannot be edited or deleted on its own; null when it can. */
 export const incomeLockReason = (income: {
   source: string | null;
@@ -291,8 +333,6 @@ const orChanged = async <T>(write: Promise<T>): Promise<T> => {
     throw error;
   }
 };
-
-const toCents = (value: number) => Math.round(value * 100) / 100;
 
 /** One income with what its edit form and delete confirmation need. */
 export async function getIncomeDetailForOwner(
