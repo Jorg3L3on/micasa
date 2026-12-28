@@ -15,6 +15,7 @@ const { prismaMock, DELEGATES } = vi.hoisted(() => {
     'creditCardScheduledPayment',
     'creditCardInstallmentPlan',
     'budgetAllocation',
+    'budgetFortnightAdjustmentAllocation',
     'walletTransfer',
   ];
   const mock: Record<string, unknown> = {
@@ -47,8 +48,17 @@ describe('deleteWalletIfUnusedForOwner', () => {
     await expect(deleteWalletIfUnusedForOwner(5, ownerFilter)).rejects.toMatchObject({
       code: 'WALLET_IN_USE',
       status: 400,
-      message: expect.stringContaining('registros asociados'),
     });
     expect(prismaMock.wallet.delete).not.toHaveBeenCalled();
+  });
+
+  it('el mensaje nombra solo lo que bloquea', async () => {
+    for (const n of ['income', 'walletTransfer', 'budgetFortnightAdjustmentAllocation']) {
+      prismaMock[n].findFirst.mockResolvedValue({ id: 1 });
+    }
+    await expect(deleteWalletIfUnusedForOwner(5, ownerFilter)).rejects.toMatchObject({
+      message:
+        'La billetera no puede eliminarse porque tiene ingresos, transferencias y ajustes de presupuesto. Desactívala desde Editar si ya no la usas.',
+    });
   });
 });

@@ -26,6 +26,7 @@ vi.mock('@/lib/prisma', () => ({
     income: { findFirst: findFirstIncome },
     budgetAllocation: { findFirst: findFirstBudgetAllocation },
     walletTransfer: { findFirst: findFirstWalletTransfer },
+    budgetFortnightAdjustmentAllocation: { findFirst: vi.fn().mockResolvedValue(null) },
     incomeTemplate: { findFirst: vi.fn().mockResolvedValue(null) },
     lenderPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     creditCardStatementImport: { findFirst: vi.fn().mockResolvedValue(null) },

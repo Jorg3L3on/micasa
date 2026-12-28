@@ -200,7 +200,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `create_loan` / `update_loan` | Préstamos | |
 | `add_loan_payment` | Marca cuotas | `MARK_PAID` (descuenta wallet), `MARK_PAID_EXTERNAL`, `SKIP`; lote con `payment_ids`. |
 | `pay_lender` | Paga la ventana de un prestamista | Pago parcial o abono a capital según `amount`. |
-| `delete` | Elimina un registro | `kind`: expense, income, category, budget, expense_template, income_template, loan, scheduled_payment. `confirm: true`. |
+| `delete` | Elimina un registro | `kind`: expense, income, category, budget, expense_template, income_template, loan, scheduled_payment, wallet (solo sin registros asociados; el error dice cuáles tiene). `confirm: true`. |
 
 ### Tools retiradas en v3 (reemplazo)
 
