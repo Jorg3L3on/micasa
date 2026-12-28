@@ -165,7 +165,7 @@ Every write to an audited model must run under an actor scope, or it throws outs
 Importing statements, and the card and wallet exports, were removed (MIC-22). Statements imported before that stay as `CreditCardStatementImport` records: the card page lists them, downloads the saved PDF and can undo them (`src/lib/server/credit-card-statement/`).
 
 ### Auth
-NextAuth is configured in `src/lib/auth.ts`. Session includes `userId`. Protected routes use `src/proxy.ts` or layout-level session checks. The onboarding flow (`/onboarding`) runs once after registration.
+NextAuth is configured in `src/lib/auth.ts`. The session carries the user id as `session.user.id`. Protected routes use `src/proxy.ts` or layout-level session checks. The onboarding flow (`/onboarding`) runs once after registration.
 
 ### Environment Variables
 ```
