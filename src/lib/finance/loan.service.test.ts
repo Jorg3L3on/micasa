@@ -293,6 +293,18 @@ describe('updateLoanForOwner', () => {
     expect(loan.incomeTemplateName).toBe('Nómina');
   });
 
+  it('corrects how much was lent without touching the installments', async () => {
+    findFirstLoan.mockResolvedValueOnce({ id: 5, status: 'ACTIVE', payment_source: 'WALLET' });
+    updateLoan.mockResolvedValueOnce({ ...baseLoanRecord, principal_amount: '2800.5' });
+
+    const loan = await updateLoanForOwner(5, ownerFilter, { principalAmount: 2800.5 });
+
+    expect(updateLoan).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 5 }, data: { principal_amount: '2800.5' } }),
+    );
+    expect(loan.principalAmount).toBe(2800.5);
+  });
+
   it('enforces owner context before updating a loan', async () => {
     findFirstLoan.mockResolvedValueOnce(null);
 
@@ -804,6 +816,21 @@ describe('updateLoanPaymentForOwner', () => {
     transaction.mockImplementation((fn) => fn(tx));
   });
 
+  it('refuses to change one installment of a payment made to the lender', async () => {
+    txFindFirstLoanPayment.mockResolvedValueOnce({
+      ...scheduledWalletPayment,
+      status: 'PAID',
+      lender_payment_id: 40,
+    });
+
+    await expect(
+      updateLoanPaymentForOwner(22, ownerFilter, { action: 'MARK_SCHEDULED' }),
+    ).rejects.toThrow('es parte de un pago');
+
+    expect(txUpdateWallet).not.toHaveBeenCalled();
+    expect(txUpdateLoanPayment).not.toHaveBeenCalled();
+  });
+
   it('marks wallet-paid payments paid with an explicit action and generated expense', async () => {
     findFirstWallet.mockResolvedValueOnce({ id: 10, type: 'DEBIT_CARD' });
     txFindFirstLoanPayment.mockResolvedValueOnce(scheduledWalletPayment);
@@ -1279,6 +1306,26 @@ describe('batchUpdateLoanPaymentsForOwner', () => {
       }),
     ).rejects.toThrow('Saldo insuficiente');
 
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('checks the balance of each wallet when every loan pays from its own', async () => {
+    findManyLoanPayment.mockResolvedValueOnce([
+      scheduledWalletPayment,
+      { ...secondScheduledPayment, source_wallet_id: 12 },
+    ]);
+    findFirstWallet
+      .mockResolvedValueOnce({ id: 10, name: 'BBVA', amount: '5000', type: 'DEBIT_CARD' })
+      .mockResolvedValueOnce({ id: 12, name: 'Efectivo', amount: '1', type: 'CASH' });
+
+    await expect(
+      batchUpdateLoanPaymentsForOwner(ownerFilter, {
+        paymentIds: [22, 23],
+        action: 'MARK_PAID',
+      }),
+    ).rejects.toThrow('Saldo insuficiente');
+
+    expect(findFirstWallet).toHaveBeenCalledTimes(2);
     expect(transaction).not.toHaveBeenCalled();
   });
 });
