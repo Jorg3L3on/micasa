@@ -5,7 +5,7 @@ import prisma from '@/lib/prisma';
 /**
  * DELETE /api/house-users/[userId]?ownerType=house&ownerId=number
  * Removes a user from the house (deletes the membership).
- * Requires ownerType === "house".
+ * Requires ownerType === "house". A house always keeps one owner (409).
  */
 export async function DELETE(
   request: NextRequest,
@@ -17,14 +17,14 @@ export async function DELETE(
 
       if (ownerType !== 'house') {
         return NextResponse.json(
-          { error: 'House context required' },
+          { error: 'Abre la casa para quitar a un miembro' },
           { status: 400 },
         );
       }
 
       if (role !== 'owner') {
         return NextResponse.json(
-          { error: 'Only the house owner can remove users' },
+          { error: 'Solo el dueño puede quitar miembros' },
           { status: 403 },
         );
       }
@@ -34,8 +34,20 @@ export async function DELETE(
 
       if (!userId || Number.isNaN(userIdNum)) {
         return NextResponse.json(
-          { error: 'Valid userId parameter is required' },
+          { error: 'El miembro no es válido' },
           { status: 400 },
+        );
+      }
+
+      const owners = await prisma.houseMember.findMany({
+        where: { house_id: ownerId, role: 'OWNER' },
+        select: { user_id: true },
+      });
+      // Without an owner nobody could manage the house again.
+      if (owners.length > 0 && owners.every((owner) => owner.user_id === userIdNum)) {
+        return NextResponse.json(
+          { error: 'La casa necesita al menos un dueño: no puedes quitar al único que tiene.' },
+          { status: 409 },
         );
       }
 
@@ -51,7 +63,7 @@ export async function DELETE(
   } catch (error) {
     console.error('Error deleting house member:', error);
     return NextResponse.json(
-      { error: 'Failed to delete house member' },
+      { error: 'No se pudo quitar al miembro' },
       { status: 500 },
     );
   }

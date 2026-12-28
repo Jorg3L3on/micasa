@@ -272,6 +272,7 @@ describe.skipIf(!DB_URL)('listAuditBatches against a full grouping (DB)', () => 
       .map(([batchKey, unsorted]) => {
         const rows = unsorted.sort((a, b) => a.id - b.id)
         const first = rows[0]!
+        const title = rows.find((r) => service.BATCH_TITLE_ENTITIES.includes(r.entity_type)) ?? first
         const times = rows.map((r) => r.at).sort()
         const count = (action: AuditActionDto) => rows.filter((r) => r.action === action).length
         const counts = { total: rows.length, create: count('CREATE'), update: count('UPDATE'), delete: count('DELETE') }
@@ -300,9 +301,9 @@ describe.skipIf(!DB_URL)('listAuditBatches against a full grouping (DB)', () => 
               updates: counts.update,
               deletes: counts.delete,
               label,
-              first_entity_type: first.entity_type,
-              first_entity_label: first.entity_label,
-              first_action: first.action,
+              first_entity_type: title.entity_type,
+              first_entity_label: title.entity_label,
+              first_action: title.action,
               entity_types: new Set(rows.map((r) => r.entity_type)).size,
             }),
           },

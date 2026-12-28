@@ -1,10 +1,5 @@
-import { SkeletonExit } from '@/components/view-transition/SuspenseReveal';
-import { SettingsPageSkeleton } from '@/components/loading/page-skeletons';
+import { SettingsCardsSkeleton } from '@/components/settings/SettingsCardsSkeleton';
 
 export default function Loading() {
-  return (
-    <SkeletonExit>
-      <SettingsPageSkeleton />
-    </SkeletonExit>
-  );
+  return <SettingsCardsSkeleton cards={['h-40', 'h-11', 'h-11']} />;
 }

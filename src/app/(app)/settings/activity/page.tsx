@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuditChangesPanel } from '@/components/audit/AuditChangesPanel';
 import { AuditRowDetailOverlay } from '@/components/audit/AuditRowDetailOverlay';
 import { AuditSessionsPanel } from '@/components/audit/AuditSessionsPanel';
+import { GlassCard } from '@/components/glass/GlassCard';
 import { FilterChip } from '@/components/filter-chip';
 import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
 import { SegmentedControl } from '@/components/segmented-control';
@@ -140,8 +141,25 @@ function ActivityView() {
     [sessionsUserId, context],
   );
 
+  // Sesiones only knows about the person, and only in a house.
+  const personCount = personId && (tab === 'changes' || isHouse) ? 1 : 0;
   const activeCount =
-    (personId ? 1 : 0) + (entityType ? 1 : 0) + (action !== 'ALL' ? 1 : 0) + (period !== 'all' ? 1 : 0) + (includeFortnights ? 1 : 0);
+    tab === 'sessions'
+      ? personCount
+      : personCount +
+        (entityType ? 1 : 0) +
+        (action !== 'ALL' ? 1 : 0) +
+        (period !== 'all' ? 1 : 0) +
+        (includeFortnights ? 1 : 0);
+
+  const clearFilters = useCallback(() => {
+    setPersonId(null);
+    setEntityType(null);
+    setAction('ALL');
+    setPeriod('all');
+    setIncludeFortnights(false);
+    setSessionFilter(null);
+  }, []);
 
   const handleExport = useCallback(() => {
     window.location.assign(auditExportHref(filters, context));
@@ -201,23 +219,28 @@ function ActivityView() {
         />
 
         {tab === 'changes' && sessionFilter ? (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card px-3 py-2 text-sm">
-            <span className="min-w-0 truncate">{sessionFilter.label}</span>
+          <GlassCard as="div" className="flex items-center justify-between gap-2 py-0 pr-1 sm:py-0 sm:pr-1">
+            <span className="min-w-0 py-2 text-sm break-words">{sessionFilter.label}</span>
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className="size-11 shrink-0"
               aria-label="Quitar filtro de sesión"
               onClick={() => setSessionFilter(null)}
             >
               <X className="h-4 w-4" aria-hidden />
             </Button>
-          </div>
+          </GlassCard>
         ) : null}
 
         {tab === 'changes' ? (
-          <AuditChangesPanel loadBatches={loadBatches} loadBatchRows={loadBatchRows} onOpenRow={setDetailRow} />
+          <AuditChangesPanel
+            loadBatches={loadBatches}
+            loadBatchRows={loadBatchRows}
+            onOpenRow={setDetailRow}
+            onClearFilters={activeCount > 0 || sessionFilter ? clearFilters : undefined}
+          />
         ) : (
           <AuditSessionsPanel
             loadEvents={loadEvents}
@@ -228,20 +251,21 @@ function ActivityView() {
                 : 'Aquí aparecen tus inicios de sesión, cambios de contraseña y conexiones.'
             }
             onShowSessionChanges={showSessionChanges}
+            onClearFilters={activeCount > 0 ? clearFilters : undefined}
           />
         )}
       </div>
 
       <ToolbarFiltersPortal>
         <div className="space-y-4">
-          {people.length > 0 || myUserId ? (
+          {people.length > 0 || (tab === 'changes' && myUserId) ? (
             <FilterGroup label="Persona">
               <FilterChip selected={personId === null} onClick={() => setPersonId(null)}>
                 Todos
               </FilterChip>
               {myUserId ? (
                 <FilterChip selected={personId === myUserId} onClick={() => setPersonId(myUserId)}>
-                  Mis cambios
+                  {tab === 'changes' ? 'Mis cambios' : 'Yo'}
                 </FilterChip>
               ) : null}
               {people
@@ -285,6 +309,11 @@ function ActivityView() {
                 </FilterChip>
               </FilterGroup>
             </>
+          ) : null}
+          {activeCount > 0 ? (
+            <Button type="button" variant="outline" className="h-11 w-full" onClick={clearFilters}>
+              Limpiar filtros
+            </Button>
           ) : null}
         </div>
       </ToolbarFiltersPortal>

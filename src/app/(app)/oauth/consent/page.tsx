@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { buildSelectableContextsForUser } from '@/lib/server/agent-allowed-contexts';
+import { PageState } from '@/components/glass/PageState';
 import OAuthConsentForm from '@/components/oauth/OAuthConsentForm';
 import { buildOAuthClientDisplay } from '@/lib/oauth-client-display';
 import {
@@ -14,7 +15,7 @@ import { resolveConsentDocument } from '@/lib/server/mcp-oauth/consent-document-
 
 export const metadata: Metadata = {
   title: 'Autorizar conexión',
-  description: 'Aprueba el acceso OAuth de un cliente MCP a tu cuenta MiCasa.',
+  description: 'Decide si un asistente puede consultar tu cuenta de MiCasa.',
 };
 
 type ConsentPageProps = {
@@ -30,9 +31,12 @@ const readParam = (
 };
 
 const ConsentMessage = ({ children }: { children: string }) => (
-  <div className="mx-auto max-w-md px-4 py-10 text-center text-sm text-muted-foreground">
-    {children}
-  </div>
+  <PageState
+    kind="error"
+    title={children}
+    description="No se conectó nada. Vuelve a tu asistente y empieza la conexión otra vez."
+    action={{ label: 'Ir a Conexiones', href: '/settings/connections' }}
+  />
 );
 
 export default async function OAuthConsentPage({ searchParams }: ConsentPageProps) {
@@ -62,7 +66,7 @@ export default async function OAuthConsentPage({ searchParams }: ConsentPageProp
   if (!clientId || !redirectUri || !codeChallenge || codeChallengeMethod !== 'S256') {
     return (
       <ConsentMessage>
-        {initialError?.message ?? 'Solicitud OAuth incompleta o inválida.'}
+        {initialError?.message ?? 'Este enlace está incompleto.'}
       </ConsentMessage>
     );
   }

@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
         id: m.user.id,
         name: m.user.name,
         email: m.user.email,
+        role: m.role.toLowerCase(),
       }));
 
       return NextResponse.json({ users, role }, { status: 200 });

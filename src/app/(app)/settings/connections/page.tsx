@@ -11,7 +11,7 @@ import ConnectionsPanel, {
 export const metadata: Metadata = {
   title: 'Conexiones',
   description:
-    'Administra las llaves de acceso para agentes y clientes MCP (Grok, Claude, Cursor, ChatGPT).',
+    'Los asistentes, como Claude o ChatGPT, que pueden consultar tu cuenta.',
 };
 
 export default async function ConnectionsPage() {
