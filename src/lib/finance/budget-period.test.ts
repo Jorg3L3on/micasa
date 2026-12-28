@@ -4,6 +4,7 @@ import { computeBudgetWindows } from './budget-period.service';
 import {
   getCanonicalFortnightBounds,
   windowsSinceCreation,
+  windowsWhileRepeating,
   canonicalizeWeeklyPeriod,
   canonicalizeDailyPeriod,
   canonicalizeCustomPeriod,
@@ -155,5 +156,42 @@ describe('windowsSinceCreation', () => {
     expect(
       windowsSinceCreation([...october, november], storedAt('2026-10-31T00:30:00')),
     ).toEqual([november]);
+  });
+});
+
+describe('windowsWhileRepeating', () => {
+  const months = [9, 10, 11].flatMap((month) => [
+    getCanonicalFortnightBounds(2026, month, 'FIRST'),
+    getCanonicalFortnightBounds(2026, month, 'SECOND'),
+  ]);
+  const change = { before: {}, after: {}, startYmd: null, frequencyChanged: false };
+
+  it('keeps every window of a budget that never changed', () => {
+    expect(windowsWhileRepeating(months, 'BIWEEKLY', [])).toEqual(months);
+  });
+
+  it('drops only the windows inside a pause', () => {
+    const changes = [
+      { ...change, ymd: '2026-09-20', before: { active: true }, after: { active: false } },
+      {
+        ...change,
+        ymd: '2026-11-03',
+        before: { active: false },
+        after: { active: true },
+        startYmd: '2026-11-15',
+      },
+    ];
+    expect(windowsWhileRepeating(months, 'BIWEEKLY', changes)).toEqual([
+      months[0],
+      months[1],
+      months[5],
+    ]);
+  });
+
+  it('starts a budget that did not repeat at the period it began to', () => {
+    const changes = [
+      { ...change, ymd: '2026-10-20', before: { recurrent: false }, after: { recurrent: true } },
+    ];
+    expect(windowsWhileRepeating(months, 'BIWEEKLY', changes)).toEqual(months.slice(3));
   });
 });

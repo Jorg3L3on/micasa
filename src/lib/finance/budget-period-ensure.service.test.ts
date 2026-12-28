@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endOfCalendarDay, parseCalendarDate, startOfCalendarDay } from '@/lib/calendar-dates';
+import { getCanonicalFortnightBounds } from './budget-period-windows';
 import { ensureBudgetPeriodsForMonth } from './budget-period.service';
 
 const mocks = vi.hoisted(() => ({
   fortnightCount: vi.fn(),
-  budgetCount: vi.fn(),
-  budgetPeriodCount: vi.fn(),
   budgetFindMany: vi.fn(),
   fortnightFindMany: vi.fn(),
   fortnightUpdate: vi.fn(),
@@ -15,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   budgetPeriodCreate: vi.fn(),
   budgetPeriodUpdate: vi.fn(),
   budgetUpdate: vi.fn(),
+  auditLogFindMany: vi.fn(async () => []),
+  periodsCreated: vi.fn(),
 }));
 
 vi.mock('@/lib/prisma', () => ({
@@ -25,18 +26,38 @@ vi.mock('@/lib/prisma', () => ({
       update: mocks.fortnightUpdate,
     },
     budget: {
-      count: mocks.budgetCount,
       findMany: mocks.budgetFindMany,
       update: mocks.budgetUpdate,
     },
     budgetPeriod: {
-      count: mocks.budgetPeriodCount,
       findMany: mocks.budgetPeriodFindMany,
       findFirst: mocks.budgetPeriodFindFirst,
       create: mocks.budgetPeriodCreate,
       deleteMany: mocks.budgetPeriodDeleteMany,
       update: mocks.budgetPeriodUpdate,
     },
+    auditLog: { findMany: mocks.auditLogFindMany },
+    // generatePeriodsForMonth creates what is missing in one transaction.
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      run({
+        $queryRaw: vi.fn(),
+        budget: {
+          findMany: async ({ where }: { where: { id: { in: number[] } } }) =>
+            where.id.in.map((id) => ({ id, name: 'Despensa', total_amount: 500, allocations: [] })),
+        },
+        budgetPeriod: {
+          findMany: async () => [],
+          createManyAndReturn: async ({ data }: { data: Array<{ budget_id: number }> }) => {
+            mocks.periodsCreated(data);
+            return data.map((row, index) => ({ id: index + 1, budget_id: row.budget_id }));
+          },
+        },
+        budgetPeriodSnapshot: {
+          createManyAndReturn: async ({ data }: { data: Array<{ budget_period_id: number }> }) =>
+            data.map((row, index) => ({ id: index + 1, budget_period_id: row.budget_period_id })),
+        },
+        budgetPeriodSnapshotAllocation: { createMany: vi.fn() },
+      }),
   },
 }));
 
@@ -60,18 +81,15 @@ describe('ensureBudgetPeriodsForMonth', () => {
 
   it('does nothing when fortnights are missing for the month', async () => {
     mocks.fortnightCount.mockResolvedValue(0);
-    mocks.budgetCount.mockResolvedValue(1);
 
     await ensureBudgetPeriodsForMonth(ownerFilter, 2026, 6);
 
     expect(mocks.budgetFindMany).not.toHaveBeenCalled();
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).not.toHaveBeenCalled();
   });
 
   it('generates periods when fortnights exist but none overlap the month', async () => {
     mocks.fortnightCount.mockResolvedValue(2);
-    mocks.budgetCount.mockResolvedValue(1);
-    mocks.budgetPeriodCount.mockResolvedValue(0);
     // reconcile pass
     mocks.fortnightFindMany
       .mockResolvedValueOnce([
@@ -110,37 +128,40 @@ describe('ensureBudgetPeriodsForMonth', () => {
 
     await ensureBudgetPeriodsForMonth(ownerFilter, 2026, 6);
 
-    expect(mocks.budgetPeriodCreate).toHaveBeenCalled();
+    expect(mocks.periodsCreated).toHaveBeenCalled();
   });
 
-  it('skips generation when overlapping periods already exist', async () => {
+  it('creates only the periods a budget is missing', async () => {
     mocks.fortnightCount.mockResolvedValue(2);
-    mocks.budgetCount.mockResolvedValue(1);
-    mocks.budgetPeriodCount.mockResolvedValue(4);
     mocks.fortnightFindMany.mockResolvedValue([
-      {
-        id: 1,
-        period: 'FIRST',
-        start_date: startOfCalendarDay('2026-06-01'),
-        end_date: endOfCalendarDay('2026-06-15'),
-      },
-      {
-        id: 2,
-        period: 'SECOND',
-        start_date: startOfCalendarDay('2026-06-16'),
-        end_date: endOfCalendarDay('2026-06-30'),
-      },
+      { id: 1, period: 'FIRST', ...getCanonicalFortnightBounds(2026, 6, 'FIRST') },
+      { id: 2, period: 'SECOND', ...getCanonicalFortnightBounds(2026, 6, 'SECOND') },
+    ]);
+    mocks.budgetFindMany
+      .mockResolvedValueOnce([]) // BIWEEKLY
+      .mockResolvedValueOnce([]) // WEEKLY
+      .mockResolvedValueOnce([]) // DAILY
+      .mockResolvedValueOnce([]) // CUSTOM
+      .mockResolvedValueOnce([
+        { id: 10, frequency: 'BIWEEKLY', created_at },
+        { id: 11, frequency: 'BIWEEKLY', created_at },
+      ]);
+    mocks.budgetPeriodFindMany.mockResolvedValue([
+      { budget_id: 10, ...getCanonicalFortnightBounds(2026, 6, 'FIRST') },
+      { budget_id: 10, ...getCanonicalFortnightBounds(2026, 6, 'SECOND') },
+      { budget_id: 11, ...getCanonicalFortnightBounds(2026, 6, 'FIRST') },
     ]);
 
     await ensureBudgetPeriodsForMonth(ownerFilter, 2026, 6);
 
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).toHaveBeenCalledTimes(1);
+    expect(mocks.periodsCreated).toHaveBeenCalledWith([
+      { budget_id: 11, ...getCanonicalFortnightBounds(2026, 6, 'SECOND') },
+    ]);
   });
 
   it('realigns misaligned BIWEEKLY periods to calendar quincenas', async () => {
     mocks.fortnightCount.mockResolvedValue(2);
-    mocks.budgetCount.mockResolvedValue(1);
-    mocks.budgetPeriodCount.mockResolvedValue(2);
     mocks.fortnightFindMany.mockResolvedValue([
       {
         id: 1,
@@ -157,11 +178,13 @@ describe('ensureBudgetPeriodsForMonth', () => {
       },
     ]);
     mocks.budgetFindMany
-      .mockResolvedValueOnce([{ id: 10, created_at }]) // BIWEEKLY
+      .mockResolvedValueOnce([{ id: 10, created_at, recurrent: true }]) // BIWEEKLY
       .mockResolvedValueOnce([]) // WEEKLY
       .mockResolvedValueOnce([]) // DAILY
-      .mockResolvedValueOnce([]); // CUSTOM
-    mocks.budgetPeriodFindMany.mockResolvedValue([
+      .mockResolvedValueOnce([]) // CUSTOM
+      .mockResolvedValueOnce([{ id: 10, frequency: 'BIWEEKLY', created_at }]);
+    // The aligned ones are gone by the time the missing periods are looked up.
+    mocks.budgetPeriodFindMany.mockResolvedValueOnce([
       {
         id: 101,
         start_date: new Date('2026-07-31T18:00:00.000Z'),
@@ -180,13 +203,11 @@ describe('ensureBudgetPeriodsForMonth', () => {
     expect(mocks.budgetPeriodDeleteMany).toHaveBeenCalledWith({
       where: { id: { in: [101, 102] } },
     });
-    expect(mocks.budgetPeriodCreate).toHaveBeenCalledTimes(2);
+    expect(mocks.periodsCreated.mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   it('dedupes duplicate BIWEEKLY periods for the same quincena without delete-all', async () => {
     mocks.fortnightCount.mockResolvedValue(2);
-    mocks.budgetCount.mockResolvedValue(1);
-    mocks.budgetPeriodCount.mockResolvedValue(4);
     mocks.fortnightFindMany.mockResolvedValue([
       {
         id: 1,
@@ -202,7 +223,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
       },
     ]);
     mocks.budgetFindMany
-      .mockResolvedValueOnce([{ id: 10, created_at }]) // BIWEEKLY
+      .mockResolvedValueOnce([{ id: 10, created_at, recurrent: true }]) // BIWEEKLY
       .mockResolvedValueOnce([]) // WEEKLY
       .mockResolvedValueOnce([]) // DAILY
       .mockResolvedValueOnce([]); // CUSTOM
@@ -239,13 +260,11 @@ describe('ensureBudgetPeriodsForMonth', () => {
     expect(mocks.budgetPeriodDeleteMany).toHaveBeenCalledWith({
       where: { id: { in: [202, 204] } },
     });
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).not.toHaveBeenCalled();
   });
 
   it('canonicalizes misaligned WEEKLY periods that bleed across quincenas', async () => {
     mocks.fortnightCount.mockResolvedValue(2);
-    mocks.budgetCount.mockResolvedValue(1);
-    mocks.budgetPeriodCount.mockResolvedValue(2);
     mocks.fortnightFindMany.mockResolvedValue([
       {
         id: 1,
@@ -281,7 +300,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
     await ensureBudgetPeriodsForMonth(ownerFilter, 2026, 8);
 
     expect(mocks.budgetPeriodUpdate).toHaveBeenCalled();
-    expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+    expect(mocks.periodsCreated).not.toHaveBeenCalled();
   });
 
   describe('writes only when the stored civil days differ', () => {
@@ -306,8 +325,6 @@ describe('ensureBudgetPeriodsForMonth', () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-08-05T18:00:00.000Z'));
       mocks.fortnightCount.mockResolvedValue(2);
-      mocks.budgetCount.mockResolvedValue(1);
-      mocks.budgetPeriodCount.mockResolvedValue(2);
       mocks.fortnightFindMany.mockResolvedValue(august);
     });
 
@@ -318,7 +335,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
     it('leaves an aligned BIWEEKLY budget and its periods untouched', async () => {
       mocks.budgetFindMany
         .mockResolvedValueOnce([
-          { id: 10, created_at, start_date: mxMidnight('2026-07-31'), end_date: mxMidnight('2026-08-14') },
+          { id: 10, created_at, recurrent: true, start_date: mxMidnight('2026-07-31'), end_date: mxMidnight('2026-08-14') },
         ])
         .mockResolvedValue([]);
       mocks.budgetPeriodFindMany.mockResolvedValue([
@@ -332,13 +349,13 @@ describe('ensureBudgetPeriodsForMonth', () => {
       expect(mocks.budgetPeriodUpdate).not.toHaveBeenCalled();
       expect(mocks.budgetUpdate).not.toHaveBeenCalled();
       expect(mocks.budgetPeriodDeleteMany).not.toHaveBeenCalled();
-      expect(mocks.budgetPeriodCreate).not.toHaveBeenCalled();
+      expect(mocks.periodsCreated).not.toHaveBeenCalled();
     });
 
     it('moves the BIWEEKLY template window when it points at another quincena', async () => {
       mocks.budgetFindMany
         .mockResolvedValueOnce([
-          { id: 10, created_at, start_date: mxMidnight('2026-07-15'), end_date: mxMidnight('2026-07-30') },
+          { id: 10, created_at, recurrent: true, start_date: mxMidnight('2026-07-15'), end_date: mxMidnight('2026-07-30') },
         ])
         .mockResolvedValue([]);
       mocks.budgetPeriodFindMany.mockResolvedValue([
