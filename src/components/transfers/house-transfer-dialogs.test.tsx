@@ -38,9 +38,20 @@ const transfer: HouseTransferDetailDto = {
 const pending = { ...transfer, canReceive: true, house: null };
 
 describe('transfer copy', () => {
+  it('never lets a line break fall between the minus and its amount', () => {
+    const below = { ...transfer, amount: 1500 };
+    const texts = [
+      undoTransferCopy(transfer),
+      ...transferBalanceChanges(transfer, below),
+      ...transferNegativeWarnings(transfer, below),
+    ].join(' ');
+    expect(texts).toContain('-\u2060$500.00');
+    expect(texts).not.toMatch(/-\$/);
+  });
+
   it('says how much each wallet moves, also below zero', () => {
     expect(undoTransferCopy(transfer)).toBe(
-      'Se borran tu gasto y el ingreso de Casa. BBVA recibe $300.00: pasa de $700.00 a $1,000.00. Banco pierde $300.00: pasa de $100.00 a -$200.00. No se puede recuperar.',
+      'Se borran tu gasto y el ingreso de Casa. BBVA recibe $300.00: pasa de $700.00 a $1,000.00. Banco pierde $300.00: pasa de $100.00 a -\u2060$200.00. No se puede recuperar.',
     );
   });
 
@@ -60,11 +71,11 @@ describe('transfer copy', () => {
     };
     expect(transferBalanceChanges(transfer, target)).toEqual([
       'BBVA recibe $300.00: pasa de $700.00 a $1,000.00.',
-      'Nómina pierde $200.00: pasa de $150.00 a -$50.00.',
+      'Nómina pierde $200.00: pasa de $150.00 a -\u2060$50.00.',
       'Banco pierde $100.00: pasa de $100.00 a $0.00.',
     ]);
     expect(transferNegativeWarnings(transfer, target)).toEqual([
-      'Nómina no tiene saldo suficiente y quedará en -$50.00. Puedes guardar de todos modos.',
+      'Nómina no tiene saldo suficiente y quedará en -\u2060$50.00. Puedes guardar de todos modos.',
     ]);
     expect(transferNegativeWarnings(transfer, { ...transfer, amount: 1000 })).toEqual([]);
   });
@@ -140,7 +151,7 @@ describe('HouseTransferDialogs', () => {
     render(<Harness />);
     await press('Corregir');
     fireEvent.change(await screen.findByRole('textbox', { name: /monto/i }), { target: { value: '1500' } });
-    expect(await screen.findByText(/BBVA no tiene saldo suficiente y quedará en -\$500\.00/)).toBeTruthy();
+    expect(await screen.findByText(/BBVA no tiene saldo suficiente y quedará en -\u2060\$500\.00/)).toBeTruthy();
     await press('Guardar');
     await waitFor(() => expect(mocks.correct).toHaveBeenCalledWith(4, { version: 'v1', amount: 1500 }, mocks.context.context));
   });

@@ -26,6 +26,7 @@ import {
   transferBalanceChanges,
   transferNegativeWarnings,
   undoTransferCopy,
+  wholeAmount,
   type TransferWallet,
 } from '@/components/transfers/house-transfer-copy';
 import { Button } from '@/components/ui/button';
@@ -496,7 +497,7 @@ export const HouseTransferDialogs = ({
           )}
           {transfer && receiver ? (
             <OverlayHint role="status">
-              {`Entran ${formatCurrency(transfer.amount)}: ${receiver.name} pasa de ${formatCurrency(receiver.amount ?? 0)} a ${formatCurrency((receiver.amount ?? 0) + transfer.amount)}.`}
+              {`Entran ${wholeAmount(transfer.amount)}: ${receiver.name} pasa de ${wholeAmount(receiver.amount ?? 0)} a ${wholeAmount((receiver.amount ?? 0) + transfer.amount)}.`}
             </OverlayHint>
           ) : null}
           <Button

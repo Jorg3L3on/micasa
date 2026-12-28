@@ -1,6 +1,9 @@
 import { formatCurrency } from '@/lib/utils';
 import type { HouseTransferDetailDto } from '@/types/house-transfer';
 
+/** Safari breaks a line after a minus, and "-$200.00" then reads as positive: a word joiner holds them together. */
+export const wholeAmount = (value: number) => formatCurrency(value).replace('-', '-\u2060');
+
 const cents = (value: number) => Math.round(value * 100) / 100;
 
 export type TransferWallet = NonNullable<HouseTransferDetailDto['personal']>;
@@ -33,7 +36,7 @@ const sideChanges = (
   );
 
 const line = ({ name, balance, delta }: WalletChange) =>
-  `${name} ${delta > 0 ? 'recibe' : 'pierde'} ${formatCurrency(Math.abs(delta))}: pasa de ${formatCurrency(balance)} a ${formatCurrency(cents(balance + delta))}.`;
+  `${name} ${delta > 0 ? 'recibe' : 'pierde'} ${wholeAmount(Math.abs(delta))}: pasa de ${wholeAmount(balance)} a ${wholeAmount(cents(balance + delta))}.`;
 
 type Current = Pick<HouseTransferDetailDto, 'amount' | 'personal' | 'house'>;
 
@@ -68,7 +71,7 @@ export const transferNegativeWarnings = (current: Current, target: TransferTarge
     .filter(({ balance, delta }) => delta < 0 && cents(balance + delta) < 0)
     .map(
       ({ name, balance, delta }) =>
-        `${name} no tiene saldo suficiente y quedará en ${formatCurrency(cents(balance + delta))}. Puedes guardar de todos modos.`,
+        `${name} no tiene saldo suficiente y quedará en ${wholeAmount(cents(balance + delta))}. Puedes guardar de todos modos.`,
     );
 };
 
