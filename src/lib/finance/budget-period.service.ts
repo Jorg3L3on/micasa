@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import {
+  calendarDayRange,
   endOfCalendarDay,
   formatCalendarDate,
   startOfCalendarDay,
@@ -1157,10 +1158,7 @@ export async function listBudgetPeriodExpensesByAllocation(
       ...ownerFilter,
       is_paid: true,
       ...whereExcludeCreditInstallments(),
-      payment_date: {
-        gte: period.start_date,
-        lte: period.end_date,
-      },
+      payment_date: calendarDayRange(period.start_date, period.end_date),
       OR: allocations.map((allocation) =>
         allocation.wallet_id != null
           ? {

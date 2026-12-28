@@ -21,6 +21,9 @@ const DAYS = {
   '2026-04-15': 16, // last day of the open cycle
   '2026-04-16': 32, // day after it
 }
+/** Same idea for the second quincena of March: 15 to 30. */
+const QUINCENA_DAYS = { '2026-03-14': 1, '2026-03-15': 2, '2026-03-30': 4, '2026-03-31': 8 }
+const QUINCENA = 2 + 4
 const STATEMENT = 2 + 4
 const OPEN_CYCLE = 8 + 16
 
@@ -165,4 +168,45 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
       expect((await panelRow(card))?.nextDuePayment).toBe(300)
     },
   )
+
+  describe('quincena edges', () => {
+    /** Bounds as the app saves them and reads them back. */
+    const secondQuincena = async (card: Card) => {
+      const { resolveOrCreateFortnight } = await import('@/lib/fortnights')
+      const { id } = await asSystem(() =>
+        resolveOrCreateFortnight({ ownerType: 'user', ownerId: card.owner.user_id, year: 2026, month: 3, period: 'SECOND' }),
+      )
+      return prisma.fortnight.findUniqueOrThrow({ where: { id } })
+    }
+
+    it.each(Object.entries(STORED_HOURS))('budget spend, purchases stored at %s', async (_hour, store) => {
+      const spend = await import('@/lib/finance/budget-period-spend')
+      const card = await newCard()
+      const window = await secondQuincena(card)
+      for (const [ymd, amount] of Object.entries(QUINCENA_DAYS)) await purchase(card, store(ymd), amount)
+
+      const allocations = [{ wallet_id: null, category_id: card.categoryId, amount: 100 }]
+      const one = await spend.computePeriodSpendByAllocations(prisma, allocations, window, card.owner)
+      const [batched] = await spend.computePeriodSpendsByAllocations(prisma, [{ allocations, window }], card.owner)
+      expect(one.total_spent).toBe(QUINCENA)
+      expect(batched?.total_spent).toBe(QUINCENA)
+    })
+
+    it.each(Object.entries({ captured: coerceToCalendarDate, imported: coerceToCalendarDayStart }))(
+      'Panel card payments: %s',
+      async (_origin, store) => {
+        const planning = await import('@/lib/finance/planning-credit-card-payments')
+        const card = await newCard()
+        const range = planning.unionPaidAtRangeFromFortnights([await secondQuincena(card)])
+        await asSystem(async () => {
+          for (const [ymd, amount] of Object.entries(QUINCENA_DAYS)) {
+            await prisma.creditCardPayment.create({
+              data: { ...card.owner, credit_card_wallet_id: card.cardId, amount, paid_at: store(ymd) },
+            })
+          }
+        })
+        expect((await planning.aggregateOrphanCreditCardPaymentsForPlanning(card.owner, range)).total).toBe(QUINCENA)
+      },
+    )
+  })
 })
