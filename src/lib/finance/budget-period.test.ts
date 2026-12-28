@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCalendarDate } from '@/lib/calendar-dates';
 import { computeBudgetWindows } from './budget-period.service';
 import {
+  cancelledOn,
   getCanonicalFortnightBounds,
   windowsSinceCreation,
   windowsWhileRepeating,
@@ -193,5 +194,52 @@ describe('windowsWhileRepeating', () => {
       { ...change, ymd: '2026-10-20', before: { recurrent: false }, after: { recurrent: true } },
     ];
     expect(windowsWhileRepeating(months, changes)).toEqual(months.slice(3));
+  });
+});
+
+describe('cancelledOn', () => {
+  const period = {
+    start_date: parseCalendarDate('2026-09-03'),
+    end_date: parseCalendarDate('2026-09-20'),
+  };
+  const change = (ymd: string, active: boolean, startYmd: string | null = null) => ({
+    ymd,
+    before: { active: !active },
+    after: { active },
+    frequencyChanged: false,
+    startYmd,
+  });
+  const recurrentChange = (ymd: string, recurrent: boolean) => ({
+    ymd,
+    before: { recurrent: !recurrent },
+    after: { recurrent },
+    frequencyChanged: false,
+    startYmd: null,
+  });
+
+  it.each([
+    ['no changes', [], null],
+    ['cancelled midway', [change('2026-09-10', false)], '2026-09-10'],
+    ['cancelled on its last day', [change('2026-09-20', false)], '2026-09-20'],
+    ['deactivated after it ended', [change('2026-09-21', false)], null],
+    ['resumed inside it', [change('2026-09-10', false), change('2026-09-12', true)], null],
+    ['resumed after it ended', [change('2026-09-10', false), change('2026-09-25', true)], '2026-09-10'],
+    [
+      'resumed inside it but from a later period',
+      [change('2026-09-10', false), change('2026-09-12', true, '2026-09-30')],
+      '2026-09-10',
+    ],
+    [
+      'cancelled twice',
+      [change('2026-09-10', false), change('2026-09-12', true), change('2026-09-15', false)],
+      '2026-09-15',
+    ],
+    [
+      'paused while it still repeated, made one-time later',
+      [change('2026-09-10', false), recurrentChange('2026-09-12', false)],
+      null,
+    ],
+  ])('%s', (_case, changes, expected) => {
+    expect(cancelledOn(period, changes, false)).toBe(expected);
   });
 });

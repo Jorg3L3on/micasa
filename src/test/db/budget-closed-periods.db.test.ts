@@ -15,6 +15,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
     budget: typeof import('@/lib/finance/budget.service')
     adjustments: typeof import('@/lib/finance/budget-adjustment.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    history: typeof import('@/lib/finance/budget-history.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     report: typeof import('@/lib/finance/report-summary.service')
     windows: typeof import('@/lib/finance/budget-period-windows')
@@ -98,7 +99,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
     (await openMonth(budget, month))[which]
 
   const history = async ({ owner }: TestBudget, month: number) =>
-    (await s.periods.listHistoryPeriods(owner, 2026, month)).flatMap((group) => group.periods)
+    (await s.history.listHistoryPeriods(owner, 2026, month)).flatMap((group) => group.periods)
 
   const reportBalance = async ({ owner }: TestBudget, month: number, period: 'FIRST' | 'SECOND') =>
     (
@@ -144,6 +145,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
       budget: await import('@/lib/finance/budget.service'),
       adjustments: await import('@/lib/finance/budget-adjustment.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      history: await import('@/lib/finance/budget-history.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       report: await import('@/lib/finance/report-summary.service'),
       windows: await import('@/lib/finance/budget-period-windows'),
@@ -298,6 +300,86 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
       ])
     }),
   )
+
+  // 1ª of September runs from Aug 31 to Sep 14. Weekly, 700 a week gives it 1,500.
+  it.each([
+    ['PAUSE', undefined, 0],
+    ['AMOUNTS', 750, 0.5],
+    ['AMOUNTS', 3000, 2],
+  ] as const)('weekly: an adjustment (%s %s) changes each closed week by its days in that quincena', (kind, total, factor) =>
+    asActor(async () => {
+      const budget = await createBudget('WEEKLY')
+      goTo('2026-09-10')
+      await openMonth(budget, 9)
+      await s.adjustments.setBudgetFortnightAdjustment(budget.id, budget.owner, {
+        year: 2026, month: 9, period: 'FIRST', kind, total,
+      })
+      goTo('2026-10-20')
+      expect((await quincena(budget, 9, 'first')).totalBudget).toBeCloseTo(1500 * factor)
+      const weeks = await history(budget, 9)
+      const amounts = weeks.map((week) => week.allocated_amount)
+      // Aug 30 and Sep 15 to 19 belong to other quincenas and keep 100 a day.
+      expect(amounts).toHaveLength(4)
+      expect(amounts[0]).toBeCloseTo(100 + 600 * factor)
+      expect(amounts[1]).toBeCloseTo(700 * factor)
+      expect(amounts[2]).toBeCloseTo(200 * factor + 500)
+      expect(amounts[3]).toBe(700)
+      expect(weeks.map((week) => week.adjustment?.kind ?? null)).toEqual([kind, kind, kind, null])
+      expect(weeks.map((week) => week.template_amount)).toEqual([700, 700, 700, 700])
+      expect(weeks[0].allocations[0].amount).toBeCloseTo(amounts[0])
+    }),
+  )
+
+  it.each([
+    ['PAUSE', undefined, 0],
+    ['AMOUNTS', 1000, 1000],
+  ] as const)('daily: the closed days of an adjusted quincena (%s) add up to what Panel shows', (kind, total, expected) =>
+    asActor(async () => {
+      const budget = await createBudget('DAILY')
+      goTo('2026-09-10')
+      await openMonth(budget, 9)
+      await s.adjustments.setBudgetFortnightAdjustment(budget.id, budget.owner, {
+        year: 2026, month: 9, period: 'FIRST', kind, total,
+      })
+      goTo('2026-10-20')
+      const panel = await openMonth(budget, 9)
+      expect(panel.first.totalBudget).toBeCloseTo(expected)
+      const days = await history(budget, 9)
+      const sum = (from: string, to: string) =>
+        days
+          .filter((day) => day.start_date.slice(0, 10) >= from && day.start_date.slice(0, 10) <= to)
+          .reduce((acc, day) => acc + day.allocated_amount, 0)
+      expect(sum('2026-08-31', '2026-09-14')).toBeCloseTo(panel.first.totalBudget)
+      expect(sum('2026-09-15', '2026-09-29')).toBeCloseTo(panel.second.totalBudget)
+    }),
+  )
+
+  it('a closed week in the quincena in progress already shows its part of the adjustment', () =>
+    asActor(async () => {
+      const budget = await createBudget('WEEKLY')
+      goTo('2026-09-10')
+      await openMonth(budget, 9)
+      await s.adjustments.setBudgetFortnightAdjustment(budget.id, budget.owner, {
+        year: 2026, month: 9, period: 'FIRST', kind: 'AMOUNTS', total: 750,
+      })
+      const weeks = await history(budget, 9)
+      expect(weeks).toHaveLength(1)
+      expect(weeks[0].allocated_amount).toBeCloseTo(400)
+    }))
+
+  it('one-time: an adjusted quincena counts the same in the history', () =>
+    asActor(async () => {
+      const budget = await createBudget('CUSTOM')
+      goTo('2026-09-10')
+      await s.adjustments.setBudgetFortnightAdjustment(budget.id, budget.owner, {
+        year: 2026, month: 9, period: 'FIRST', kind: 'AMOUNTS', total: 100,
+      })
+      goTo('2026-10-20')
+      const panel = await openMonth(budget, 9)
+      const [period] = await history(budget, 9)
+      expect(period.allocated_amount).toBeCloseTo(panel.first.totalBudget + panel.second.totalBudget)
+      expect(panel.first.totalBudget).toBeCloseTo(100)
+    }))
 
   it('adjusting a quincena whose first weeks closed with another category gives the total asked for', () =>
     asActor(async () => {

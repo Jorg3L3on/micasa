@@ -167,6 +167,32 @@ export function windowsWhileRepeating(
 }
 
 /**
+ * The day a one-time budget was cancelled inside `period`, or null if the period
+ * ran to its end. A repeating budget is paused instead, and its period in
+ * progress runs on. Resuming at or before the last day undoes it. `changes` go
+ * from oldest to newest; `recurrent` is the budget's value today.
+ */
+export function cancelledOn(
+  period: DateRange,
+  changes: BudgetScheduleChange[],
+  recurrent: boolean,
+): string | null {
+  const end = readWallClockYmd(period.end_date);
+  let repeats =
+    changes.find((c) => c.before.recurrent !== undefined)?.before.recurrent ?? recurrent;
+  let cancelled: string | null = null;
+  for (const change of changes) {
+    repeats = change.after.recurrent ?? repeats;
+    if (change.after.active === false && !repeats && change.ymd <= end) {
+      cancelled ??= change.ymd;
+    } else if (change.after.active && (change.startYmd ?? change.ymd) <= end) {
+      cancelled = null;
+    }
+  }
+  return cancelled;
+}
+
+/**
  * The change that put the current frequency to work, or null if it never
  * changed. One made while the budget was paused applies when it resumes.
  * `changes` go from oldest to newest.

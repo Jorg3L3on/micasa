@@ -104,8 +104,11 @@ export async function setBudgetFortnightAdjustment(
 
   const budget = await findOwnedBudget(budgetId, ownerFilter);
   const isCurrent = sameRef(ref, getCurrentCalendarFortnightRef(asOf));
-  // A paused budget can still have periods in the quincena in progress.
-  if (!budget.active && !(isCurrent && (await findPanelBudget(budgetId, ownerFilter, ref)))) {
+  // A paused budget can still have periods in the quincena in progress; a
+  // cancelled one only has what it spent.
+  const inPanel =
+    budget.active || !isCurrent ? null : await findPanelBudget(budgetId, ownerFilter, ref);
+  if (!budget.active && (!inPanel || inPanel.cancelled)) {
     throw new DomainError(
       'BUDGET_INACTIVE',
       'El presupuesto está desactivado para esa quincena.',

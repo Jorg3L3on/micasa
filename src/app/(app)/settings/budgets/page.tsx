@@ -257,7 +257,12 @@ const BudgetRow = ({
         <span aria-hidden>·</span>
         <span>{formatWallClockDateRange(period.start_date, period.end_date)}</span>
       </span>
-      {period.adjustment ? (
+      {period.cancelled ? (
+        <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <StatusChip tone="neutral">Cancelado</StatusChip>
+          {period.template_amount != null ? `Era de ${formatCurrency(period.template_amount)}` : null}
+        </span>
+      ) : period.adjustment ? (
         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <StatusChip tone="info">{closed ? 'Ajustado' : 'Ajustado esta quincena'}</StatusChip>
           {period.template_amount != null
@@ -957,7 +962,7 @@ export default function BudgetsPage() {
             description={
               deactivating.recurrent
                 ? 'El periodo actual sigue en Activos y ya no se crean más. Puedes reactivarla desde Plantillas.'
-                : 'El periodo actual sigue hasta que termine y los siguientes se cancelan. No se puede volver a activar.'
+                : 'Deja de apartar dinero desde hoy. Lo que ya gastaste y las quincenas pasadas no cambian. No se puede volver a activar.'
             }
             itemName={deactivating.name}
             error={deactivateError}

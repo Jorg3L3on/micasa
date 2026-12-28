@@ -35,7 +35,8 @@ export const BudgetAdjustButton = ({
   className?: string;
 }) => {
   const [open, setOpen] = useState(false);
-  if (!target || scope.budgets.length === 0 || !canAdjustQuincena(target.quincena)) {
+  const budgets = scope.budgets.filter((budget) => !budget.cancelled);
+  if (!target || budgets.length === 0 || !canAdjustQuincena(target.quincena)) {
     return null;
   }
   return (
@@ -54,7 +55,7 @@ export const BudgetAdjustButton = ({
       <BudgetAdjustDialog
         open={open}
         onOpenChange={setOpen}
-        budgets={scope.budgets}
+        budgets={budgets}
         quincena={target.quincena}
         onSaved={target.onSaved}
         ownerQuery={ownerQuery}

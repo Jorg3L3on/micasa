@@ -12,6 +12,7 @@ import {
   computeEffectiveAllocated,
   computePeriodSpendsByAllocations,
   getCountedOverlaps,
+  getPeriodOverlap,
   type DateRange,
   type PeriodSpendRequest,
   type PeriodSpendResult,
@@ -21,7 +22,7 @@ import {
   periodFitsFrequency,
   periodMatchesCalendarWindow,
 } from '@/lib/finance/budget-period-windows';
-import { ensureBudgetPeriodsForMonth } from '@/lib/finance/budget-period.service';
+import { ensureBudgetPeriodsForMonth, loadCancelDays } from '@/lib/finance/budget-period.service';
 import {
   endOfCalendarDay,
   formatCalendarDate,
@@ -29,7 +30,9 @@ import {
   todayCalendarDate,
 } from '@/lib/calendar-dates';
 import { ANY_WALLET_LABEL } from '@/schemas/budget.schema';
+import type { CalendarFortnightPeriod } from '@/lib/fortnight-calendar';
 import {
+  allocationKeyOf,
   applyFortnightAdjustment,
   remainingReserve,
   type FortnightAdjustmentInput,
@@ -76,7 +79,16 @@ type AllocationAgg = {
 };
 
 const allocationKey = (walletId: number | null, categoryId: number) =>
-  `${walletId ?? 'any'}:${categoryId}`;
+  allocationKeyOf({ wallet_id: walletId, category_id: categoryId });
+
+/** What one period gives a category in a quincena, before and after its adjustment. */
+export type PeriodShare = { template: number; effective: number };
+/** By period id, then by `allocationKeyOf`. */
+export type PeriodShares = Map<number, Map<string, PeriodShare>>;
+type MonthBudgets = {
+  panel: MonthlyBudgetPanelResult;
+  shares: Record<CalendarFortnightPeriod, PeriodShares>;
+};
 
 function walletDisplay(
   walletId: number | null,
@@ -106,9 +118,15 @@ function followsCurrentSchedule({ budget, ...period }: BudgetPanelPeriod): boole
   return !start_date || !end_date || periodMatchesCalendarWindow(period, { start_date, end_date });
 }
 
-/** True for a period whose last day has passed, or from an earlier schedule. */
-const usesSavedAmounts = (period: BudgetPanelPeriod, todayYmd: string): boolean =>
-  formatCalendarDate(period.end_date) < todayYmd || !followsCurrentSchedule(period);
+/** True for a period whose last day has passed, cancelled, or from an earlier schedule. */
+const usesSavedAmounts = (
+  period: BudgetPanelPeriod,
+  todayYmd: string,
+  cancelled: boolean,
+): boolean =>
+  cancelled ||
+  formatCalendarDate(period.end_date) < todayYmd ||
+  !followsCurrentSchedule(period);
 
 type BudgetAllocationRow = BudgetPanelPeriod['budget']['allocations'][number];
 type Labels = {
@@ -168,9 +186,10 @@ function periodAmounts(
   period: BudgetPanelPeriod,
   labels: Labels,
   todayYmd: string,
+  cancelled: boolean,
 ): PeriodAmounts {
   const { budget, snapshot } = period;
-  if (!snapshot || !usesSavedAmounts(period, todayYmd)) {
+  if (!snapshot || !usesSavedAmounts(period, todayYmd, cancelled)) {
     return {
       total: Number(budget.total_amount),
       allocations: budget.allocations.map((allocation) => ({
@@ -200,11 +219,11 @@ function periodAmounts(
   };
 }
 
-async function getMonthlyBudgetPanelImpl(
+async function loadMonthBudgets(
   ownerFilter: OwnerFilter,
   year: number,
   month: number,
-): Promise<MonthlyBudgetPanelResult> {
+): Promise<MonthBudgets> {
   await ensureBudgetPeriodsForMonth(ownerFilter, year, month);
 
   const { first: firstFortnight, second: secondFortnight } =
@@ -212,23 +231,20 @@ async function getMonthlyBudgetPanelImpl(
   const monthStart = firstFortnight.start_date;
   const monthEnd = secondFortnight.end_date;
   const todayYmd = todayCalendarDate();
-  const todayStart = startOfCalendarDay(todayYmd);
-  const todayEnd = endOfCalendarDay(todayYmd);
 
   // An active budget counts all its periods. A paused one (deleting a budget
-  // only pauses it) counts the ones that closed, as Historial shows them, and,
-  // if it repeats, the one in progress until it ends.
-  const periods = await prisma.budgetPeriod.findMany({
+  // only pauses it) counts the ones that closed, as Historial shows them, and
+  // the one in progress: until it ends if the budget repeats, or until the day
+  // it was cancelled if it is a one-time budget.
+  const stored = await prisma.budgetPeriod.findMany({
     where: {
       start_date: { lte: monthEnd },
       end_date: { gte: monthStart },
       OR: [
         { budget: { ...ownerFilter, active: true } },
-        { budget: { ...ownerFilter, active: false }, end_date: { lt: todayStart } },
         {
-          budget: { ...ownerFilter, active: false, recurrent: true },
-          start_date: { lte: todayEnd },
-          end_date: { gte: todayStart },
+          budget: { ...ownerFilter, active: false },
+          start_date: { lte: endOfCalendarDay(todayYmd) },
         },
       ],
     },
@@ -255,16 +271,37 @@ async function getMonthlyBudgetPanelImpl(
     orderBy: [{ budget_id: 'asc' }, { start_date: 'asc' }],
   });
 
+  const cancelDays = await loadCancelDays(stored);
+  const periods = stored.filter((period) => {
+    const cancelDay = cancelDays.get(period.id);
+    if (cancelDay) return formatCalendarDate(period.start_date) <= cancelDay;
+    // Cancelled before the audit log began: the day is unknown until it ends.
+    return (
+      period.budget.active !== false ||
+      period.budget.recurrent ||
+      formatCalendarDate(period.end_date) < todayYmd
+    );
+  });
+
   if (periods.length === 0) {
-    return { first: emptyScope(), second: emptyScope() };
+    return {
+      panel: { first: emptyScope(), second: emptyScope() },
+      shares: { FIRST: new Map(), SECOND: new Map() },
+    };
   }
 
   // Spend for every period overlapping either quincena in one batch (two
   // queries), then each scope merges its share in period order.
   const scopes = [firstFortnight, secondFortnight];
   const labels = await loadLabels(periods, ownerFilter);
-  const amounts = periods.map((period) => periodAmounts(period, labels, todayYmd));
-  const overlapsByScope = scopes.map((scope) => getCountedOverlaps(periods, scope));
+  const amounts = periods.map((period) => 
+    periodAmounts(period, labels, todayYmd, cancelDays.has(period.id)),
+  );
+  const ranges = periods.map(({ id, budget_id, start_date, end_date }) => {
+    const cancelDay = cancelDays.get(id);
+    return { id, budget_id, start_date, end_date: cancelDay ? endOfCalendarDay(cancelDay) : end_date };
+  });
+  const overlapsByScope = scopes.map((scope) => getCountedOverlaps(ranges, scope));
   const requests: PeriodSpendRequest[] = [];
   const requestIndex = overlapsByScope.map((overlaps) =>
     overlaps.map((overlap, index) => {
@@ -286,9 +323,11 @@ async function getMonthlyBudgetPanelImpl(
       ? await computePeriodSpendsByAllocations(prisma, requests, ownerFilter)
       : [];
   const adjustments = await loadMonthAdjustments(ownerFilter, year, month);
-  const [first, second] = scopes.map((_, scopeIndex) =>
+  const [first, second] = scopes.map((scope, scopeIndex) =>
     buildBudgetScope(
+      scope,
       periods,
+      cancelDays,
       amounts,
       overlapsByScope[scopeIndex],
       requestIndex[scopeIndex].map((i) => (i == null ? null : results[i])),
@@ -296,7 +335,10 @@ async function getMonthlyBudgetPanelImpl(
     ),
   );
 
-  return { first, second };
+  return {
+    panel: { first: first.scope, second: second.scope },
+    shares: { FIRST: first.shares, SECOND: second.shares },
+  };
 }
 
 /**
@@ -304,7 +346,7 @@ async function getMonthlyBudgetPanelImpl(
  * panel sidebar invoke this several times per render; `cache` dedupes within
  * one RSC render and `requestMemo` within one GET route request.
  */
-const getMonthlyBudgetPanelCached = cache(
+const getMonthBudgetsCached = cache(
   (
     userId: number | null,
     houseId: number | null,
@@ -312,7 +354,7 @@ const getMonthlyBudgetPanelCached = cache(
     month: number,
   ) =>
     requestMemo(ownerMonthKey('monthly-budget-panel', userId, houseId, year, month), () =>
-      getMonthlyBudgetPanelImpl(
+      loadMonthBudgets(
         userId != null
           ? { user_id: userId, house_id: null }
           : { user_id: null, house_id: houseId as number },
@@ -322,21 +364,28 @@ const getMonthlyBudgetPanelCached = cache(
     ),
 );
 
+const getMonthBudgets = (ownerFilter: OwnerFilter, year: number, month: number) =>
+  getMonthBudgetsCached(ownerFilter.user_id, ownerFilter.house_id, year, month);
+
+/** What each budget period gives the two quincenas of a month, as Panel counts it. */
+export async function getMonthPeriodShares(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<MonthBudgets['shares']> {
+  return (await getMonthBudgets(ownerFilter, year, month)).shares;
+}
+
 /**
  * Presupuesto efectivo por quincena para el sidebar del panel financiero.
  * Gasto por periodo de presupuesto que solapa cada quincena seleccionable.
  */
-export function getMonthlyBudgetPanel(
+export async function getMonthlyBudgetPanel(
   ownerFilter: OwnerFilter,
   year: number,
   month: number,
 ): Promise<MonthlyBudgetPanelResult> {
-  return getMonthlyBudgetPanelCached(
-    ownerFilter.user_id,
-    ownerFilter.house_id,
-    year,
-    month,
-  );
+  return (await getMonthBudgets(ownerFilter, year, month)).panel;
 }
 
 /**
@@ -405,6 +454,8 @@ type BudgetAgg = {
   name: string;
   frequency: MonthlyBudgetScope['sources'][number]['frequency'];
   templateTotal: number;
+  /** Cancelled in this quincena: it only counts what it had spent. */
+  cancelled: boolean;
   rows: Array<
     Omit<AllocationAgg, 'budgeted' | 'spent'> & {
       templateBudgeted: number;
@@ -413,13 +464,35 @@ type BudgetAgg = {
   >;
 };
 
-function buildBudgetScope(
+/** Splits a budget's adjusted amounts among its periods in the quincena, by their share. */
+function shareAdjustment(
+  agg: BudgetAgg,
+  effective: number[],
   periods: BudgetPanelPeriod[],
+  shares: PeriodShares,
+): void {
+  for (const period of periods) {
+    if (period.budget.id !== agg.budgetId) continue;
+    for (const [i, row] of agg.rows.entries()) {
+      const share = shares.get(period.id)?.get(allocationKey(row.walletId, row.categoryId));
+      if (!share) continue;
+      share.effective =
+        row.templateBudgeted > 0 ? (share.template * effective[i]) / row.templateBudgeted : 0;
+    }
+  }
+}
+
+function buildBudgetScope(
+  scope: DateRange,
+  periods: BudgetPanelPeriod[],
+  cancelDays: Map<number, string>,
   amounts: PeriodAmounts[],
   overlaps: (DateRange | null)[],
   spends: (PeriodSpendResult | null)[],
   adjustments: AdjustmentsByBudget = new Map(),
-): MonthlyBudgetScope {
+): { scope: MonthlyBudgetScope; shares: PeriodShares } {
+  const scopeEnd = formatCalendarDate(scope.end_date);
+  const shares: PeriodShares = new Map();
   // 1. Prorate each budget's template into this quincena (periods in order),
   //    and add up its spend per category.
   const byBudget = new Map<number, BudgetAgg>();
@@ -435,12 +508,21 @@ function buildBudgetScope(
         frequency:
           budget.frequency as MonthlyBudgetScope['sources'][number]['frequency'],
         templateTotal: 0,
+        cancelled: true,
         rows: [],
       };
       byBudget.set(budget.id, agg);
     }
+    // Quincenas that closed before a cancellation keep their whole share. The one
+    // it happened in keeps what was spent, up to that share: nothing is reserved.
+    const cancelDay = cancelDays.get(period.id);
+    const cancelledHere = cancelDay != null && cancelDay <= scopeEnd;
+    const counted = (cancelledHere && getPeriodOverlap(period, scope)) || overlap;
+    if (!cancelledHere) agg.cancelled = false;
     const { total, allocations } = amounts[index];
-    agg.templateTotal += computeEffectiveAllocated(total, period, overlap);
+    const periodShares = new Map<string, PeriodShare>();
+    shares.set(period.id, periodShares);
+    if (!cancelledHere) agg.templateTotal += computeEffectiveAllocated(total, period, counted);
     for (const [allocIndex, { amount, ...allocation }] of allocations.entries()) {
       const key = allocationKey(allocation.walletId, allocation.categoryId);
       let row = agg.rows.find((r) => allocationKey(r.walletId, r.categoryId) === key);
@@ -448,8 +530,13 @@ function buildBudgetScope(
         row = { ...allocation, templateBudgeted: 0, spent: 0 };
         agg.rows.push(row);
       }
-      row.templateBudgeted += computeEffectiveAllocated(amount, period, overlap);
-      row.spent += spends[index]?.by_allocation[allocIndex]?.spent_amount ?? 0;
+      const spent = spends[index]?.by_allocation[allocIndex]?.spent_amount ?? 0;
+      const share = computeEffectiveAllocated(amount, period, counted);
+      const budgeted = cancelledHere ? Math.min(share, spent) : share;
+      if (cancelledHere) agg.templateTotal += budgeted;
+      row.templateBudgeted += budgeted;
+      row.spent += spent;
+      periodShares.set(key, { template: budgeted, effective: budgeted });
     }
   }
 
@@ -476,7 +563,10 @@ function buildBudgetScope(
         budgeted: row.templateBudgeted,
       })),
       adjustment,
-    );
+    ).map((amount, i) => (agg.cancelled ? Math.min(amount, agg.rows[i].spent) : amount));
+    if (adjustment) shareAdjustment(agg, effective, periods, shares);
+    // Cancelled with nothing spent: it leaves no trace in this quincena.
+    if (agg.cancelled && agg.rows.every((row) => row.spent === 0)) continue;
     const total = adjustment
       ? effective.reduce((sum, amount) => sum + amount, 0)
       : agg.templateTotal;
@@ -506,6 +596,7 @@ function buildBudgetScope(
       total,
       spent,
       remaining: reserve,
+      cancelled: agg.cancelled,
       adjustment: adjustment
         ? { kind: adjustment.kind, note: adjustment.note ?? null }
         : null,
@@ -571,7 +662,7 @@ function buildBudgetScope(
         a.walletName.localeCompare(b.walletName, 'es'),
     );
 
-  return {
+  const result: MonthlyBudgetScope = {
     totalBudget,
     spent: totalSpent,
     available,
@@ -584,4 +675,5 @@ function buildBudgetScope(
       .sort((a, b) => b.totalBudget - a.totalBudget),
     budgets,
   };
+  return { scope: result, shares };
 }
