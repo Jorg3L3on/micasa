@@ -196,9 +196,10 @@ describe.skipIf(!DB_URL)('a past cycle of a card (DB)', () => {
       expect((await view()).period_obligation?.confidence).toBe('missing')
     })
 
-    it('still points at the next cuota', async () => {
+    it('leaves the cuota of a later statement for that statement, like Panel', async () => {
       await schedule('2026-08-05', 650)
-      expect(await view()).toMatchObject({ next_due_payment: 650, statement_due_date: '2026-08-05' })
+      expect((await view()).period_obligation).toMatchObject({ amount: null, confidence: 'missing' })
+      expect(await view('2026-07-20')).toMatchObject({ next_due_payment: 650, statement_due_date: '2026-08-05' })
     })
   })
 })

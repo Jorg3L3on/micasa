@@ -54,6 +54,9 @@ vi.mock('@/lib/prisma', () => ({
     creditCardScheduledPayment: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    creditCardInstallmentPlanPayment: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
   },
 }));
 
@@ -249,7 +252,7 @@ describe('getLiquidityProjection', () => {
   it('merges unpaid funding expenses into milestones', async () => {
     setupWalletMock([fundingRow], [visaRow]);
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-    findManyExpense.mockResolvedValueOnce([
+    const unpaidRows = [
       {
         id: 99,
         description: 'Luz',
@@ -266,7 +269,11 @@ describe('getLiquidityProjection', () => {
           type: PaymentMethodType.CASH,
         },
       },
-    ]);
+    ];
+    // The MSI cuotas of the cards are read from the same table.
+    findManyExpense.mockImplementation(async (args: { where: object }) =>
+      'credit_installment_current' in args.where ? [] : unpaidRows,
+    );
     const until = new Date(Date.UTC(2026, 8, 1));
     const result = await getLiquidityProjection({
       ownerFilter: userOwner,

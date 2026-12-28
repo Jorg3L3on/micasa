@@ -118,6 +118,8 @@ export type ComputeNextDuePaymentInput = {
   dueDay: number;
   cutoffDay: number;
   projectedStatementInstallmentsTotal?: number;
+  /** Payment calendar and installment plan cuotas of this statement, before payments. */
+  datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
   currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
@@ -139,6 +141,7 @@ export type BuildCardStatementObligationInput = {
   importedTotalDue: number | null;
   outstandingBalance: number;
   projectedStatementInstallmentsTotal?: number;
+  datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
   currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
@@ -173,6 +176,7 @@ export const resolveStatementPayoff = ({
   dueDay,
   cutoffDay,
   projectedStatementInstallmentsTotal = 0,
+  datedInstallmentsTotal = 0,
   currentCyclePurchasesTotal = 0,
   currentCyclePaymentsTotal = 0,
   asOfYmd,
@@ -199,6 +203,21 @@ export const resolveStatementPayoff = ({
     return {
       amount: Math.max(importedTotalDue - paymentsAppliedToStatement, 0),
       source: 'import',
+    };
+  }
+
+  // Dated cuotas are never among the charges, so they always add to them.
+  if (datedInstallmentsTotal > 0) {
+    const charges =
+      statementBalance > 0
+        ? statementBalance
+        : !isPastCycle && projectedOpenCycleDue > 0
+          ? currentCyclePurchasesTotal
+          : 0;
+    const due = charges + datedInstallmentsTotal - paymentsAppliedToStatement;
+    return {
+      amount: Math.max(Math.round(due * 100) / 100, 0),
+      source: 'scheduled_calendar',
     };
   }
 
@@ -342,7 +361,8 @@ export const toCardStatementCycle = (
  * Priority:
  * 1. Imported "pago para no generar intereses", minus payments already applied.
  * 2. Ledger statement balance (posted charges, including a projected MSI cuota
- *    that belongs to this statement) minus payments.
+ *    that belongs to this statement) minus payments. Calendar and plan cuotas
+ *    of the statement are added to it, or stand alone without charges.
  * 3. A past cycle without charges is 0.
  * 4. Open-cycle purchases when the due day precedes the cutoff.
  * 5. Otherwise null. Unknown is not $0. Period readers use `getCardPeriodObligation`.
@@ -540,6 +560,7 @@ export const buildCardStatementObligation = (
     cutoffDay: input.cutoffDay,
     projectedStatementInstallmentsTotal:
       input.projectedStatementInstallmentsTotal ?? 0,
+    datedInstallmentsTotal: input.datedInstallmentsTotal ?? 0,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal ?? 0,
     currentCyclePaymentsTotal: input.currentCyclePaymentsTotal ?? 0,
     asOfYmd: input.asOfYmd ?? todayCalendarDate(),
@@ -596,58 +617,5 @@ export const buildCardStatementObligation = (
     obligationAmountSource,
     status,
     isEstimate,
-  };
-};
-
-export type ScheduledCalendarDue = {
-  amount: number;
-  dueDate: string;
-};
-
-/**
- * When a user-defined payment calendar exists, prefer the nearest uncovered row
- * over a zero statement due, or whichever obligation is due sooner.
- */
-export const mergeScheduledCalendarWithStatementDue = ({
-  statementDue,
-  statementDueDateYmd,
-  scheduled,
-}: {
-  statementDue: number;
-  statementDueDateYmd: string;
-  scheduled: ScheduledCalendarDue | null;
-}): {
-  amount: number;
-  dueDateYmd: string;
-  usedScheduledCalendar: boolean;
-} => {
-  if (!scheduled) {
-    return {
-      amount: statementDue,
-      dueDateYmd: statementDueDateYmd,
-      usedScheduledCalendar: false,
-    };
-  }
-
-  if (statementDue <= 0) {
-    return {
-      amount: scheduled.amount,
-      dueDateYmd: scheduled.dueDate,
-      usedScheduledCalendar: true,
-    };
-  }
-
-  if (scheduled.dueDate < statementDueDateYmd) {
-    return {
-      amount: scheduled.amount,
-      dueDateYmd: scheduled.dueDate,
-      usedScheduledCalendar: true,
-    };
-  }
-
-  return {
-    amount: statementDue,
-    dueDateYmd: statementDueDateYmd,
-    usedScheduledCalendar: false,
   };
 };

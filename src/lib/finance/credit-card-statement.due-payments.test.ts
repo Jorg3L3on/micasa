@@ -607,8 +607,10 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     const august = await getDuePaymentsForPlannerMonth(userOwner, 2026, 8);
     const september = await getDuePaymentsForPlannerMonth(userOwner, 2026, 9);
     const october = await getDuePaymentsForPlannerMonth(userOwner, 2026, 10);
+    const november = await getDuePaymentsForPlannerMonth(userOwner, 2026, 11);
 
-    for (const month of [july, august, september]) {
+    // Bought 10 may, after the cutoff of the 7th: cuota 1 of 5 is due in june, 5 of 5 in october.
+    for (const month of [july, august, september, october]) {
       expect(month.second[0]).toMatchObject({
         walletId: 29,
         nextDuePayment: 300,
@@ -620,7 +622,7 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     }
     // Historical month after installments end: no invented wallet-debt due.
     // Remaining debt with no cycle figure is a gap, not $0 / sin cargo.
-    expect(october.second[0]).toMatchObject({
+    expect(november.second[0]).toMatchObject({
       walletId: 29,
       nextDuePayment: 0,
       effectiveAmount: 0,
@@ -631,8 +633,8 @@ describe('getDuePaymentsForCurrentFortnight', () => {
         confidence: 'missing',
       },
     });
-    expect(october.second[0]?.plannerStatus).not.toBe('pagado');
-    expect(october.second[0]?.plannerStatus).not.toBe('sin_cargo');
+    expect(november.second[0]?.plannerStatus).not.toBe('pagado');
+    expect(november.second[0]?.plannerStatus).not.toBe('sin_cargo');
   });
 
   it('uses the next open cycle instead of a past-due gap', async () => {
@@ -710,7 +712,7 @@ describe('getDuePaymentsForCurrentFortnight', () => {
         plan: {
           id: 3,
           name: 'iPad',
-          credit_card_wallet: { id: 30, name: 'Tienda del hogar' },
+          credit_card_wallet_id: 30,
         },
       },
     ]);

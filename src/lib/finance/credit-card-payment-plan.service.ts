@@ -243,6 +243,8 @@ export async function getCreditCardPaymentPlanViews(
           dueDay: card.due_day!,
           window,
           lastStatementBalance: statement.last_statement_balance,
+          projectedStatementInstallmentsTotal: statement.projected_installments_total,
+          datedInstallmentsTotal: statement.dated_installments_total,
           paymentsAppliedToStatement: statement.payments_applied_to_statement,
           importedTotalDue: statement.imported_statement_total,
           outstandingBalance: statement.outstanding_balance,

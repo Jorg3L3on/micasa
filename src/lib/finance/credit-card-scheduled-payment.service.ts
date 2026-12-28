@@ -2,11 +2,7 @@ import prisma from '@/lib/prisma';
 import { PaymentMethodType, type Prisma } from '@/generated/prisma/client';
 import {
   parseCalendarDate,
-  todayCalendarDate,
-  startOfCalendarDay,
-  endOfCalendarDay,
   wallClockDay,
-  wallClockDayRange,
 } from '@/lib/calendar-dates';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type {
@@ -14,10 +10,6 @@ import type {
   UpdateCreditCardScheduledPaymentInput,
 } from '@/schemas/credit-card-scheduled-payment.schema';
 import { ensureCreditWalletType } from '@/lib/finance/wallet-accounting';
-import {
-  getFortnightYmdBounds,
-  ymdFallsInFortnight,
-} from '@/lib/fortnight-calendar';
 import { DomainError } from '@/lib/finance/domain-error';
 import {
   cardPaymentMatchWindow,
@@ -111,28 +103,6 @@ export async function listScheduledPaymentsForCard(
   });
 
   return rows.map(mapRow);
-}
-
-export async function getNextUncoveredScheduledPayment(
-  walletId: number,
-  ownerFilter: OwnerFilter,
-  asOfYmd: string = todayCalendarDate(),
-  untilYmd?: string,
-): Promise<CreditCardScheduledPaymentItem | null> {
-  const asOf = parseCalendarDate(asOfYmd);
-  const row = await prisma.creditCardScheduledPayment.findFirst({
-    where: {
-      credit_card_wallet_id: walletId,
-      ...ownerFilter,
-      status: 'SCHEDULED',
-      due_date: untilYmd
-        ? wallClockDayRange(asOf, parseCalendarDate(untilYmd))
-        : { gte: asOf },
-    },
-    orderBy: [{ due_date: 'asc' }, { id: 'asc' }],
-  });
-
-  return row ? mapRow(row) : null;
 }
 
 export async function createScheduledPayment(
@@ -276,64 +246,4 @@ export async function coverScheduledPaymentForCardPayment(
   }
 
   return markScheduledPaymentPaid(target.id, creditCardPaymentId, tx);
-}
-
-export type PlannerScheduledCardPaymentItem = CreditCardScheduledPaymentItem & {
-  walletName: string;
-  walletType: string;
-  providerIconKey: string | null;
-};
-
-export async function listScheduledPaymentsForPlannerMonth(
-  ownerFilter: OwnerFilter,
-  year: number,
-  month: number,
-): Promise<{
-  first: PlannerScheduledCardPaymentItem[];
-  second: PlannerScheduledCardPaymentItem[];
-}> {
-  const firstBounds = getFortnightYmdBounds(year, month, 'FIRST');
-  const secondBounds = getFortnightYmdBounds(year, month, 'SECOND');
-  const from = startOfCalendarDay(firstBounds.startYmd);
-  const to = endOfCalendarDay(secondBounds.endYmd);
-
-  const rows = await prisma.creditCardScheduledPayment.findMany({
-    where: {
-      ...ownerFilter,
-      status: 'SCHEDULED',
-      due_date: wallClockDayRange(from, to),
-      credit_card_wallet: {
-        active: true,
-        type: { in: creditCardWalletTypes },
-      },
-    },
-    include: {
-      credit_card_wallet: {
-        select: {
-          name: true,
-          type: true,
-          provider_icon_key: true,
-          cutoff_day: true,
-          due_day: true,
-        },
-      },
-    },
-    orderBy: [{ due_date: 'asc' }, { id: 'asc' }],
-  });
-
-  const mapped: PlannerScheduledCardPaymentItem[] = rows.map((row) => ({
-    ...mapRow(row),
-    walletName: row.credit_card_wallet.name,
-    walletType: row.credit_card_wallet.type,
-    providerIconKey: row.credit_card_wallet.provider_icon_key ?? null,
-  }));
-
-  return {
-    first: mapped.filter((item) =>
-      ymdFallsInFortnight(item.dueDate, year, month, 'FIRST'),
-    ),
-    second: mapped.filter((item) =>
-      ymdFallsInFortnight(item.dueDate, year, month, 'SECOND'),
-    ),
-  };
 }

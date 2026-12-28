@@ -18,8 +18,8 @@ import {
   plannerAsOfForCardMonth,
 } from '@/lib/finance/card-obligation-cycle';
 import {
-  applyPeriodObligation,
   BANK_CHARGES_ESTIMATE_KEY,
+  statementFigureInput,
 } from '@/lib/finance/card-period-obligation';
 import {
   getCardPeriodObligation,
@@ -32,7 +32,6 @@ import {
 import { applyPlannerLayerToDueItems } from '@/lib/finance/card-planner-obligation.service';
 import {
   buildCardStatementObligation,
-  mergeScheduledCalendarWithStatementDue,
   isPastStatementWindow,
   resolveStatementPayoff,
   paymentAppliesToStatementPeriod,
@@ -43,10 +42,13 @@ import {
   type CreditCardStatementWindow,
 } from '@/lib/finance/card-statement-obligation';
 import {
-  getNextUncoveredScheduledPayment,
-  listScheduledPaymentsForPlannerMonth,
-} from '@/lib/finance/credit-card-scheduled-payment.service';
-import { listInstallmentPlanPaymentsForPlannerMonth } from '@/lib/finance/credit-card-installment-plan.service';
+  cuotasForStatement,
+  loadDatedCuotas,
+  loadRegisteredInstallments,
+  NO_STATEMENT_CUOTAS,
+  visibleDueDateWithCuotas,
+  type StatementCuotas,
+} from '@/lib/finance/card-statement-cuotas';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
   EXPENSE_EFFECTIVE_AT_SQL,
@@ -59,8 +61,9 @@ import {
 } from '@/lib/finance/wallet-accounting';
 import {
   dueDayFallsInFortnight,
-  getCurrentCalendarFortnightRef,
+  getCalendarFortnightRefForYmd,
   ymdFallsInFortnight,
+  getCurrentCalendarFortnightRef,
   getDaysInCalendarMonth,
   isCalendarFortnightCurrent,
   isCalendarFortnightNext,
@@ -162,7 +165,7 @@ export async function getCreditCardStatementByOwner(
   const statementDays = calendarDayRange(window.statementStart, window.statementEnd);
   const cycleDays = calendarDayRange(window.currentCycleStart, window.currentCycleEnd);
 
-  const [purchases, payments, paymentTotals, statementImports, cardPlans] =
+  const [purchases, payments, paymentTotals, statementImports, cardPlans, datedCuotas] =
     await Promise.all([
     prisma.expense.findMany({
       where: {
@@ -181,6 +184,7 @@ export async function getCreditCardStatementByOwner(
       },
       select: {
         id: true,
+        wallet_id: true,
         description: true,
         amount: true,
         payment_date: true,
@@ -253,6 +257,7 @@ export async function getCreditCardStatementByOwner(
         fortnight: { select: { year: true, month: true } },
       },
     }),
+    loadDatedCuotas(ownerFilter, [creditCardId]),
   ]);
 
   const activePlan = selectActivePlannedOverride(
@@ -347,8 +352,20 @@ export async function getCreditCardStatementByOwner(
   const temporaryCreditLimit =
     card.temporary_credit_limit == null ? null : Number(card.temporary_credit_limit);
 
+  const cuotas = cuotasForStatement({
+    registered: purchases,
+    dated: datedCuotas,
+    walletId: creditCardId,
+    window,
+    cutoffDay: card.cutoff_day,
+    dueDay: card.due_day,
+    hasStatementImport: recentImport != null,
+  });
+
   const statementPayoff = resolveStatementPayoff({
     lastStatementBalance,
+    projectedStatementInstallmentsTotal: cuotas.projected,
+    datedInstallmentsTotal: cuotas.dated,
     paymentsAppliedToStatement: paymentsAppliedToStatementTotal,
     importedTotalDue,
     outstandingBalance: currentBalance,
@@ -367,26 +384,14 @@ export async function getCreditCardStatementByOwner(
     ? toDateOnlyString(recentImport.payment_due_date)
     : toDateOnlyString(window.statementDueDate);
 
-  const nextScheduled = await getNextUncoveredScheduledPayment(
-    creditCardId,
-    ownerFilter,
-    toDateOnlyString(isPastCycle ? window.currentCycleStart : normalizedAsOf),
-    // A past cycle only owes its own cuotas, not the next one on the calendar.
-    isPastCycle ? toDateOnlyString(window.currentCycleEnd) : undefined,
-  );
-
-  const mergedDue = mergeScheduledCalendarWithStatementDue({
-    statementDue: statementPayoff.amount ?? 0,
-    statementDueDateYmd,
-    scheduled: nextScheduled
-      ? { amount: nextScheduled.amount, dueDate: nextScheduled.dueDate }
-      : null,
-  });
-
   const periodObligation = getCardPeriodObligation({
     outstandingBalance: currentBalance,
     dueInPeriod: true,
-    statementPayoff: mergedDue.usedScheduledCalendar ? null : statementPayoff.amount,
+    ...statementFigureInput({
+      source: statementPayoff.source,
+      payoff: statementPayoff.amount,
+      paymentsApplied: paymentsAppliedToStatementTotal,
+    }),
     statementIsEstimate: statementPayoff.source === 'projection',
     statementMinimum: importedMinimumPayment,
     // The saved minimum is today's; it says nothing about a past cycle.
@@ -394,12 +399,9 @@ export async function getCreditCardStatementByOwner(
       isPastCycle || card.minimum_payment == null
         ? null
         : Number(card.minimum_payment),
-    scheduledAmount: mergedDue.usedScheduledCalendar ? mergedDue.amount : null,
     paymentsApplied: paymentsAppliedToStatementTotal,
-    explicitZero: !mergedDue.usedScheduledCalendar && declaredZero,
-    planWrites: mergedDue.usedScheduledCalendar
-      ? undefined
-      : cardPlans.map((plan) => toStoredPaymentPlanWrite(plan)),
+    explicitZero: declaredZero,
+    planWrites: cardPlans.map((plan) => toStoredPaymentPlanWrite(plan)),
     cycle: {
       statementEnd: formatCalendarDate(window.statementEnd),
       statementDueDate: formatCalendarDate(window.statementDueDate),
@@ -413,7 +415,14 @@ export async function getCreditCardStatementByOwner(
     periodObligation.confidence === 'missing'
       ? 0
       : (periodObligation.amount ?? 0);
-  const visibleDueDateYmd = mergedDue.dueDateYmd;
+  const usesDatedCuotas = periodObligation.basis === 'msi_installments';
+  const visibleDueDateYmd = usesDatedCuotas
+    ? visibleDueDateWithCuotas({
+        statementDueDate: statementDueDateYmd,
+        firstPendingDue: cuotas.firstPendingDue,
+        hasCharges: lastStatementBalance + cuotas.projected > 0,
+      })
+    : statementDueDateYmd;
 
   return {
     credit_card_id: card.id,
@@ -437,19 +446,21 @@ export async function getCreditCardStatementByOwner(
     statement_start: toDateOnlyString(window.statementStart),
     statement_end: toDateOnlyString(window.statementEnd),
     statement_due_date: visibleDueDateYmd,
-    next_due_payment_source: mergedDue.usedScheduledCalendar
+    next_due_payment_source: usesDatedCuotas
       ? ('scheduled_calendar' as const)
       : null,
     current_cycle_start: toDateOnlyString(window.currentCycleStart),
     current_cycle_end: toDateOnlyString(window.currentCycleEnd),
     outstanding_balance: currentBalance,
     last_statement_balance: lastStatementBalance,
+    projected_installments_total: cuotas.projected,
+    dated_installments_total: cuotas.dated,
     payments_since_last_cutoff: paymentsAfterCutoffTotal,
     payments_applied_to_statement: paymentsAppliedToStatementTotal,
     imported_statement_total: importedTotalDue,
     next_due_payment: nextDuePayment,
     period_obligation: periodObligation,
-    declared_zero: !mergedDue.usedScheduledCalendar && declaredZero,
+    declared_zero: declaredZero,
     minimum_payment: importedMinimumPayment,
     current_cycle_purchases: currentCyclePurchasesTotal,
     current_cycle_payments: currentCyclePaymentsTotal,
@@ -529,6 +540,8 @@ export type CardObligationFromLedgerInput = {
   dueDay: number;
   importedTotalDue?: number | null;
   importedMinimumPayment?: number | null;
+  /** From `cuotasForStatement` for the same window. */
+  cuotas?: StatementCuotas;
 };
 
 export type StatementImportRow = {
@@ -733,6 +746,8 @@ export const buildCardObligationsFromLedger = (
       importedTotalDue: card.importedTotalDue ?? null,
       outstandingBalance: card.outstandingBalance,
       minimumPayment: card.importedMinimumPayment ?? null,
+      projectedStatementInstallmentsTotal: card.cuotas?.projected ?? 0,
+      datedInstallmentsTotal: card.cuotas?.dated ?? 0,
       currentCyclePurchasesTotal: currentCyclePurchases,
       currentCyclePaymentsTotal: currentCyclePayments,
       asOfYmd,
@@ -1034,160 +1049,8 @@ type DuePaymentsAsOfOptions = {
    */
   includeZeroObligation?: boolean;
   asOfForCard?: (card: { due_day: number; cutoff_day: number }) => Date;
-  includeProjectedInstallments?: boolean;
   allowOutstandingBalanceFallback?: boolean;
 };
-
-const statementCycleMonthDelta = (fromEnd: Date, toEnd: Date) =>
-  (toEnd.getUTCFullYear() - fromEnd.getUTCFullYear()) * 12 +
-  (toEnd.getUTCMonth() - fromEnd.getUTCMonth());
-
-const installmentSeriesKey = (input: {
-  walletId: number;
-  description: string;
-  amount: number;
-  total: number;
-}) =>
-  [
-    input.walletId,
-    input.description.trim().toLocaleLowerCase('es-MX'),
-    input.amount.toFixed(2),
-    input.total,
-  ].join('|');
-
-/** Paid installment rows for a set of cards; fetched once and reused per statement window. */
-async function fetchPaidInstallmentExpenseRows(
-  ownerFilter: OwnerFilter,
-  cardIds: number[],
-) {
-  if (cardIds.length === 0) {
-    return [];
-  }
-  return prisma.expense.findMany({
-    where: {
-      ...ownerFilter,
-      wallet_id: { in: cardIds },
-      is_paid: true,
-      credit_installment_current: { not: null },
-      credit_installment_total: { not: null },
-    },
-    select: {
-      wallet_id: true,
-      description: true,
-      amount: true,
-      payment_date: true,
-      created_at: true,
-      credit_installment_current: true,
-      credit_installment_total: true,
-    },
-  });
-}
-
-type PaidInstallmentExpenseRows = Awaited<
-  ReturnType<typeof fetchPaidInstallmentExpenseRows>
->;
-
-function computeProjectedStatementInstallmentsByWallet(
-  rows: PaidInstallmentExpenseRows,
-  cardIds: number[],
-  window: CreditCardStatementWindow,
-  cutoffDay: number,
-  dueDay: number,
-): Map<number, number> {
-  if (cardIds.length === 0) {
-    return new Map();
-  }
-
-  const cardIdSet = new Set(cardIds);
-  const targetEndYmd = toDateOnlyString(window.statementEnd);
-  const targetDays = calendarDayRange(window.statementStart, window.statementEnd);
-  /** Series whose cuota is already a purchase of this statement (in its balance). */
-  const billedInTarget = new Set<string>();
-  const actualTargetInstallments = new Set<string>();
-  const latestSourceBySeries = new Map<
-    string,
-    {
-      walletId: number;
-      amount: number;
-      current: number;
-      total: number;
-      sourceEnd: Date;
-    }
-  >();
-
-  for (const row of rows) {
-    if (
-      row.wallet_id == null ||
-      !cardIdSet.has(row.wallet_id) ||
-      !isCreditInstallmentExpense(row)
-    ) {
-      continue;
-    }
-
-    const effectiveDate = expenseEffectiveDate(row);
-    const sourceWindow = resolveCreditCardStatementWindow(
-      effectiveDate,
-      cutoffDay,
-      dueDay,
-    );
-    const sourceEndYmd = toDateOnlyString(sourceWindow.statementEnd);
-    const amount = Number(row.amount);
-    const current = row.credit_installment_current!;
-    const total = row.credit_installment_total!;
-    const series = installmentSeriesKey({
-      walletId: row.wallet_id,
-      description: row.description,
-      amount,
-      total,
-    });
-
-    if (isInDateRange(effectiveDate, targetDays)) {
-      billedInTarget.add(series);
-      continue;
-    }
-
-    if (sourceEndYmd === targetEndYmd) {
-      actualTargetInstallments.add(`${series}|${current}`);
-      continue;
-    }
-
-    if (sourceWindow.statementEnd >= window.statementEnd || current >= total) {
-      continue;
-    }
-
-    const existing = latestSourceBySeries.get(series);
-    if (!existing || sourceWindow.statementEnd > existing.sourceEnd) {
-      latestSourceBySeries.set(series, {
-        walletId: row.wallet_id,
-        amount,
-        current,
-        total,
-        sourceEnd: sourceWindow.statementEnd,
-      });
-    }
-  }
-
-  const sums = new Map<number, number>();
-  for (const [series, source] of latestSourceBySeries) {
-    if (billedInTarget.has(series)) {
-      continue;
-    }
-    const offset = statementCycleMonthDelta(source.sourceEnd, window.statementEnd);
-    if (offset <= 0) {
-      continue;
-    }
-    const expectedCurrent = source.current + offset;
-    if (expectedCurrent > source.total) {
-      continue;
-    }
-    if (actualTargetInstallments.has(`${series}|${expectedCurrent}`)) {
-      continue;
-    }
-    sums.set(source.walletId, (sums.get(source.walletId) ?? 0) + source.amount);
-  }
-
-  return sums;
-}
 
 const hasPlannerRelevantCardActivity = (item: {
   outstandingBalance: number;
@@ -1204,126 +1067,18 @@ const hasPlannerRelevantCardActivity = (item: {
   item.plannerStatus === 'pagado' ||
   item.obligationAmountSource === 'scheduled_calendar';
 
-const sumScheduledByWallet = (
-  rows: Awaited<
-    ReturnType<typeof listScheduledPaymentsForPlannerMonth>
-  >['first'],
-) => {
-  const map = new Map<
-    number,
-    {
-      amount: number;
-      dueDate: string;
-      walletName: string;
-      walletType: string;
-      providerIconKey: string | null;
-    }
-  >();
-
-  for (const row of rows) {
-    const existing = map.get(row.creditCardWalletId);
-    if (existing) {
-      existing.amount += row.amount;
-      if (row.dueDate < existing.dueDate) {
-        existing.dueDate = row.dueDate;
-      }
-    } else {
-      map.set(row.creditCardWalletId, {
-        amount: row.amount,
-        dueDate: row.dueDate,
-        walletName: row.walletName,
-        walletType: row.walletType,
-        providerIconKey: row.providerIconKey,
-      });
+/**
+ * Shows the day of the first pending cuota when the amount comes from cuotas. The
+ * row stays in the quincena of its statement, so a day of another one is not shown.
+ */
+const applyCuotaDueDates = (items: DuePaymentItem[]) => {
+  for (const item of items) {
+    if (!item.cuotaDueDate || item.periodObligation?.basis !== 'msi_installments') continue;
+    const { year, month, period } = getCalendarFortnightRefForYmd(item.statementDueDate);
+    if (ymdFallsInFortnight(item.cuotaDueDate, year, month, period)) {
+      item.visibleDueDate = item.cuotaDueDate;
     }
   }
-
-  return map;
-};
-
-const applyScheduledCalendarToDueItems = (
-  items: DuePaymentItem[],
-  scheduledRows: Awaited<
-    ReturnType<typeof listScheduledPaymentsForPlannerMonth>
-  >['first'],
-  planRows: Awaited<
-    ReturnType<typeof listInstallmentPlanPaymentsForPlannerMonth>
-  > = [],
-): DuePaymentItem[] => {
-  const scheduledByWallet = sumScheduledByWallet(scheduledRows);
-  for (const row of planRows) {
-    const existing = scheduledByWallet.get(row.walletId);
-    if (existing) {
-      existing.amount += row.amount;
-      if (row.dueDate < existing.dueDate) existing.dueDate = row.dueDate;
-    } else {
-      scheduledByWallet.set(row.walletId, {
-        amount: row.amount,
-        dueDate: row.dueDate,
-        walletName: row.walletName,
-        walletType: 'CREDIT_CARD',
-        providerIconKey: row.providerIconKey,
-      });
-    }
-  }
-  if (scheduledByWallet.size === 0) {
-    return items;
-  }
-
-  const byWallet = new Map(items.map((item) => [item.walletId, item]));
-  const result = [...items];
-
-  for (const [walletId, scheduled] of scheduledByWallet) {
-    const existing = byWallet.get(walletId);
-    if (existing) {
-      if (existing.obligationAmountSource === 'import') {
-        applyPeriodObligation(existing);
-        continue;
-      }
-      const base =
-        existing.obligationAmountSource === 'projection' ||
-        existing.obligationAmountSource === 'ledger'
-          ? existing.nextDuePayment
-          : 0;
-      const amount = Math.round((base + scheduled.amount) * 100) / 100;
-      existing.nextDuePayment = amount;
-      existing.statementPayoff = null;
-      existing.visibleDueDate = scheduled.dueDate;
-      existing.statementDueDate = scheduled.dueDate;
-      existing.obligationAmountSource = 'scheduled_calendar';
-      existing.plannerStatus = amount > 0 ? 'por_pagar' : existing.plannerStatus;
-      existing.effectiveAmount = amount;
-      existing.remainingPlannerAmount = amount;
-      existing.targetAmount = amount;
-      applyPeriodObligation(existing);
-      continue;
-    }
-
-    const newItem: DuePaymentItem = {
-      walletId,
-      walletName: scheduled.walletName,
-      walletType: scheduled.walletType,
-      providerIconKey: scheduled.providerIconKey,
-      dueDay: Number(scheduled.dueDate.slice(8, 10)),
-      cutoff_day: 0,
-      nextDuePayment: scheduled.amount,
-      paymentsAppliedToStatement: 0,
-      statementDueDate: scheduled.dueDate,
-      visibleDueDate: scheduled.dueDate,
-      outstandingBalance: 0,
-      plannedPayment: null,
-      effectiveAmount: scheduled.amount,
-      remainingPlannerAmount: scheduled.amount,
-      plannerStatus: 'por_pagar',
-      obligationAmountSource: 'scheduled_calendar',
-      targetAmount: scheduled.amount,
-    };
-    applyPeriodObligation(newItem);
-    result.push(newItem);
-    byWallet.set(walletId, newItem);
-  }
-
-  return result;
 };
 
 /**
@@ -1334,7 +1089,7 @@ async function getDuePaymentsWithAsOf(
   asOf: Date,
   dueDayPredicate: (dueDay: number) => boolean,
   options?: DuePaymentsAsOfOptions,
-) {
+): Promise<DuePaymentItem[]> {
   const cards = await prisma.wallet.findMany({
     where: {
       ...ownerFilter,
@@ -1388,7 +1143,7 @@ async function getDuePaymentsWithAsOf(
   const importedTotalByWallet = new Map<number, number>();
   const importedMinimumByWallet = new Map<number, number>();
   const hasAlignedImportByWallet = new Map<number, boolean>();
-  const projectedInstallmentSums = new Map<number, number>();
+  const cuotasByWallet = new Map<number, StatementCuotas>();
   const statementDueByWallet = new Map<number, string>();
   const currentCycleEndByWallet = new Map<number, string>();
   const asOfYmdByWallet = new Map<number, string>();
@@ -1398,8 +1153,7 @@ async function getDuePaymentsWithAsOf(
   // Shared inputs fetched once for every group: imports are filtered per wallet
   // in resolveStatementImportForStatementWindow, and installment rows have no
   // window dependence, so a superset fetch is exact.
-  const emptyInstallmentRows: PaidInstallmentExpenseRows = [];
-  const [allImports, installmentRows] = await Promise.all([
+  const [allImports, installmentRows, datedCuotas] = await Promise.all([
     prisma.creditCardStatementImport.findMany({
       where: { wallet_id: { in: dueCardIds } },
       orderBy: { created_at: 'desc' },
@@ -1412,9 +1166,8 @@ async function getDuePaymentsWithAsOf(
         created_at: true,
       },
     }),
-    options?.includeProjectedInstallments
-      ? fetchPaidInstallmentExpenseRows(ownerFilter, dueCardIds)
-      : Promise.resolve(emptyInstallmentRows),
+    loadRegisteredInstallments(ownerFilter, dueCardIds),
+    loadDatedCuotas(ownerFilter, dueCardIds),
   ]);
 
   const emptySums = new Map<number, number>();
@@ -1482,19 +1235,19 @@ async function getDuePaymentsWithAsOf(
         }
       }
 
-      if (options?.includeProjectedInstallments) {
-        const projected = computeProjectedStatementInstallmentsByWallet(
-          installmentRows,
-          cardIds,
-          window,
-          head.cutoff_day!,
-          head.due_day!,
+      for (const id of cardIds) {
+        cuotasByWallet.set(
+          id,
+          cuotasForStatement({
+            registered: installmentRows,
+            dated: datedCuotas,
+            walletId: id,
+            window,
+            cutoffDay: head.cutoff_day!,
+            dueDay: head.due_day!,
+            hasStatementImport: hasAlignedImportByWallet.get(id) === true,
+          }),
         );
-        for (const [id, value] of projected) {
-          if (!hasAlignedImportByWallet.get(id)) {
-            projectedInstallmentSums.set(id, value);
-          }
-        }
       }
 
       for (const [id, value] of purchases) {
@@ -1515,6 +1268,7 @@ async function getDuePaymentsWithAsOf(
     const importedTotalDue = importedTotalByWallet.get(card.id) ?? null;
     const outstandingBalance = Number(card.amount);
     const window = windowByWallet.get(card.id)!;
+    const cuotas = cuotasByWallet.get(card.id) ?? NO_STATEMENT_CUOTAS;
     const asOfYmd = asOfYmdByWallet.get(card.id) ?? toDateOnlyString(asOf);
     // Historical fortnights pass false. Total card debt is never the corte.
     // Without a statement, ledger, or open-cycle figure, statementPayoff stays null.
@@ -1535,8 +1289,8 @@ async function getDuePaymentsWithAsOf(
       minimumPayment: importedMinimumByWallet.get(card.id) ?? null,
       persistedMinimumPayment:
         card.minimum_payment == null ? null : Number(card.minimum_payment),
-      projectedStatementInstallmentsTotal:
-        projectedInstallmentSums.get(card.id) ?? 0,
+      projectedStatementInstallmentsTotal: cuotas.projected,
+      datedInstallmentsTotal: cuotas.dated,
       currentCyclePurchasesTotal: currentCyclePurchaseSums.get(card.id) ?? 0,
       currentCyclePaymentsTotal: currentCyclePaymentSums.get(card.id) ?? 0,
       asOfYmd,
@@ -1554,6 +1308,12 @@ async function getDuePaymentsWithAsOf(
       providerIconKey: card.provider_icon_key ?? null,
       dueDay: card.due_day!,
       cutoff_day: card.cutoff_day!,
+      installmentPlanDue: cuotas.pendingPlan,
+      cuotaDueDate: visibleDueDateWithCuotas({
+        statementDueDate: fields.statementDueDate,
+        firstPendingDue: cuotas.firstPendingDue,
+        hasCharges: lastStatementBalance + cuotas.projected > 0,
+      }),
       ...fields,
     };
   });
@@ -1591,6 +1351,7 @@ export async function getDuePaymentsForCurrentFortnight(
     resolveFortnightIdForDate(ownerFilter, now),
   ]);
   await applyPlannerLayerToDueItems(items, fortnightId, ownerFilter);
+  applyCuotaDueDates(items);
   return items;
 }
 
@@ -1630,7 +1391,6 @@ async function getDuePaymentsForPlannerMonthImpl(
       {
         includeZeroObligation: true,
         asOfForCard: asOfForVisibleDueDate,
-        includeProjectedInstallments: true,
         allowOutstandingBalanceFallback: allowFirstDebtFallback,
       },
     ),
@@ -1641,7 +1401,6 @@ async function getDuePaymentsForPlannerMonthImpl(
       {
         includeZeroObligation: true,
         asOfForCard: asOfForVisibleDueDate,
-        includeProjectedInstallments: true,
         allowOutstandingBalanceFallback: allowSecondDebtFallback,
       },
     ),
@@ -1660,27 +1419,10 @@ async function getDuePaymentsForPlannerMonthImpl(
     applyPlannerLayerToDueItems(second, fortnightSecond?.id, ownerFilter),
   ]);
 
-  const [scheduled, planPayments] = await Promise.all([
-    listScheduledPaymentsForPlannerMonth(ownerFilter, year, month),
-    listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
-  ]);
-  const plansInFortnight = (period: 'FIRST' | 'SECOND') =>
-    planPayments.filter((row) =>
-      ymdFallsInFortnight(row.dueDate, year, month, period),
-    );
+  applyCuotaDueDates(first);
+  applyCuotaDueDates(second);
 
-  const firstWithCalendar = applyScheduledCalendarToDueItems(
-    first,
-    scheduled.first,
-    plansInFortnight('FIRST'),
-  );
-  const secondWithCalendar = applyScheduledCalendarToDueItems(
-    second,
-    scheduled.second,
-    plansInFortnight('SECOND'),
-  );
-
-  const dropStaleGap = (item: (typeof firstWithCalendar)[number]) =>
+  const dropStaleGap = (item: (typeof first)[number]) =>
     !isStalePastDueGap({
       statementDueDate: item.statementDueDate,
       cutoffDay: item.cutoff_day,
@@ -1695,8 +1437,8 @@ async function getDuePaymentsForPlannerMonthImpl(
     });
 
   return {
-    first: firstWithCalendar.filter(hasPlannerRelevantCardActivity).filter(dropStaleGap),
-    second: secondWithCalendar.filter(hasPlannerRelevantCardActivity).filter(dropStaleGap),
+    first: first.filter(hasPlannerRelevantCardActivity).filter(dropStaleGap),
+    second: second.filter(hasPlannerRelevantCardActivity).filter(dropStaleGap),
   };
 }
 

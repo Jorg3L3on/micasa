@@ -383,12 +383,19 @@ export const CreditCardStatementSummaryCard = ({ statement }: StatementSummaryCa
   const bodyId = useId();
   const isMissingCorte = statement.period_obligation?.confidence === 'missing';
 
+  // Cuotas that are not among the charges. An imported total has them inside.
+  const cuotas =
+    statement.imported_statement_total != null
+      ? 0
+      : (statement.projected_installments_total ?? 0) + (statement.dated_installments_total ?? 0);
+
   const rows: { label: string; value: number | null; strong?: boolean }[] = [
     {
       label:
         statement.imported_statement_total != null ? 'Total importado' : 'Saldo del corte',
       value: statement.imported_statement_total ?? statement.last_statement_balance,
     },
+    ...(cuotas > 0 ? [{ label: 'Cuotas de este corte', value: cuotas }] : []),
     { label: 'Pagos desde corte', value: statement.payments_since_last_cutoff },
     { label: 'Pagos aplicados', value: statement.payments_applied_to_statement },
     {

@@ -247,7 +247,7 @@ Estas reglas alinean las tools de lectura con Panel financiero y Liquidez:
 
 - **Por tarjeta y fecha:** `period_total` = suma de cuotas MSI del mes + resto revolving al corte (no el doble del estado de cuenta completo).
 - **Cuotas MSI (`CreditCardInstallmentPlan`):** **siempre** aparecen como renglones `msi` cuando su `dueDate` cae en el mes o rango.
-- **Resto revolving:** renglón `revolving` aparte cuando hay pago programado/calendario (`scheduled_calendar`) o cuando el monto del corte (`ledger`/`import`/`projection`) excede la suma de MSI del plan en esa misma fecha. Ej.: corte \$1 500 con MSI \$500 → `msi` \$500 + `revolving` \$1 000; resto PIF \$180 + MSI \$650 → ambos renglones.
+- **Resto revolving:** renglón `revolving` aparte cuando el monto del corte excede las cuotas de planes MSI de ese mismo corte. El monto es el del Panel: cargos + cuotas MSI sin registrar + cuotas del calendario + cuotas de planes (un total importado ya las trae). Ej.: corte \$1 500 con MSI \$500 → `msi` \$500 + `revolving` \$1 000; corte \$830 (PIF \$180 + plan \$650) → `msi` \$650 + `revolving` \$180.
 - **Revolving más allá de la quincena actual/siguiente:** si el planner no tiene fila (sin estado de cuenta ni scheduled), se complementa con obligaciones `credit_card_statement` de `getLiquidityProjection` (mismo horizonte ~180 días que Liquidez).
 - **No duplicar:** no apilar el `next_due_payment` íntegro del estado de cuenta **y** las cuotas MSI que ya están dentro de ese total.
 - **Préstamos:** toda cuota `SCHEDULED` con `dueDate` en el mes (vía `listLoanPaymentsForPlannerMonth`).

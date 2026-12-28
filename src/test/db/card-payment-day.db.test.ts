@@ -105,7 +105,7 @@ describe.skipIf(!DB_URL)('the day of a card payment (DB)', () => {
   it('shows an imported cuota on its own day and quincena', async () => {
     const scheduled = await import('@/lib/finance/credit-card-scheduled-payment.service')
     expect((await scheduled.listScheduledPaymentsForCard(cardId, owner)).map((row) => row.dueDate)).toEqual(['2026-03-01'])
-    const march = await scheduled.listScheduledPaymentsForPlannerMonth(owner, 2026, 3)
-    expect(march.first.map((row) => row.dueDate)).toEqual(['2026-03-01'])
+    const { loadDatedCuotas } = await import('@/lib/finance/card-statement-cuotas')
+    expect((await loadDatedCuotas(owner, [cardId])).map((row) => row.dueDate)).toEqual(['2026-03-01'])
   })
 })
