@@ -1,66 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { getDataVersion } from '@/lib/api/data-version';
-import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
-import { toast } from 'sonner';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import EmptyState from '@/components/EmptyState';
-import { FilterChip } from '@/components/filter-chip';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-import { SegmentedControl } from '@/components/segmented-control';
-import { useFinanceContext } from '@/context/finance-context';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import {
-  ToolbarFiltersPortal,
-  useRegisterToolbarActions,
-} from '@/context/toolbar-actions-context';
-import BudgetPeriodDetail from '@/components/BudgetPeriodDetail';
-import BudgetFormDialog from '@/components/BudgetFormDialog';
-import BudgetTemplateFieldsDialog from '@/components/BudgetTemplateFieldsDialog';
-import BudgetAllocationsDialog from '@/components/BudgetAllocationsDialog';
-import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
-import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
-import {
-  createBudget,
-  deleteBudget,
-  fetchActivePeriods,
-  fetchBudgetHistory,
-  fetchBudgetTemplates,
-  fetchScheduledPeriods,
-  setBudgetActive,
-  updateBudgetAllocations,
-  updateBudgetTemplate,
-  clearBudgetQuincenaAdjustment,
-  type BudgetAllocationExpenseGroup,
-} from '@/lib/api/budgets';
-import { getCurrentCalendarFortnightRef } from '@/lib/fortnight-calendar';
-import {
-  formatMonthHeading,
-  formatWallClockDateRange,
-  todayCalendarDate,
-} from '@/lib/calendar-dates';
-import { STATUS_BADGE_CLASS, STATUS_FILL_CLASS, STATUS_SOFT_CLASS, STATUS_TEXT_CLASS } from '@/lib/status-tone';
-import { formatCurrency, cn } from '@/lib/utils';
-import type { BudgetListItem, BudgetPeriodItem } from '@/types/catalog';
-import type { Step1Values, Step2Values } from '@/schemas/budget.schema';
-import { BUDGET_FREQUENCY_LABELS, type BudgetFrequency } from '@/schemas/budget.schema';
-import {
-  AlertCircle,
+  Ban,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
+  History,
   MoreHorizontal,
+  Pencil,
   PiggyBank,
   Plus,
   Repeat2,
   RotateCcw,
-  Trash2,
+  X,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { AuditHistoryOverlay } from '@/components/audit/AuditHistoryOverlay';
+import BudgetEditDialog from '@/components/BudgetEditDialog';
+import BudgetFormDialog from '@/components/BudgetFormDialog';
+import BudgetPeriodDetail from '@/components/BudgetPeriodDetail';
+import BudgetReactivateDialog from '@/components/BudgetReactivateDialog';
+import { BudgetRowsSkeleton } from '@/components/BudgetSkeletons';
+import { BudgetUsage } from '@/components/BudgetUsage';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
+import { DETAIL_TAB_BAR_PROPS } from '@/components/credit-cards/credit-card-segmented-tabs';
+import { FilterChip } from '@/components/filter-chip';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { InCardTabs } from '@/components/glass/InCardTabs';
+import { PageState } from '@/components/glass/PageState';
+import { StatusChip } from '@/components/glass/StatusChip';
+import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
+import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
+import { SegmentedControl } from '@/components/segmented-control';
+import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,7 +40,42 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { AuditHistoryOverlay } from '@/components/audit/AuditHistoryOverlay';
+import { DetailPeriodNav } from '@/components/wallets/DetailPeriodNav';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
+import { useFinanceContext } from '@/context/finance-context';
+import {
+  ToolbarFiltersPortal,
+  useRegisterToolbarActions,
+} from '@/context/toolbar-actions-context';
+import {
+  clearBudgetQuincenaAdjustment,
+  createBudget,
+  deleteBudget,
+  fetchActivePeriods,
+  fetchBudgetHistory,
+  fetchBudgetTemplates,
+  fetchScheduledPeriods,
+  setBudgetActive,
+  updateBudgetTemplate,
+  type BudgetAllocationExpenseGroup,
+} from '@/lib/api/budgets';
+import { getDataVersion } from '@/lib/api/data-version';
+import {
+  formatMonthHeading,
+  formatMonthInPhrase,
+  formatWallClockDateRange,
+  todayCalendarDate,
+} from '@/lib/calendar-dates';
+import { getCurrentCalendarFortnightRef } from '@/lib/fortnight-calendar';
+import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
+import { cn, formatCurrency } from '@/lib/utils';
+import {
+  BUDGET_FREQUENCY_LABELS,
+  type BudgetFrequency,
+  type Step1Values,
+  type Step2Values,
+} from '@/schemas/budget.schema';
+import type { BudgetListItem, BudgetPeriodItem } from '@/types/catalog';
 
 type BudgetsView = 'budgets' | 'templates';
 type BudgetStatus = 'active' | 'history' | 'scheduled';
@@ -91,76 +98,10 @@ const BUDGET_SORT_OPTIONS: ReadonlyArray<{ value: BudgetSort; label: string }> =
   { value: 'period_end', label: 'Cierre de periodo' },
 ];
 
-const SEGMENT_SWIPE_PX = 48;
-const SEGMENT_FLICK_VX = 480;
-
-function clampSegment(value: number, max: number) {
-  return Math.min(max, Math.max(0, value));
-}
-
-function useBudgetStatusSwipe(status: BudgetStatus, setStatus: (status: BudgetStatus) => void) {
-  const count = BUDGET_STATUS_TABS.length;
-  const statusIndex = Math.max(
-    0,
-    BUDGET_STATUS_TABS.findIndex((tab) => tab.value === status),
-  );
-  const panelStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  const suppressPanelClickRef = useRef(false);
-
-  const commitIndex = useCallback(
-    (nextIndex: number) => {
-      const next = BUDGET_STATUS_TABS[clampSegment(nextIndex, count - 1)];
-      if (next && next.value !== status) setStatus(next.value);
-    },
-    [count, setStatus, status],
-  );
-
-  const onPanelPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest('[data-no-swipe]')) {
-      panelStartRef.current = null;
-      return;
-    }
-    panelStartRef.current = { x: event.clientX, y: event.clientY, t: event.timeStamp };
-  }, []);
-
-  const onPanelPointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const start = panelStartRef.current;
-      panelStartRef.current = null;
-      if (!start) return;
-      const dx = event.clientX - start.x;
-      const dy = event.clientY - start.y;
-      if (Math.abs(dx) < Math.abs(dy)) return;
-      const dt = Math.max(event.timeStamp - start.t, 1);
-      const vx = (dx / dt) * 1000;
-      const flicked = Math.abs(vx) >= SEGMENT_FLICK_VX;
-      const swiped = Math.abs(dx) >= SEGMENT_SWIPE_PX;
-      if (!flicked && !swiped) return;
-      suppressPanelClickRef.current = true;
-      if (dx < 0 || vx < -SEGMENT_FLICK_VX) commitIndex(statusIndex + 1);
-      else commitIndex(statusIndex - 1);
-    },
-    [commitIndex, statusIndex],
-  );
-
-  const onPanelClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!suppressPanelClickRef.current) return;
-    suppressPanelClickRef.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  return {
-    onPanelPointerDown,
-    onPanelPointerUp,
-    onPanelClickCapture,
-  };
-}
-
 const PAGE_SIZE = 10;
 const DETAIL_REVEAL_CLASS =
   'animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none';
+
 function useExpenseGroupCache() {
   const cacheRef = useRef(
     new Map<number, { version: string; groups: BudgetAllocationExpenseGroup[] }>(),
@@ -201,202 +142,155 @@ function setQueryValue(params: URLSearchParams, key: string, value: string | nul
   else params.set(key, value);
 }
 
-function ProgressBar({ spent, total }: { spent: number; total: number }) {
-  const percent = total > 0 ? Math.round((spent / total) * 100) : 0;
-  const clamped = Math.min(Math.max(percent, 0), 100);
-  const toneClass =
-    percent >= 100
-      ? STATUS_FILL_CLASS.overdue
-      : percent >= 80
-        ? STATUS_FILL_CLASS.pending
-        : STATUS_FILL_CLASS.expense;
-  return (
-    <div className="space-y-1.5">
-      <div className="h-2 w-full overflow-hidden rounded-full bg-muted/60">
-        <div
-          className={cn(
-            'h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none',
-            toneClass,
-          )}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-      <p className="text-right text-caption text-muted-foreground">{percent}% usado</p>
-    </div>
-  );
-}
+const frequencyLabel = (frequency: string) =>
+  BUDGET_FREQUENCY_LABELS[frequency as BudgetFrequency] ?? frequency;
 
-function BudgetsEmpty({ title, description }: { title: string; description: string }) {
-  return <EmptyState icon={PiggyBank} message={title} description={description} />;
-}
+type BudgetActions = {
+  onEdit: (budgetId: number) => void;
+  onDeactivate: (budgetId: number) => void;
+  onHistory: (budgetId: number, name: string) => void;
+  /** Removes this quincena's one-off adjustment (MIC-I19). */
+  onRestoreTemplate: (budgetId: number) => void;
+};
 
-function BudgetRow({
+const BudgetMenu = ({
+  budgetId,
+  name,
+  recurrent,
+  active,
+  adjusted = false,
+  actions,
+  className,
+}: {
+  budgetId: number;
+  name: string;
+  recurrent: boolean;
+  active: boolean;
+  adjusted?: boolean;
+  actions: BudgetActions;
+  className?: string;
+}) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className={cn('size-11 shrink-0', className)}
+        aria-label={`Acciones de ${name}`}
+      >
+        <MoreHorizontal className="size-4" aria-hidden />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DropdownMenuItem onClick={() => actions.onEdit(budgetId)}>
+        <Pencil className="size-4" aria-hidden />
+        Editar presupuesto
+      </DropdownMenuItem>
+      {adjusted ? (
+        <DropdownMenuItem onClick={() => actions.onRestoreTemplate(budgetId)}>
+          <RotateCcw className="size-4" aria-hidden />
+          Quitar ajuste de esta quincena
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuItem onClick={() => actions.onHistory(budgetId, name)}>
+        <History className="size-4" aria-hidden />
+        Cambios
+      </DropdownMenuItem>
+      {active ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onClick={() => actions.onDeactivate(budgetId)}
+          >
+            <Ban className="size-4" aria-hidden />
+            {recurrent ? 'Desactivar' : 'Cancelar presupuesto'}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
+const BudgetRow = ({
   period,
   expanded,
   onToggle,
-  onOpenEdit,
-  onOpenAllocations,
-  onOpenDeactivate,
-  onOpenHistory,
-  onRestoreTemplate,
+  actions,
   context,
   expenseCache,
 }: {
   period: BudgetPeriodItem;
   expanded: boolean;
   onToggle: () => void;
-  onOpenEdit: (budgetId: number) => void;
-  onOpenAllocations: (budgetId: number) => void;
-  onOpenDeactivate: (budgetId: number) => void;
-  onOpenHistory: (budgetId: number, name: string) => void;
-  /** Removes this quincena's one-off adjustment (MIC-I19). */
-  onRestoreTemplate: (budgetId: number) => void;
+  actions: BudgetActions;
   context: ReturnType<typeof useFinanceContext>['context'];
   expenseCache: ReturnType<typeof useExpenseGroupCache>;
-}) {
-  const percent = period.allocated_amount > 0 ? (period.spent_amount / period.allocated_amount) * 100 : 0;
-  const warning = percent >= 80 && percent < 100;
-  const over = percent >= 100;
-  const remaining = period.allocated_amount - period.spent_amount;
-  const remainingTone =
-    remaining < 0
-      ? STATUS_TEXT_CLASS.overdue
-      : warning
-        ? STATUS_TEXT_CLASS.pending
-        : STATUS_TEXT_CLASS.success;
-
-  return (
-    <article className="border-b border-border/60 last:border-b-0">
-      <div className="px-4 py-3 sm:px-5">
-        <div className="flex items-start gap-3">
-          <button
-            type="button"
-            onClick={onToggle}
-            className="flex min-w-0 flex-1 flex-col gap-2 text-left"
-            aria-expanded={expanded}
-          >
-            <div className="flex items-center gap-2">
-              <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full', STATUS_SOFT_CLASS.expense)}>
-                <PiggyBank className="h-3 w-3" aria-hidden />
-              </span>
-              <span className="truncate text-sm font-semibold">{period.name}</span>
-              {period.adjustment ? (
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'h-5 shrink-0 rounded-full border-transparent px-2 text-caption font-semibold',
-                    STATUS_SOFT_CLASS.info,
-                  )}
-                >
-                  Ajustado esta quincena
-                </Badge>
-              ) : null}
-              {period.recurrent ? (
-                <Repeat2 className={cn('h-3.5 w-3.5 shrink-0', STATUS_TEXT_CLASS.expense)} aria-hidden />
-              ) : null}
-            </div>
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <p className="truncate text-muted-foreground">
-                {formatWallClockDateRange(period.start_date, period.end_date)}
-              </p>
-              <p className="shrink-0 font-sans tabular-nums text-muted-foreground">
-                {formatCurrency(period.spent_amount)} / {formatCurrency(period.allocated_amount)}
-                {period.adjustment && period.template_amount != null ? (
-                  <span className="ml-1 text-caption">
-                    · plantilla {formatCurrency(period.template_amount)}
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <ProgressBar spent={period.spent_amount} total={period.allocated_amount} />
-          </button>
-          <div className="flex shrink-0 items-start gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-9"
-                  aria-label={`Acciones de ${period.name}`}
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => onOpenEdit(period.budget_id)}>
-                  Editar definición
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onOpenAllocations(period.budget_id)}>
-                  Editar asignaciones
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onOpenHistory(period.budget_id, period.name)}>
-                  Historial
-                </DropdownMenuItem>
-                {period.adjustment ? (
-                  <DropdownMenuItem onClick={() => onRestoreTemplate(period.budget_id)}>
-                    Restaurar plantilla esta quincena
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => onOpenDeactivate(period.budget_id)}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Desactivar
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-9"
-              onClick={onToggle}
-              aria-label={expanded ? 'Ocultar detalle' : 'Ver detalle'}
-            >
-              <ChevronDown
-                className={cn(
-                  'h-4 w-4 transition-transform duration-200 ease-out motion-reduce:transition-none',
-                  expanded && 'rotate-180',
-                )}
-              />
-            </Button>
-          </div>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <Badge variant="outline" className="font-normal">
-            {BUDGET_FREQUENCY_LABELS[period.frequency as BudgetFrequency] ?? period.frequency}
-          </Badge>
-          <p className={cn('text-sm font-sans font-semibold tabular-nums', remainingTone)}>
-            {remaining < 0 ? 'Excedido ' : 'Restante '}
-            {formatCurrency(Math.abs(remaining))}
-          </p>
-        </div>
-        {warning ? (
-          <div className={cn('mt-2 rounded-md px-3 py-2 text-xs', STATUS_BADGE_CLASS.pending)}>
-            Has usado {Math.round(percent)}% de tu presupuesto.
-          </div>
-        ) : null}
-        {over ? (
-          <div className="mt-2 rounded-md border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            Ya excediste este presupuesto.
-          </div>
-        ) : null}
-      </div>
-      {expanded ? (
-        <div className={cn('border-t border-border/60 bg-muted/20 p-4', DETAIL_REVEAL_CLASS)}>
-          <BudgetPeriodDetail
-            period={period}
-            context={context}
-            cachedGroups={expenseCache.read(period.period_id)}
-            onGroupsLoaded={expenseCache.store}
-          />
-        </div>
+}) => (
+  <article className="relative">
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      className="block w-full px-3 py-3 text-left transition-colors hover:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:px-4 dark:hover:bg-white/[0.03]"
+    >
+      <span className="flex min-w-0 items-center gap-2 pr-11">
+        <span className="truncate text-sm font-semibold" title={period.name}>
+          {period.name}
+        </span>
+        <ChevronDown
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none',
+            expanded && 'rotate-180',
+          )}
+          aria-hidden
+        />
+      </span>
+      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pr-11 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+          {period.recurrent ? <Repeat2 className="size-3.5" aria-label="Recurrente" /> : null}
+          {frequencyLabel(period.frequency)}
+        </span>
+        <span aria-hidden>·</span>
+        <span>{formatWallClockDateRange(period.start_date, period.end_date)}</span>
+      </span>
+      {period.adjustment ? (
+        <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <StatusChip tone="info">Ajustado esta quincena</StatusChip>
+          {period.template_amount != null
+            ? `Normalmente ${formatCurrency(period.template_amount)}`
+            : null}
+        </span>
       ) : null}
-    </article>
-  );
-}
+      <BudgetUsage
+        className="mt-2.5"
+        spent={period.spent_amount}
+        total={period.allocated_amount}
+        label={`Uso de ${period.name}`}
+      />
+    </button>
+    <BudgetMenu
+      budgetId={period.budget_id}
+      name={period.name}
+      recurrent={period.recurrent}
+      active={period.active}
+      adjusted={period.adjustment != null}
+      actions={actions}
+      className="absolute right-1 top-1 sm:right-2"
+    />
+    {expanded ? (
+      <div className={cn('px-3 pb-4 sm:px-4', DETAIL_REVEAL_CLASS)}>
+        <BudgetPeriodDetail
+          periodId={period.period_id}
+          allocations={period.allocations}
+          context={context}
+          cachedGroups={expenseCache.read(period.period_id)}
+          onGroupsLoaded={expenseCache.store}
+        />
+      </div>
+    ) : null}
+  </article>
+);
 
 export default function BudgetsPage() {
   const { context } = useFinanceContext();
@@ -413,18 +307,17 @@ export default function BudgetsPage() {
   const month = isMonthKey(searchParams.get('month')) ? searchParams.get('month')! : todayCalendarDate().slice(0, 7);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [periods, setPeriods] = useState<BudgetPeriodItem[]>([]);
   const [templates, setTemplates] = useState<BudgetListItem[]>([]);
   const [expandedPeriodId, setExpandedPeriodId] = useState<number | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [allocDialogOpen, setAllocDialogOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [selectedBudget, setSelectedBudget] = useState<BudgetListItem | null>(null);
+  const [editing, setEditing] = useState<BudgetListItem | null>(null);
+  const [reactivating, setReactivating] = useState<BudgetListItem | null>(null);
+  const [deactivating, setDeactivating] = useState<BudgetListItem | null>(null);
+  const [deactivateError, setDeactivateError] = useState<string | null>(null);
   const [budgetHistory, setBudgetHistory] = useState<{ id: number; name: string } | null>(null);
-  const [templateSections, setTemplateSections] = useState({ activeOpen: true, inactiveOpen: false });
+  const loadIdRef = useRef(0);
 
   const updateQuery = useCallback(
     (mutate: (next: URLSearchParams) => void) => {
@@ -456,11 +349,6 @@ export default function BudgetsPage() {
     });
   }, [updateQuery]);
 
-  const { onPanelPointerDown, onPanelPointerUp, onPanelClickCapture } = useBudgetStatusSwipe(
-    status,
-    setStatus,
-  );
-
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const handleSearchChange = useCallback(
@@ -487,13 +375,11 @@ export default function BudgetsPage() {
   const isBudgetsView = view === 'budgets';
 
   useRegisterToolbarActions({
-    search: isBudgetsView
-      ? {
-          value: q,
-          onChange: handleSearchChange,
-          placeholder: 'Buscar presupuesto o categoría',
-        }
-      : null,
+    search: {
+      value: q,
+      onChange: handleSearchChange,
+      placeholder: 'Buscar presupuesto o categoría',
+    },
     filters: isBudgetsView
       ? {
           open: filtersOpen,
@@ -515,16 +401,17 @@ export default function BudgetsPage() {
       return;
     }
 
+    const loadId = ++loadIdRef.current;
+    const isStale = () => loadId !== loadIdRef.current;
     try {
-      if (!options?.silent) {
-        setLoading(true);
-        setError(null);
-      }
+      if (!options?.silent) setLoading(true);
       const templatesPromise = fetchBudgetTemplates(context);
       if (view === 'templates') {
         const templatesResult = await templatesPromise;
+        if (isStale()) return;
         setTemplates(templatesResult);
         setPeriods([]);
+        setLoadFailed(false);
         return;
       }
       let periodsResult: BudgetPeriodItem[] = [];
@@ -540,33 +427,58 @@ export default function BudgetsPage() {
           group.periods.map((period) => ({
             ...period,
             budget_id: group.budget_id,
-            active: true,
-            recurrent: true,
+            active: false,
+            recurrent: false,
           })),
         );
       }
       const templatesResult = await templatesPromise;
+      if (isStale()) return;
       setTemplates(templatesResult);
+      if (status === 'history') {
+        // History periods do not say if their budget is recurrent or still active.
+        const byId = new Map(templatesResult.map((template) => [template.id, template]));
+        periodsResult = periodsResult.map((period) => ({
+          ...period,
+          active: byId.get(period.budget_id)?.active ?? false,
+          recurrent: byId.get(period.budget_id)?.recurrent ?? false,
+        }));
+      }
       setPeriods(periodsResult);
+      setLoadFailed(false);
     } catch (err) {
       if (options?.silent) throw err;
-      setError(err instanceof Error ? err.message : 'Error al cargar presupuestos');
+      if (isStale()) return;
+      // Never leave the rows of another tab or month under this heading.
+      setPeriods([]);
+      setTemplates([]);
+      setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [context, month, status, view]);
+
+  /** After a save the list stays on screen while it updates. */
+  const refreshAfterSave = useCallback(async () => {
+    try {
+      await loadData({ silent: true });
+    } catch {
+      toast.error('El cambio se guardó, pero la lista no se pudo actualizar. Recarga la página.');
+    }
+  }, [loadData]);
 
   const restoreQuincenaTemplate = useCallback(
     async (budgetId: number) => {
       try {
         await clearBudgetQuincenaAdjustment(budgetId, getCurrentCalendarFortnightRef(), context);
-        toast.success('Plantilla restaurada para esta quincena');
-        await loadData({ silent: true });
+        toast.success('Ajuste quitado de esta quincena');
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'No se pudo restaurar la plantilla');
+        toast.error(walletErrorMessage(err, 'No se pudo quitar el ajuste. Intenta de nuevo.'));
+        return;
       }
+      await refreshAfterSave();
     },
-    [context, loadData],
+    [context, refreshAfterSave],
   );
 
   useEffect(() => {
@@ -629,127 +541,92 @@ export default function BudgetsPage() {
     }
   }, [page, safePage, updateQuery]);
 
-  const recurringTemplates = useMemo(
-    () => templates.filter((template) => template.recurrent),
-    [templates],
-  );
+  const recurringTemplates = useMemo(() => {
+    const lowered = q.trim().toLowerCase();
+    return templates.filter(
+      (template) =>
+        template.recurrent &&
+        (!lowered ||
+          template.name.toLowerCase().includes(lowered) ||
+          template.allocations.some((allocation) =>
+            allocation.category_name.toLowerCase().includes(lowered),
+          )),
+    );
+  }, [q, templates]);
   const activeTemplates = recurringTemplates.filter((template) => template.active);
   const inactiveTemplates = recurringTemplates.filter((template) => !template.active);
 
-  const openTemplateEdit = useCallback((budgetId: number) => {
-    const template = templateMap.get(budgetId);
-    if (!template) return;
-    setFormError(null);
-    setSelectedBudget(template);
-    setEditDialogOpen(true);
-  }, [templateMap]);
+  const actions: BudgetActions = {
+    onEdit: (budgetId) => setEditing(templateMap.get(budgetId) ?? null),
+    onDeactivate: (budgetId) => {
+      setDeactivateError(null);
+      setDeactivating(templateMap.get(budgetId) ?? null);
+    },
+    onHistory: (id, name) => setBudgetHistory({ id, name }),
+    onRestoreTemplate: (budgetId) => void restoreQuincenaTemplate(budgetId),
+  };
 
-  const openTemplateAllocations = useCallback((budgetId: number) => {
-    const template = templateMap.get(budgetId);
-    if (!template) return;
-    setFormError(null);
-    setSelectedBudget(template);
-    setAllocDialogOpen(true);
-  }, [templateMap]);
+  const handleCreate = async (basics: Step1Values, allocations: Step2Values['allocations']) => {
+    await createBudget(
+      {
+        ...basics,
+        start_date: basics.start_date ?? null,
+        end_date: basics.end_date ?? null,
+        allocations,
+      },
+      context,
+    );
+    toast.success('Presupuesto creado');
+    // Show the tab where the new budget is.
+    const isScheduled =
+      basics.frequency === 'CUSTOM' && (basics.start_date ?? '') > todayCalendarDate();
+    const nextStatus: BudgetStatus = isScheduled ? 'scheduled' : 'active';
+    if (view !== 'budgets' || status !== nextStatus) {
+      updateQuery((next) => {
+        for (const key of ['view', 'month', 'page', 'q']) next.delete(key);
+        setQueryValue(next, 'status', isScheduled ? nextStatus : null);
+      });
+      return;
+    }
+    await refreshAfterSave();
+  };
 
-  const openTemplateDeactivate = useCallback((budgetId: number) => {
-    const template = templateMap.get(budgetId);
-    if (!template) return;
-    setError(null);
-    setSelectedBudget(template);
-    setDeleteDialogOpen(true);
-  }, [templateMap]);
+  const handleUpdate = async (basics: Step1Values, allocations: Step2Values['allocations']) => {
+    if (!editing) return;
+    await updateBudgetTemplate(editing.id, { ...basics, allocations }, context);
+    toast.success('Presupuesto actualizado');
+    setEditing(null);
+    await refreshAfterSave();
+  };
 
-  const handleCreate = useCallback(async (step1: Step1Values, step2: Step2Values) => {
+  const handleReactivate = async (effectiveDate: string) => {
+    if (!reactivating) return;
+    await setBudgetActive(reactivating.id, true, effectiveDate, context);
+    toast.success('Plantilla reactivada');
+    setReactivating(null);
+    await refreshAfterSave();
+  };
+
+  const handleDeactivate = async () => {
+    if (!deactivating) return;
+    setDeactivateError(null);
     try {
-      setFormError(null);
-      await createBudget(
-        {
-          name: step1.name,
-          allocated_amount: step1.allocated_amount,
-          frequency: step1.frequency,
-          recurrent: step1.recurrent,
-          start_date: step1.start_date ?? null,
-          end_date: step1.end_date ?? null,
-          allocations: step2.allocations,
-        },
-        context,
+      await deleteBudget(deactivating.id, context);
+    } catch (err) {
+      setDeactivateError(
+        walletErrorMessage(
+          err,
+          deactivating.recurrent
+            ? 'No se pudo desactivar la plantilla. Intenta de nuevo.'
+            : 'No se pudo cancelar el presupuesto. Intenta de nuevo.',
+        ),
       );
-      toast.success('Presupuesto creado');
-      await loadData();
-      if (view !== 'budgets') setView('budgets');
-      if (status !== 'active') setStatus('active');
-      setCreateDialogOpen(false);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'No se pudo crear el presupuesto';
-      setFormError(message);
-      throw err;
+      return;
     }
-  }, [context, loadData, setStatus, setView, status, view]);
-
-  const handleDeactivate = useCallback(async () => {
-    if (!selectedBudget) return;
-    try {
-      await deleteBudget(selectedBudget.id, context);
-      toast.success(
-        selectedBudget.recurrent
-          ? 'Plantilla desactivada. El periodo actual sigue; no se generarán más.'
-          : 'Presupuesto cancelado.',
-      );
-      setDeleteDialogOpen(false);
-      setSelectedBudget(null);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo completar la acción');
-    }
-  }, [context, loadData, selectedBudget]);
-
-  const handleReactivateTemplate = useCallback(async (template: BudgetListItem) => {
-    try {
-      const suggestedDate = todayCalendarDate();
-      const effectiveDate =
-        window.prompt(
-          'Fecha efectiva de reactivación (YYYY-MM-DD). Se activará en el periodo que contiene esa fecha.',
-          suggestedDate,
-        )?.trim() ?? '';
-      if (!effectiveDate) return;
-      await setBudgetActive(template.id, true, effectiveDate, context);
-      toast.success('Plantilla reactivada');
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo reactivar la plantilla');
-    }
-  }, [context, loadData]);
-
-  const handleUpdateTemplate = useCallback(async (values: Step1Values) => {
-    if (!selectedBudget) return;
-    try {
-      await updateBudgetTemplate(selectedBudget.id, values, context);
-      toast.success('Presupuesto actualizado');
-      setEditDialogOpen(false);
-      setSelectedBudget(null);
-      await loadData();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'No se pudo actualizar el presupuesto';
-      setFormError(message);
-      throw err;
-    }
-  }, [context, loadData, selectedBudget]);
-
-  const handleUpdateAllocations = useCallback(async (allocations: Step2Values['allocations']) => {
-    if (!selectedBudget) return;
-    try {
-      await updateBudgetAllocations(selectedBudget.id, allocations, context);
-      toast.success('Asignaciones actualizadas');
-      setAllocDialogOpen(false);
-      setSelectedBudget(null);
-      await loadData();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'No se pudieron actualizar las asignaciones';
-      setFormError(message);
-      throw err;
-    }
-  }, [context, loadData, selectedBudget]);
+    toast.success(deactivating.recurrent ? 'Plantilla desactivada' : 'Presupuesto cancelado');
+    setDeactivating(null);
+    await refreshAfterSave();
+  };
 
   const currentYear = Number(todayCalendarDate().slice(0, 4));
   const currentMonth = Number(todayCalendarDate().slice(5, 7));
@@ -767,348 +644,340 @@ export default function BudgetsPage() {
     });
   }, [selectedMonth, selectedYear, updateQuery]);
 
+  const setPage = (nextPage: number) =>
+    updateQuery((next) => setQueryValue(next, 'page', nextPage <= 1 ? null : String(nextPage)));
+
+  const loadError = (
+    <PageState
+      inCard
+      kind="error"
+      title={isBudgetsView ? 'No se pudieron cargar los presupuestos' : 'No se pudieron cargar las plantillas'}
+      description="Revisa tu conexión e intenta de nuevo."
+      onRetry={() => void loadData()}
+    />
+  );
+
+  const noResults = (
+    <PageState
+      inCard
+      kind="empty"
+      icon={PiggyBank}
+      title={`Nada coincide con “${q}”`}
+      action={{ label: 'Limpiar búsqueda', onClick: () => handleSearchChange('') }}
+    />
+  );
+
+  const createAction = { label: PAGE_CREATE_ACTION.budget.label, onClick: handleOpenCreate };
+
+  const emptyPeriods = () => {
+    if (status === 'history') {
+      return (
+        <PageState
+          inCard
+          kind="empty"
+          icon={PiggyBank}
+          title={`Sin presupuestos en ${formatMonthInPhrase(selectedMonth, selectedYear)}`}
+          description="Prueba con otro mes."
+        />
+      );
+    }
+    if (status === 'scheduled') {
+      return (
+        <PageState
+          inCard
+          kind="empty"
+          icon={PiggyBank}
+          title="No hay presupuestos programados"
+          description="Aquí aparecen los que empiezan más adelante."
+        />
+      );
+    }
+    return (
+      <PageState
+        inCard
+        kind="empty"
+        icon={PiggyBank}
+        title={templates.length === 0 ? 'Aún no tienes presupuestos' : 'No hay presupuestos activos'}
+        description="Pon un límite a una categoría y mira cuánto te queda."
+        action={createAction}
+      />
+    );
+  };
+
+  const renderPeriods = () => {
+    if (loading) return <BudgetRowsSkeleton />;
+    if (loadFailed) return loadError;
+    if (pagedRows.length === 0) return q ? noResults : emptyPeriods();
+    return (
+      <>
+        <div className="divide-y divide-border/40">
+          {pagedRows.map((period) => (
+            <BudgetRow
+              key={period.period_id}
+              period={period}
+              expanded={expandedPeriodId === period.period_id}
+              onToggle={() =>
+                setExpandedPeriodId((current) =>
+                  current === period.period_id ? null : period.period_id,
+                )
+              }
+              actions={actions}
+              context={context}
+              expenseCache={expenseCache}
+            />
+          ))}
+        </div>
+        {totalPages > 1 ? (
+          <div className="flex items-center justify-between gap-2 border-t border-border/40 p-3 text-sm text-muted-foreground sm:px-4">
+            <p>
+              Página {safePage} de {totalPages}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                className="h-11 md:h-9"
+                disabled={safePage <= 1}
+                onClick={() => setPage(safePage - 1)}
+              >
+                Anterior
+              </Button>
+              <Button
+                variant="outline"
+                className="h-11 md:h-9"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(safePage + 1)}
+              >
+                Siguiente
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  const renderTemplateRow = (template: BudgetListItem) => (
+    <div
+      key={template.id}
+      className="flex min-h-14 items-center gap-2 py-1.5 pl-3 pr-1 sm:pl-4 sm:pr-2"
+    >
+      <div className={cn('min-w-0 flex-1', !template.active && 'text-muted-foreground')}>
+        <p className="truncate text-sm font-semibold" title={template.name}>
+          {template.name}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {frequencyLabel(template.frequency)} ·{' '}
+          <span className="tabular-nums">{formatCurrency(template.allocated_amount)}</span>
+        </p>
+      </div>
+      {template.active ? (
+        <BudgetMenu
+          budgetId={template.id}
+          name={template.name}
+          recurrent
+          active
+          actions={actions}
+        />
+      ) : (
+        <Button
+          variant="ghost"
+          className="h-11 shrink-0 text-primary-text"
+          onClick={() => setReactivating(template)}
+          aria-label={`Reactivar ${template.name}`}
+        >
+          <RotateCcw className="size-4" aria-hidden />
+          Reactivar
+        </Button>
+      )}
+    </div>
+  );
+
+  const renderTemplates = () => {
+    if (loading) {
+      return (
+        <GlassCard flush>
+          <BudgetRowsSkeleton />
+        </GlassCard>
+      );
+    }
+    if (loadFailed) return <GlassCard>{loadError}</GlassCard>;
+    if (recurringTemplates.length === 0) {
+      return (
+        <GlassCard>
+          {q ? (
+            noResults
+          ) : (
+            <PageState
+              inCard
+              kind="empty"
+              icon={Repeat2}
+              title="Aún no tienes plantillas"
+              description="Un presupuesto recurrente se repite solo cada periodo y se administra aquí."
+              action={createAction}
+            />
+          )}
+        </GlassCard>
+      );
+    }
+    return [
+      { title: 'Plantillas activas', rows: activeTemplates },
+      { title: 'Plantillas inactivas', rows: inactiveTemplates },
+    ]
+      .filter((section) => section.rows.length > 0)
+      .map((section) => (
+        <GlassCard
+          key={section.title}
+          flush
+          title={section.title}
+          actions={
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {section.rows.length}
+            </span>
+          }
+        >
+          <div className="divide-y divide-border/40 border-t border-border/40">
+            {section.rows.map(renderTemplateRow)}
+          </div>
+        </GlassCard>
+      ));
+  };
+
   return (
     <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Presupuestos">
-    <div className="space-y-5">
-      {isBudgetsView ? (
-        <ToolbarFiltersPortal>
-          <div>
-            <p className="mb-1.5 eyebrow text-muted-foreground">
-              Orden
-            </p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Ordenar presupuestos">
-              {BUDGET_SORT_OPTIONS.map((option) => {
-                const isSelected = sort === option.value;
-                return (
+      <div className="space-y-5">
+        {isBudgetsView ? (
+          <ToolbarFiltersPortal>
+            <div>
+              <p className="mb-1.5 eyebrow text-muted-foreground">Orden</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Ordenar presupuestos">
+                {BUDGET_SORT_OPTIONS.map((option) => (
                   <FilterChip
                     key={option.value}
-                    selected={isSelected}
+                    selected={sort === option.value}
                     onClick={() => handleSortChange(option.value)}
                   >
                     {option.label}
                   </FilterChip>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-        </ToolbarFiltersPortal>
-      ) : null}
+          </ToolbarFiltersPortal>
+        ) : null}
 
-      <SegmentedControl
-        value={view}
-        onValueChange={(value) => setView(parseView(value))}
-        ariaLabel="Vista de presupuestos"
-        stretch
-        className="mx-auto w-full max-w-[22rem]"
-        options={BUDGETS_VIEW_TABS.map((tab) => ({
-          value: tab.value,
-          label: tab.label,
-        }))}
-      />
+        <SegmentedControl
+          {...DETAIL_TAB_BAR_PROPS}
+          embedded={false}
+          value={view}
+          onValueChange={(value) => setView(parseView(value))}
+          ariaLabel="Vista de presupuestos"
+          options={BUDGETS_VIEW_TABS.map((tab) => ({ ...tab }))}
+        />
 
-      {error ? (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <div>
-            <AlertTitle>No se pudo completar la carga</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </div>
-        </Alert>
-      ) : null}
+        {q ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 max-w-full rounded-full md:hidden"
+            onClick={() => handleSearchChange('')}
+            aria-label={`Quitar búsqueda ${q}`}
+          >
+            <span className="truncate">Búsqueda: {q}</span>
+            <X className="size-4 shrink-0" aria-hidden />
+          </Button>
+        ) : null}
 
-      {isBudgetsView ? (
-          <Card className="gap-0 py-0">
-            <div className="flex flex-col items-center gap-3 px-4 pt-4 sm:px-5">
-              <SegmentedControl
+        {isBudgetsView ? (
+          <GlassCard flush aria-label="Presupuestos">
+            <div className="space-y-3 border-b border-border/40 p-3 sm:p-4">
+              <InCardTabs
+                label="Estado de presupuestos"
+                showLabel={false}
                 value={status}
-                onValueChange={(value) => setStatus(parseStatus(value))}
-                ariaLabel="Estado de presupuestos"
-                stretch
-                className="w-full max-w-[22rem]"
-                options={BUDGET_STATUS_TABS.map((tab) => ({
-                  value: tab.value,
-                  label: tab.label,
-                }))}
+                options={BUDGET_STATUS_TABS}
+                onChange={setStatus}
               />
               {status === 'history' ? (
-                <div className="flex items-center rounded-lg border border-border/60 bg-card px-1 py-0.5">
-                  <Button variant="ghost" size="icon" className="size-8" onClick={() => moveMonth(-1)} aria-label="Mes anterior">
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <p className="min-w-28 text-center text-sm">
-                    {formatMonthHeading(selectedMonth, selectedYear)}
-                  </p>
-                  <Button variant="ghost" size="icon" className="size-8" onClick={() => moveMonth(1)} disabled={isCurrentMonth} aria-label="Mes siguiente">
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
+                <DetailPeriodNav
+                  eyebrow="Mes actual"
+                  label={formatMonthHeading(selectedMonth, selectedYear)}
+                  previousLabel="Mes anterior"
+                  nextLabel="Mes siguiente"
+                  resetLabel="Volver al mes actual"
+                  canGoNext={!isCurrentMonth}
+                  showReset={!isCurrentMonth}
+                  onPrevious={() => moveMonth(-1)}
+                  onNext={() => moveMonth(1)}
+                  onReset={() =>
+                    updateQuery((next) => {
+                      next.set('month', todayCalendarDate().slice(0, 7));
+                      next.delete('page');
+                    })
+                  }
+                />
               ) : null}
             </div>
-            <CardContent className="p-0">
-              <div
-                role="tabpanel"
-                aria-label={BUDGET_STATUS_TABS.find((tab) => tab.value === status)?.label}
-                className="mt-4 touch-pan-y border-t border-border/60"
-                onPointerDown={onPanelPointerDown}
-                onPointerUp={onPanelPointerUp}
-                onPointerCancel={onPanelPointerUp}
-                onClickCapture={onPanelClickCapture}
-              >
-            {loading ? (
-              <div className="space-y-2 p-4 sm:p-5">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <Skeleton key={index} className="h-24 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : pagedRows.length === 0 ? (
-              <BudgetsEmpty
-                title="No hay presupuestos para este filtro"
-                description="Cambia el estado, ajusta búsqueda o crea un presupuesto."
-              />
-            ) : (
-              <div>
-                {pagedRows.map((period) => (
-                  <BudgetRow
-                    key={period.period_id}
-                    period={period}
-                    expanded={expandedPeriodId === period.period_id}
-                    onToggle={() =>
-                      setExpandedPeriodId((current) => (current === period.period_id ? null : period.period_id))
-                    }
-                    onOpenEdit={openTemplateEdit}
-                    onOpenAllocations={openTemplateAllocations}
-                    onOpenDeactivate={openTemplateDeactivate}
-                    onOpenHistory={(id, name) => setBudgetHistory({ id, name })}
-                    onRestoreTemplate={restoreQuincenaTemplate}
-                    context={context}
-                    expenseCache={expenseCache}
-                  />
-                ))}
-                <div className="flex items-center justify-between p-4 text-sm text-muted-foreground sm:p-5">
-                  <p>
-                    Página {safePage} de {totalPages}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8"
-                      disabled={safePage <= 1}
-                      onClick={() =>
-                        updateQuery((next) => setQueryValue(next, 'page', safePage - 1 <= 1 ? null : String(safePage - 1)))
-                      }
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8"
-                      disabled={safePage >= totalPages}
-                      onClick={() =>
-                        updateQuery((next) => setQueryValue(next, 'page', String(safePage + 1)))
-                      }
-                    >
-                      Siguiente
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-              </div>
-            </CardContent>
-          </Card>
-      ) : (
-        <Card className="gap-0 py-0">
-          <CardContent className="space-y-5 p-4 sm:p-5">
-            {loading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, index) => (
-                  <Skeleton key={index} className="h-16 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : recurringTemplates.length === 0 ? (
-              <BudgetsEmpty
-                title="No hay plantillas recurrentes"
-                description="Crea un presupuesto recurrente para administrarlo aquí."
-              />
-            ) : (
-              <>
-                <section className="space-y-2">
-                  <button
-                    type="button"
-                    className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-left"
-                    onClick={() =>
-                      setTemplateSections((current) => ({ ...current, activeOpen: !current.activeOpen }))
-                    }
-                  >
-                    <span className="text-sm font-semibold">Plantillas activas ({activeTemplates.length})</span>
-                    <ChevronDown className={cn('h-4 w-4 transition-transform', templateSections.activeOpen && 'rotate-180')} />
-                  </button>
-                  {templateSections.activeOpen ? (
-                    <div className="divide-y divide-border/60 rounded-lg border border-border/60">
-                      {activeTemplates.map((template) => (
-                        <div key={template.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold">{template.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {BUDGET_FREQUENCY_LABELS[template.frequency as BudgetFrequency] ?? template.frequency}
-                            </p>
-                          </div>
-                          <p className="font-sans text-sm font-semibold tabular-nums">
-                            {formatCurrency(template.allocated_amount)}
-                          </p>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-9"
-                                aria-label={`Acciones de ${template.name}`}
-                              >
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => openTemplateEdit(template.id)}>
-                                Editar definición
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => openTemplateAllocations(template.id)}>
-                                Editar asignaciones
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => setBudgetHistory({ id: template.id, name: template.name })}>
-                                Historial
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => openTemplateDeactivate(template.id)}>
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Desactivar
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
+            {renderPeriods()}
+          </GlassCard>
+        ) : (
+          renderTemplates()
+        )}
 
-                <section className="space-y-2">
-                  <button
-                    type="button"
-                    className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-left"
-                    onClick={() =>
-                      setTemplateSections((current) => ({ ...current, inactiveOpen: !current.inactiveOpen }))
-                    }
-                  >
-                    <span className="text-sm font-semibold">Plantillas inactivas ({inactiveTemplates.length})</span>
-                    <ChevronDown className={cn('h-4 w-4 transition-transform', templateSections.inactiveOpen && 'rotate-180')} />
-                  </button>
-                  {templateSections.inactiveOpen ? (
-                    <div className="divide-y divide-border/60 rounded-lg border border-border/60">
-                      {inactiveTemplates.length === 0 ? (
-                        <EmptyState message="No hay plantillas inactivas." className="py-6" />
-                      ) : (
-                        inactiveTemplates.map((template) => (
-                          <div key={template.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold text-muted-foreground">{template.name}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {BUDGET_FREQUENCY_LABELS[template.frequency as BudgetFrequency] ?? template.frequency}
-                              </p>
-                            </div>
-                            <p className="font-sans text-sm font-semibold tabular-nums text-muted-foreground">
-                              {formatCurrency(template.allocated_amount)}
-                            </p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8"
-                              onClick={() => handleReactivateTemplate(template)}
-                            >
-                              <RotateCcw className="mr-2 h-3.5 w-3.5" />
-                              Reactivar
-                            </Button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ) : null}
-                </section>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      )}
+        {budgetHistory ? (
+          <AuditHistoryOverlay
+            open
+            onOpenChange={(open) => {
+              if (!open) setBudgetHistory(null);
+            }}
+            entityType="Budget"
+            entityId={budgetHistory.id}
+            title={`Cambios de ${budgetHistory.name}`}
+          />
+        ) : null}
 
-      {budgetHistory ? (
-        <AuditHistoryOverlay
-          open
-          onOpenChange={(open) => {
-            if (!open) setBudgetHistory(null);
-          }}
-          entityType="Budget"
-          entityId={budgetHistory.id}
-          title={`Historial: ${budgetHistory.name}`}
+        <BudgetFormDialog
+          open={createDialogOpen}
+          onOpenChange={setCreateDialogOpen}
+          onCreate={handleCreate}
         />
-      ) : null}
-      <BudgetFormDialog
-        open={createDialogOpen}
-        onOpenChange={(open) => {
-          setCreateDialogOpen(open);
-          if (!open) setFormError(null);
-        }}
-        onCreate={handleCreate}
-        error={formError && createDialogOpen ? formError : null}
-      />
 
-      {selectedBudget ? (
-        <>
-          <BudgetTemplateFieldsDialog
-            open={editDialogOpen}
-            onOpenChange={(open) => {
-              setEditDialogOpen(open);
-              if (!open) {
-                setSelectedBudget(null);
-                setFormError(null);
-              }
-            }}
-            budget={selectedBudget}
-            onSave={handleUpdateTemplate}
-            error={formError && editDialogOpen ? formError : null}
+        {editing ? (
+          <BudgetEditDialog
+            key={editing.id}
+            budget={editing}
+            onClose={() => setEditing(null)}
+            onSave={handleUpdate}
           />
+        ) : null}
 
-          <BudgetAllocationsDialog
-            open={allocDialogOpen}
-            onOpenChange={(open) => {
-              setAllocDialogOpen(open);
-              if (!open) {
-                setSelectedBudget(null);
-                setFormError(null);
-              }
-            }}
-            budget={selectedBudget}
-            onSave={handleUpdateAllocations}
-            error={formError && allocDialogOpen ? formError : null}
+        {reactivating ? (
+          <BudgetReactivateDialog
+            key={reactivating.id}
+            name={reactivating.name}
+            onClose={() => setReactivating(null)}
+            onReactivate={handleReactivate}
           />
+        ) : null}
 
+        {deactivating ? (
           <ConfirmDeleteDialog
-            open={deleteDialogOpen}
+            open
             onOpenChange={(open) => {
-              setDeleteDialogOpen(open);
-              if (!open) setSelectedBudget(null);
+              if (!open) setDeactivating(null);
             }}
             onConfirm={handleDeactivate}
-            title={selectedBudget.recurrent ? 'Desactivar plantilla' : 'Cancelar presupuesto'}
+            title={deactivating.recurrent ? 'Desactivar plantilla' : 'Cancelar presupuesto'}
             description={
-              selectedBudget.recurrent
-                ? 'El periodo actual se mantiene en Activos. Se cancelan periodos futuros y se conserva el historial.'
-                : 'El presupuesto dejará de aparecer en activos y quedará en el historial.'
+              deactivating.recurrent
+                ? 'El periodo actual sigue en Activos y ya no se crean más. Puedes reactivarla desde Plantillas.'
+                : 'El periodo actual sigue hasta que termine y los siguientes se cancelan. No se puede volver a activar.'
             }
-            itemName={selectedBudget.name}
+            itemName={deactivating.name}
+            error={deactivateError}
+            confirmLabel={deactivating.recurrent ? 'Desactivar' : 'Cancelar presupuesto'}
+            loadingLabel={deactivating.recurrent ? 'Desactivando…' : 'Cancelando…'}
           />
-        </>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
     </MobilePullToRefresh>
   );
 }

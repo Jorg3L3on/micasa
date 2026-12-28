@@ -1,11 +1,9 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  Banknote,
-  Landmark,
   Scale,
   Wallet,
   type LucideIcon,
@@ -13,7 +11,7 @@ import {
 import { MetricCard } from '@/components/arc/metric-card/metric-card';
 import { SegmentedControl, type SegmentedOption } from '@/components/segmented-control';
 import { DETAIL_TAB_BAR_PROPS } from '@/components/credit-cards/credit-card-segmented-tabs';
-import { MONTHLY_PANEL_SHELL_CLASS } from '@/components/monthly/monthly-panel-shell';
+import { GlassCard } from '@/components/glass/GlassCard';
 import { PAYMENT_METHOD_LABELS } from '@/domain/payment-method';
 import type { PaymentMethodType } from '@/domain/payment-method';
 import { getProviderCardStyle } from '@/lib/provider-card-style';
@@ -21,41 +19,8 @@ import { STATUS_SOFT_CLASS, type StatusTone } from '@/lib/status-tone';
 import { cn, formatCurrency } from '@/lib/utils';
 import { DetailPeriodNav } from '@/components/wallets/DetailPeriodNav';
 import { WalletFaceArt } from '@/components/wallets/WalletFaceArt';
-import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
+import { WalletFaceIcon } from '@/components/wallets/WalletFaceIcon';
 import type { WalletDetail } from '@/types/wallet-movements';
-
-export const WalletHeroZone = ({ children }: { children: ReactNode }) => (
-  <div className="relative -mx-4 px-4 pb-2 sm:-mx-0 sm:pb-3">
-    <div className="relative flex flex-col gap-5 sm:gap-6">{children}</div>
-  </div>
-);
-
-type WalletPeriodWorkspaceShellProps = {
-  chrome: ReactNode;
-  children: ReactNode;
-};
-
-/** Period summary + tabs — calm card like Panel financiero (no mobile drawer). */
-export const WalletPeriodWorkspaceShell = ({
-  chrome,
-  children,
-}: WalletPeriodWorkspaceShellProps) => (
-  <div className="mt-0">
-    <div
-      className={cn(
-        MONTHLY_PANEL_SHELL_CLASS,
-        'px-3 py-3 sm:px-4 sm:py-4',
-        'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px',
-        'before:bg-gradient-to-r before:from-transparent before:via-white/10 before:to-transparent dark:before:via-white/5',
-      )}
-    >
-      <div className="relative space-y-4">
-        {chrome}
-        <div className="min-w-0">{children}</div>
-      </div>
-    </div>
-  </div>
-);
 
 export const WalletDetailTabsList = ({
   options,
@@ -81,9 +46,7 @@ export const WalletVisualHero = ({ wallet }: VisualHeroProps) => {
 
   const typeLabel =
     PAYMENT_METHOD_LABELS[wallet.type as PaymentMethodType] ?? wallet.type;
-  const isCash = wallet.type === 'CASH';
   const isNegative = wallet.amount < 0;
-  const FallbackIcon = isCash ? Banknote : Landmark;
 
   // Match credit/store detail hero footprint. Content stays spread (header top,
   // saldo bottom); list→detail morph widens into this shell. The face is a flex
@@ -96,11 +59,8 @@ export const WalletVisualHero = ({ wallet }: VisualHeroProps) => {
     >
       <div
         className={cn(
-          'relative flex w-full flex-col overflow-hidden rounded-face border aspect-[1.586] [container-type:inline-size] p-4 text-white shadow-xl ring-1 ring-inset ring-white/10 sm:p-5',
-          !cardStyle &&
-            (isCash
-              ? 'border-status-income-border bg-linear-to-br from-status-income to-background'
-              : 'border-status-info-border bg-linear-to-br from-status-info to-background'),
+          'relative flex w-full flex-col overflow-hidden rounded-face border aspect-[1.586] [container-type:inline-size] p-4 text-white shadow-face ring-1 ring-inset ring-white/10 sm:p-5',
+          !cardStyle && 'border-white/15 bg-chrome-ink',
           isNegative && 'ring-status-expense/55',
         )}
         style={cardStyle}
@@ -113,18 +73,7 @@ export const WalletVisualHero = ({ wallet }: VisualHeroProps) => {
         <div className="relative flex min-h-0 flex-1 flex-col justify-between gap-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              {wallet.provider_icon_key ? (
-                <WalletProviderIcon
-                  providerIconKey={wallet.provider_icon_key}
-                  className="h-8 w-8 shrink-0 rounded-lg border border-white/25 bg-white/15 shadow-sm ring-1 ring-white/10"
-                  iconClassName="h-4 w-4"
-                  data-icon="inline-start"
-                />
-              ) : (
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white/15">
-                  <FallbackIcon className="h-4 w-4" aria-hidden data-icon="inline-start" />
-                </span>
-              )}
+              <WalletFaceIcon providerIconKey={wallet.provider_icon_key} type={wallet.type} />
               <div className="min-w-0">
                 <p
                   className="truncate text-sm font-semibold leading-tight opacity-95"
@@ -153,7 +102,7 @@ export const WalletVisualHero = ({ wallet }: VisualHeroProps) => {
             </p>
             {isNegative ? (
               <p className="text-xs font-medium text-white/85">
-                Saldo en rojo — revisa movimientos del periodo
+                Saldo en rojo: revisa los movimientos del periodo
               </p>
             ) : null}
           </div>
@@ -173,33 +122,41 @@ type PeriodMetric = {
   context: string;
   icon: LucideIcon;
   tone: StatusTone;
+  /** The figure still belongs to the previous period. */
+  stale?: boolean;
 };
 
 const WalletPeriodMetrics = ({ metrics }: { metrics: PeriodMetric[] }) => (
+  // The tokens turn MetricCard's own surface into the faint inset of a glass card.
   <div
-    className="grid grid-cols-2 gap-2 lg:grid-cols-4"
+    className="grid grid-cols-1 gap-2 [--border:rgb(15_23_42_/_0.08)] [--card:rgb(255_255_255_/_0.04)] [--shadow-card:none] min-[360px]:grid-cols-2 lg:grid-cols-4 dark:[--border:rgb(255_255_255_/_0.08)] dark:[--card:rgb(255_255_255_/_0.05)]"
     role="group"
     aria-label="Totales del periodo"
   >
-    {metrics.map(({ key, label, amount, context, icon: Icon, tone }) => (
-      <MetricCard
+    {metrics.map(({ key, label, amount, context, icon: Icon, tone, stale }) => (
+      <div
         key={key}
-        label={label}
-        value={Math.abs(amount)}
-        prefix={amount < 0 ? '-$' : '$'}
-        decimals={2}
-        context={context}
-        icon={
-          <div
-            className={cn(
-              'flex size-7 items-center justify-center rounded-lg',
-              STATUS_SOFT_CLASS[tone],
-            )}
-          >
-            <Icon className="size-4" />
-          </div>
-        }
-      />
+        className={cn('min-w-0 transition-opacity only:col-span-full', stale && 'opacity-40')}
+        aria-busy={stale || undefined}
+      >
+        <MetricCard
+          label={label}
+          value={Math.abs(amount)}
+          prefix={amount < 0 ? '-$' : '$'}
+          decimals={2}
+          context={context}
+          icon={
+            <div
+              className={cn(
+                'flex size-7 items-center justify-center rounded-lg',
+                STATUS_SOFT_CLASS[tone],
+              )}
+            >
+              <Icon className="size-4" />
+            </div>
+          }
+        />
+      </div>
     ))}
   </div>
 );
@@ -208,9 +165,10 @@ type PeriodSummaryProps = {
   rangeLabel: string;
   isCurrentMonth: boolean;
   currentBalance: number;
-  inflow: number;
-  outflow: number;
-  net: number;
+  /** Null when the period could not be loaded: only the balance shows. */
+  totals: { inflow: number; outflow: number; net: number } | null;
+  /** The totals on hand belong to the period shown before. */
+  pending: boolean;
   movementCount: number;
   averageDailyOutflow: number;
   runwayDays: number | null;
@@ -223,9 +181,8 @@ export const WalletPeriodSummary = ({
   rangeLabel,
   isCurrentMonth,
   currentBalance,
-  inflow,
-  outflow,
-  net,
+  totals,
+  pending,
   movementCount,
   averageDailyOutflow,
   runwayDays,
@@ -254,42 +211,50 @@ export const WalletPeriodSummary = ({
             ? 'pending'
             : 'info',
     },
-    {
-      key: 'inflow',
-      label: 'Ingresos',
-      amount: inflow,
-      context: rangeLabel,
-      icon: ArrowDownLeft,
-      tone: 'income',
-    },
-    {
-      key: 'outflow',
-      label: 'Egresos',
-      amount: outflow,
-      context:
+  ];
+  if (totals) {
+    const { inflow, outflow, net } = totals;
+    metrics.push(
+      {
+        key: 'inflow',
+        label: 'Ingresos',
+        stale: pending,
+        amount: inflow,
+        context: rangeLabel,
+        icon: ArrowDownLeft,
+        tone: 'income',
+      },
+      {
+        key: 'outflow',
+        label: 'Egresos',
+        stale: pending,
+        amount: outflow,
+        context:
         averageDailyOutflow > 0
           ? `${formatCurrency(averageDailyOutflow)} al día`
           : rangeLabel,
-      icon: ArrowUpRight,
-      tone: 'expense',
-    },
-    {
-      key: 'net',
-      label: 'Neto',
-      amount: net,
-      context:
+        icon: ArrowUpRight,
+        tone: 'expense',
+      },
+      {
+        key: 'net',
+        label: 'Neto',
+        stale: pending,
+        amount: net,
+        context:
         movementCount === 0
           ? 'Sin movimientos'
           : movementCount === 1
             ? '1 movimiento'
             : `${movementCount} movimientos`,
-      icon: Scale,
-      tone: net < 0 ? 'expense' : 'info',
-    },
-  ];
+        icon: Scale,
+        tone: net < 0 ? 'expense' : 'info',
+      },
+    );
+  }
 
   return (
-    <div className="space-y-4" role="region" aria-label="Periodo y totales">
+    <GlassCard className="space-y-3 sm:space-y-4" aria-label="Periodo y totales">
       <DetailPeriodNav
         eyebrow={isCurrentMonth ? 'Mes actual' : 'Periodo'}
         label={rangeLabel}
@@ -303,6 +268,6 @@ export const WalletPeriodSummary = ({
         onReset={onResetToToday}
       />
       <WalletPeriodMetrics metrics={metrics} />
-    </div>
+    </GlassCard>
   );
 };

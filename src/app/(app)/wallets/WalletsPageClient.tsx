@@ -14,13 +14,13 @@ import { toast } from 'sonner';
 import {
   ArrowDownAZ,
   ArrowDownZA,
-  ListFilter,
   Plus,
+  SearchX,
   Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import EmptyState from '@/components/EmptyState';
 import { ErrorBanner } from '@/components/error-banner';
+import { PageState } from '@/components/glass/PageState';
 import WalletForm from '@/components/WalletForm';
 import { WalletFormValues } from '@/schemas/wallet.schema';
 import { useFinanceContext } from '@/context/finance-context';
@@ -48,16 +48,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Tooltip,
   TooltipContent,
@@ -89,6 +79,7 @@ import {
   setWalletListCache,
   walletListOwnerKey,
 } from '@/lib/ui/wallet-list-cache';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { FilterChip } from '@/components/filter-chip';
 
 const CREDIT_TYPES: PaymentMethodType[] = ['CREDIT_CARD', 'DEPARTMENT_STORE_CARD'];
@@ -135,13 +126,13 @@ type AssigneeFilterValue =
   | number;
 
 const STATUS_FILTER_CHIPS: { value: StatusFilterValue; label: string }[] = [
-  { value: STATUS_FILTER_ALL, label: 'Todos' },
+  { value: STATUS_FILTER_ALL, label: 'Todas' },
   { value: 'active', label: 'Activas' },
   { value: 'inactive', label: 'Inactivas' },
 ];
 
 const TYPE_FILTER_CHIPS: { value: string; label: string }[] = [
-  { value: TYPE_FILTER_ALL, label: 'Todos' },
+  { value: TYPE_FILTER_ALL, label: 'Todas' },
   ...PAYMENT_METHOD_OPTIONS.filter(({ value }) => value !== 'GOAL').map(
     ({ value, label }) => ({ value, label }),
   ),
@@ -153,12 +144,12 @@ const BALANCE_FILTER_CHIPS: { value: BalanceFilterValue; label: string }[] = [
   { value: 'zero', label: 'En cero' },
 ];
 
-const CREDIT_LINE_OPTIONS: { value: CreditLineFilterValue; label: string }[] =
+const CREDIT_LINE_CHIPS: { value: CreditLineFilterValue; label: string }[] =
   [
     { value: 'all', label: 'Cualquiera' },
     { value: 'with_line', label: 'Con línea asignada' },
     { value: 'no_line', label: 'Sin línea registrada' },
-    { value: 'negative_available', label: 'Disponible negativo' },
+    { value: 'negative_available', label: 'Sin crédito disponible' },
   ];
 
 /** Efectivo/débito vs tarjetas; al elegir un tipo concreto en chips, se vuelve a «all». */
@@ -170,7 +161,8 @@ const KIND_FILTER_CHIPS: { value: KindFilterValue; label: string }[] = [
   { value: 'credit', label: 'Tarjetas' },
 ];
 
-const FILTERS_STORAGE_KEY = 'micasa.wallets.listFilters';
+/** One saved set per owner, so the filters of Personal never hide a house's wallets. */
+const filtersStorageKey = (ownerKey: string) => `micasa.wallets.listFilters.${ownerKey}`;
 
 const isStoredTypeFilter = (v: unknown): v is string =>
   v === TYPE_FILTER_ALL ||
@@ -188,10 +180,10 @@ type StoredWalletListFilters = Partial<{
   assigneeFilter: AssigneeFilterValue;
 }>;
 
-const parseStoredFilters = (): StoredWalletListFilters | null => {
+const parseStoredFilters = (ownerKey: string): StoredWalletListFilters | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(FILTERS_STORAGE_KEY);
+    const raw = localStorage.getItem(filtersStorageKey(ownerKey));
     if (!raw) return null;
     const o = JSON.parse(raw) as Record<string, unknown>;
     const out: StoredWalletListFilters = {};
@@ -246,31 +238,22 @@ const parseStoredFilters = (): StoredWalletListFilters | null => {
   }
 };
 
-const ScrollFadeChipRow = ({
-  ariaLabel,
+/** Labelled group of filter chips. They wrap, so no option hides past an edge. */
+const FilterChipGroup = ({
+  label,
+  hint,
   children,
-  mode = 'group',
 }: {
-  ariaLabel: string;
+  label: string;
+  hint?: string;
   children: ReactNode;
-  mode?: 'tablist' | 'group';
 }) => (
-  <div className="relative -mx-1">
-    <div
-      className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-linear-to-r from-background to-transparent"
-      aria-hidden
-    />
-    <div
-      className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-linear-to-l from-background to-transparent"
-      aria-hidden
-    />
-    <div
-      className="flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide"
-      role={mode === 'tablist' ? 'tablist' : 'group'}
-      aria-label={ariaLabel}
-    >
+  <div className="min-w-0">
+    <p className="mb-1.5 eyebrow text-muted-foreground">{label}</p>
+    <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
       {children}
     </div>
+    {hint ? <p className="mt-1.5 text-caption text-muted-foreground">{hint}</p> : null}
   </div>
 );
 
@@ -314,7 +297,7 @@ const walletMatchesBalanceFilter = (
   balanceFilter: BalanceFilterValue,
 ): boolean => {
   const amt = Number(w.amount);
-  if (balanceFilter === 'nonzero' && !(amt > 0)) return false;
+  if (balanceFilter === 'nonzero' && amt === 0) return false;
   if (balanceFilter === 'zero' && amt !== 0) return false;
   return true;
 };
@@ -408,7 +391,7 @@ export default function WalletsPageClient() {
     () => cacheHit ?? [],
   );
   const [loading, setLoading] = useState(() => !cacheHit);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [balanceWallet, setBalanceWallet] = useState<WalletListItem | null>(null);
   const [transferWallet, setTransferWallet] = useState<WalletListItem | null>(null);
@@ -429,7 +412,10 @@ export default function WalletsPageClient() {
   const [houseMembers, setHouseMembers] = useState<
     { id: number; name: string }[]
   >([]);
-  const [filtersReady, setFiltersReady] = useState(false);
+  /** Owner whose saved filters are on screen. */
+  const [filtersOwner, setFiltersOwner] = useState<string | null>(null);
+  /** The wallet just added: the flow brings it to the front. */
+  const [createdWalletId, setCreatedWalletId] = useState<number | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const isHouseContext = context?.type === 'house';
@@ -465,152 +451,21 @@ export default function WalletsPageClient() {
     sortDir,
   ]);
 
-  /** Conteos para chips: aplica búsqueda y todos los filtros excepto la dimensión del chip. */
-  const statusChipCounts = useMemo(() => {
-    const q = searchQuery;
-    const matchExceptStatus = (w: WalletListItem) =>
-      walletMatchesSearch(w, q) &&
-      walletMatchesKindFilter(w, kindFilter) &&
-      walletMatchesTypeFilter(w, typeFilter) &&
-      walletMatchesBalanceFilter(w, balanceFilter) &&
-      walletMatchesCreditLineFilter(w, creditLineFilter) &&
-      walletMatchesAssigneeFilter(w, assigneeFilter, isHouseContext);
-
-    const pool = wallets.filter(matchExceptStatus);
+  /** Wallets behind each chip on its own: the other filters do not change the count. */
+  const chipCounts = useMemo(() => {
+    const pool = wallets.filter((w) => walletMatchesSearch(w, searchQuery));
+    const count = (matches: (w: WalletListItem) => boolean) => pool.filter(matches).length;
     return {
-      all: pool.length,
-      active: pool.filter((w) => w.active).length,
-      inactive: pool.filter((w) => !w.active).length,
+      kind: (value: KindFilterValue) => count((w) => walletMatchesKindFilter(w, value)),
+      status: (value: StatusFilterValue) => count((w) => walletMatchesStatusFilter(w, value)),
+      type: (value: string) => count((w) => walletMatchesTypeFilter(w, value)),
+      balance: (value: BalanceFilterValue) => count((w) => walletMatchesBalanceFilter(w, value)),
+      creditLine: (value: CreditLineFilterValue) =>
+        count((w) => walletMatchesCreditLineFilter(w, value)),
+      assignee: (value: AssigneeFilterValue) =>
+        count((w) => walletMatchesAssigneeFilter(w, value, true)),
     };
-  }, [
-    wallets,
-    searchQuery,
-    kindFilter,
-    typeFilter,
-    balanceFilter,
-    creditLineFilter,
-    assigneeFilter,
-    isHouseContext,
-  ]);
-
-  const typeChipCounts = useMemo(() => {
-    const q = searchQuery;
-    const matchExceptType = (w: WalletListItem) =>
-      walletMatchesSearch(w, q) &&
-      walletMatchesKindFilter(w, kindFilter) &&
-      walletMatchesStatusFilter(w, statusFilter) &&
-      walletMatchesBalanceFilter(w, balanceFilter) &&
-      walletMatchesCreditLineFilter(w, creditLineFilter) &&
-      walletMatchesAssigneeFilter(w, assigneeFilter, isHouseContext);
-
-    const pool = wallets.filter(matchExceptType);
-    const byType = (t: string) => pool.filter((w) => w.type === t).length;
-    return {
-      all: pool.length,
-      CASH: byType('CASH'),
-      DEBIT_CARD: byType('DEBIT_CARD'),
-      CREDIT_CARD: byType('CREDIT_CARD'),
-      DEPARTMENT_STORE_CARD: byType('DEPARTMENT_STORE_CARD'),
-    };
-  }, [
-    wallets,
-    searchQuery,
-    kindFilter,
-    statusFilter,
-    balanceFilter,
-    creditLineFilter,
-    assigneeFilter,
-    isHouseContext,
-  ]);
-
-  const balanceChipCounts = useMemo(() => {
-    const q = searchQuery;
-    const matchExceptBalance = (w: WalletListItem) =>
-      walletMatchesSearch(w, q) &&
-      walletMatchesKindFilter(w, kindFilter) &&
-      walletMatchesTypeFilter(w, typeFilter) &&
-      walletMatchesStatusFilter(w, statusFilter) &&
-      walletMatchesCreditLineFilter(w, creditLineFilter) &&
-      walletMatchesAssigneeFilter(w, assigneeFilter, isHouseContext);
-
-    const pool = wallets.filter(matchExceptBalance);
-    const nonzero = pool.filter((w) => Number(w.amount) > 0).length;
-    const zero = pool.filter((w) => Number(w.amount) === 0).length;
-    return {
-      all: pool.length,
-      nonzero,
-      zero,
-    };
-  }, [
-    wallets,
-    searchQuery,
-    kindFilter,
-    typeFilter,
-    statusFilter,
-    creditLineFilter,
-    assigneeFilter,
-    isHouseContext,
-  ]);
-
-  const kindChipCounts = useMemo(() => {
-    const q = searchQuery;
-    const matchExceptKind = (w: WalletListItem) =>
-      walletMatchesSearch(w, q) &&
-      walletMatchesTypeFilter(w, typeFilter) &&
-      walletMatchesStatusFilter(w, statusFilter) &&
-      walletMatchesBalanceFilter(w, balanceFilter) &&
-      walletMatchesCreditLineFilter(w, creditLineFilter) &&
-      walletMatchesAssigneeFilter(w, assigneeFilter, isHouseContext);
-
-    const pool = wallets.filter(matchExceptKind);
-    return {
-      all: pool.length,
-      funding: pool.filter(
-        (w) => w.type === 'CASH' || w.type === 'DEBIT_CARD',
-      ).length,
-      credit: pool.filter((w) => isCreditType(w.type)).length,
-    };
-  }, [
-    wallets,
-    searchQuery,
-    typeFilter,
-    statusFilter,
-    balanceFilter,
-    creditLineFilter,
-    assigneeFilter,
-    isHouseContext,
-  ]);
-
-  const assigneeChipCounts = useMemo(() => {
-    const q = searchQuery;
-    const matchExceptAssignee = (w: WalletListItem) =>
-      walletMatchesSearch(w, q) &&
-      walletMatchesKindFilter(w, kindFilter) &&
-      walletMatchesTypeFilter(w, typeFilter) &&
-      walletMatchesStatusFilter(w, statusFilter) &&
-      walletMatchesBalanceFilter(w, balanceFilter) &&
-      walletMatchesCreditLineFilter(w, creditLineFilter);
-
-    const pool = wallets.filter(matchExceptAssignee);
-    const byMember: Record<number, number> = {};
-    for (const m of houseMembers) {
-      byMember[m.id] = pool.filter((w) => w.assignee_user_id === m.id).length;
-    }
-    return {
-      all: pool.length,
-      unassigned: pool.filter((w) => w.assignee_user_id == null).length,
-      byMember,
-    };
-  }, [
-    wallets,
-    houseMembers,
-    searchQuery,
-    kindFilter,
-    typeFilter,
-    statusFilter,
-    balanceFilter,
-    creditLineFilter,
-  ]);
+  }, [wallets, searchQuery]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -718,22 +573,22 @@ export default function WalletsPageClient() {
   }, []);
 
   useLayoutEffect(() => {
-    const s = parseStoredFilters();
-    if (s) {
-      if (s.typeFilter != null) setTypeFilter(s.typeFilter);
-      if (s.statusFilter != null) setStatusFilter(s.statusFilter);
-      if (s.balanceFilter != null) setBalanceFilter(s.balanceFilter);
-      if (s.creditLineFilter != null) setCreditLineFilter(s.creditLineFilter);
-      if (s.sortKey != null) setSortKey(s.sortKey);
-      if (s.sortDir != null) setSortDir(s.sortDir);
-      if (s.kindFilter != null) setKindFilter(s.kindFilter);
-      if (s.assigneeFilter != null) setAssigneeFilter(s.assigneeFilter);
-    }
-    setFiltersReady(true);
-  }, []);
+    if (!ownerKey) return;
+    const stored = parseStoredFilters(ownerKey) ?? {};
+    setTypeFilter(stored.typeFilter ?? TYPE_FILTER_ALL);
+    setStatusFilter(stored.statusFilter ?? STATUS_FILTER_ALL);
+    setBalanceFilter(stored.balanceFilter ?? BALANCE_FILTER_ALL);
+    setCreditLineFilter(stored.creditLineFilter ?? 'all');
+    setSortKey(stored.sortKey ?? 'name');
+    setSortDir(stored.sortDir ?? 'asc');
+    setKindFilter(stored.kindFilter ?? 'all');
+    setAssigneeFilter(stored.assigneeFilter ?? ASSIGNEE_FILTER_ALL);
+    setFiltersOwner(ownerKey);
+  }, [ownerKey]);
 
   useEffect(() => {
-    if (!filtersReady) return;
+    // Until the filters on screen belong to this owner, saving would mix two owners.
+    if (!ownerKey || filtersOwner !== ownerKey) return;
     try {
       const payload: StoredWalletListFilters = {
         typeFilter,
@@ -745,12 +600,13 @@ export default function WalletsPageClient() {
         kindFilter,
         assigneeFilter,
       };
-      localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(filtersStorageKey(ownerKey), JSON.stringify(payload));
     } catch {
       /* ignore quota / private mode */
     }
   }, [
-    filtersReady,
+    filtersOwner,
+    ownerKey,
     typeFilter,
     statusFilter,
     balanceFilter,
@@ -802,7 +658,7 @@ export default function WalletsPageClient() {
         if (!soft) {
           setLoading(true);
         }
-        setError(null);
+        setLoadFailed(false);
         const data = await clientReadFromApi<WalletListItem[]>(
           '/api/wallets',
           context,
@@ -826,9 +682,7 @@ export default function WalletsPageClient() {
         }
       } catch (err) {
         if (shownContextRef.current !== context) return;
-        setError(
-          err instanceof Error ? err.message : 'Error al cargar las billeteras',
-        );
+        setLoadFailed(true);
         setLoading(false);
         if (options?.rethrow) throw err;
       }
@@ -864,7 +718,7 @@ export default function WalletsPageClient() {
         temporary_credit_limit: data.temporary_credit_limit ?? null,
         type: data.type,
         provider_icon_key: data.provider_icon_key ?? null,
-        active: data.active || true,
+        active: data.active ?? true,
         include_in_liquidity: data.include_in_liquidity ?? true,
         cutoff_day: data.cutoff_day || null,
         due_day: data.due_day || null,
@@ -876,19 +730,19 @@ export default function WalletsPageClient() {
         assignee_user_id: data.assignee_user_id ?? null,
       };
 
+      let created: unknown;
       if (isCreditType(data.type)) {
-        await createCreditCard(payload, context);
+        created = await createCreditCard(payload, context);
         toast.success('Tarjeta creada');
       } else {
-        await createWallet(payload, context);
+        created = await createWallet(payload, context);
         toast.success('Billetera creada');
       }
       await fetchWallets();
+      setCreatedWalletId((created as { id?: number } | null)?.id ?? null);
       setCreateDialogOpen(false);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Error al crear';
-      setFormError(message);
+      setFormError(walletErrorMessage(err, 'No se pudo guardar. Intenta de nuevo.'));
       throw err;
     }
   };
@@ -961,310 +815,195 @@ export default function WalletsPageClient() {
   return (
     <DirectionalTransition>
     <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Billeteras">
-    <div className="space-y-4">
+    <div className="space-y-5">
       <ToolbarFiltersPortal>
-        <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                    <Select
-                      value={sortKey}
-                      onValueChange={(v) => setSortKey(v as SortKey)}
-                      onOpenChange={handleFiltersSelectOpenChange}
-                    >
-                      <SelectTrigger
-                        className="w-full sm:w-[200px]"
-                        aria-label="Ordenar por"
-                      >
-                        <SelectValue placeholder="Ordenar por" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="name">Nombre</SelectItem>
-                        <SelectItem value="amount">Saldo o deuda</SelectItem>
-                        <SelectItem value="available">Disponible</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-9 w-9 shrink-0"
-                          onClick={handleToggleSortDir}
-                          aria-label={
-                            sortDir === 'asc'
-                              ? 'Orden ascendente; cambiar a descendente'
-                              : 'Orden descendente; cambiar a ascendente'
-                          }
-                        >
-                          {sortDir === 'asc' ? (
-                            <ArrowDownAZ className="h-4 w-4" data-icon="inline-start" />
-                          ) : (
-                            <ArrowDownZA className="h-4 w-4" data-icon="inline-start" />
-                          )}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {sortDir === 'asc'
-                          ? 'Ascendente (tocar para descendente)'
-                          : 'Descendente (tocar para ascendente)'}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <Select
+              value={sortKey}
+              onValueChange={(v) => setSortKey(v as SortKey)}
+              onOpenChange={handleFiltersSelectOpenChange}
+            >
+              <SelectTrigger
+                className="w-full min-w-0 flex-1 data-[size=default]:h-11 sm:max-w-56 sm:data-[size=default]:h-9"
+                aria-label="Ordenar por"
+              >
+                <SelectValue placeholder="Ordenar por" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="name">Nombre</SelectItem>
+                <SelectItem value="amount">Saldo o deuda</SelectItem>
+                <SelectItem value="available">Disponible</SelectItem>
+              </SelectContent>
+            </Select>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0 sm:size-9"
+                  onClick={handleToggleSortDir}
+                  aria-label={
+                    sortDir === 'asc'
+                      ? 'Orden ascendente; cambiar a descendente'
+                      : 'Orden descendente; cambiar a ascendente'
+                  }
+                >
+                  {sortDir === 'asc' ? (
+                    <ArrowDownAZ className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <ArrowDownZA className="h-4 w-4" aria-hidden />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {sortDir === 'asc' ? 'Ascendente' : 'Descendente'}
+              </TooltipContent>
+            </Tooltip>
+          </div>
 
-                <div>
-                  <p className="mb-1.5 eyebrow text-muted-foreground">
-                    Atajos
-                  </p>
-                  <ScrollFadeChipRow
-                    mode="group"
-                    ariaLabel="Atajos de filtro rápido"
-                  >
-                    <Button
-                      type="button"
-                      variant={
-                        presetTarjetasConDeudaActive ? 'default' : 'outline'
-                      }
-                      size="sm"
-                      className="h-8 shrink-0 rounded-full px-3 text-xs font-medium"
-                      onClick={applyPresetTarjetasConDeuda}
-                    >
-                      <Zap className="mr-1 h-3.5 w-3.5 shrink-0"  data-icon="inline-start" />
-                      TC con deuda
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={
-                        presetLiquidezEfectivoActive ? 'default' : 'outline'
-                      }
-                      size="sm"
-                      className="h-8 shrink-0 rounded-full px-3 text-xs font-medium"
-                      onClick={applyPresetLiquidezEfectivo}
-                    >
-                      <Zap className="mr-1 h-3.5 w-3.5 shrink-0"  data-icon="inline-start" />
-                      Liquidez (efectivo)
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={
-                        presetCupoNegativoActive ? 'default' : 'outline'
-                      }
-                      size="sm"
-                      className="h-8 shrink-0 rounded-full px-3 text-xs font-medium"
-                      onClick={applyPresetCupoNegativo}
-                    >
-                      <Zap className="mr-1 h-3.5 w-3.5 shrink-0"  data-icon="inline-start" />
-                      Cupo en rojo
-                    </Button>
-                  </ScrollFadeChipRow>
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    Combinan varios filtros de una vez; no borran tu búsqueda por
-                    nombre.
-                  </p>
-                </div>
+          <FilterChipGroup
+            label="Atajos"
+            hint="Combinan varios filtros de una vez; no borran tu búsqueda por nombre."
+          >
+            <FilterChip selected={presetTarjetasConDeudaActive} onClick={applyPresetTarjetasConDeuda}>
+              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Tarjetas con deuda
+            </FilterChip>
+            <FilterChip selected={presetLiquidezEfectivoActive} onClick={applyPresetLiquidezEfectivo}>
+              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Liquidez (efectivo)
+            </FilterChip>
+            <FilterChip selected={presetCupoNegativoActive} onClick={applyPresetCupoNegativo}>
+              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Sin crédito disponible
+            </FilterChip>
+          </FilterChipGroup>
 
-                <div>
-                  <p className="mb-1.5 eyebrow text-muted-foreground">
-                    Ámbito
-                  </p>
-                  <ScrollFadeChipRow ariaLabel="Filtrar por efectivo o tarjetas">
-                    {KIND_FILTER_CHIPS.map(({ value: v, label }) => {
-                      const selected = kindFilter === v;
-                      const count =
-                        v === 'all'
-                          ? kindChipCounts.all
-                          : v === 'funding'
-                            ? kindChipCounts.funding
-                        : kindChipCounts.credit;
-                      return (
-                        <FilterChip key={v} selected={selected} count={count} onClick={() => handleKindFilterChange(v)}>
-                          {label}
-                        </FilterChip>
-                      );
-                    })}
-                  </ScrollFadeChipRow>
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    Si eliges un tipo concreto abajo, el ámbito vuelve a «Todas».
-                  </p>
-                </div>
+          <FilterChipGroup
+            label="Ámbito"
+            hint="Si eliges un tipo concreto abajo, el ámbito vuelve a «Todas»."
+          >
+            {KIND_FILTER_CHIPS.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={kindFilter === value}
+                count={chipCounts.kind(value)}
+                onClick={() => handleKindFilterChange(value)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </FilterChipGroup>
 
-                <div>
-                  <p className="mb-1.5 eyebrow text-muted-foreground">
-                    Estado
-                  </p>
-                  <ScrollFadeChipRow ariaLabel="Filtrar por estado">
-                    {STATUS_FILTER_CHIPS.map(({ value: v, label }) => {
-                      const selected = statusFilter === v;
-                      const count =
-                        v === STATUS_FILTER_ALL
-                          ? statusChipCounts.all
-                          : v === 'active'
-                            ? statusChipCounts.active
-                            : statusChipCounts.inactive;
-                      return (
-                        <FilterChip key={v} selected={selected} count={count} onClick={() => setStatusFilter(v)}>
-                          {label}
-                        </FilterChip>
-                      );
-                    })}
-                  </ScrollFadeChipRow>
-                </div>
+          <FilterChipGroup label="Estado">
+            {STATUS_FILTER_CHIPS.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={statusFilter === value}
+                count={chipCounts.status(value)}
+                onClick={() => setStatusFilter(value)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </FilterChipGroup>
 
-                {isHouseContext ? (
-                  <div>
-                    <p className="mb-1.5 eyebrow text-muted-foreground">
-                      Asignado a
-                    </p>
-                    <ScrollFadeChipRow ariaLabel="Filtrar por asignación">
-                      <FilterChip
-                        selected={assigneeFilter === ASSIGNEE_FILTER_ALL}
-                        count={assigneeChipCounts.all}
-                        onClick={() => setAssigneeFilter(ASSIGNEE_FILTER_ALL)}
-                      >
-                        Todas
-                      </FilterChip>
-                      <FilterChip
-                        selected={assigneeFilter === 'unassigned'}
-                        count={assigneeChipCounts.unassigned}
-                        onClick={() => setAssigneeFilter('unassigned')}
-                      >
-                        Sin asignar
-                      </FilterChip>
-                      {houseMembers.map((m) => {
-                        const selected = assigneeFilter === m.id;
-                        const count = assigneeChipCounts.byMember[m.id] ?? 0;
-                        return (
-                          <FilterChip key={m.id} selected={selected} count={count} className="max-w-[200px] truncate" onClick={() => setAssigneeFilter(m.id)}>
-                          {m.name}
-                        </FilterChip>
-                        );
-                      })}
-                    </ScrollFadeChipRow>
-                    <p className="mt-1 text-caption text-muted-foreground">
-                      Solo en contexto casa: billeteras compartidas o asignadas a
-                      un miembro.
-                    </p>
-                  </div>
-                ) : null}
+          {isHouseContext ? (
+            <FilterChipGroup label="Asignada a">
+              <FilterChip
+                selected={assigneeFilter === ASSIGNEE_FILTER_ALL}
+                count={chipCounts.assignee(ASSIGNEE_FILTER_ALL)}
+                onClick={() => setAssigneeFilter(ASSIGNEE_FILTER_ALL)}
+              >
+                Todas
+              </FilterChip>
+              <FilterChip
+                selected={assigneeFilter === 'unassigned'}
+                count={chipCounts.assignee('unassigned')}
+                onClick={() => setAssigneeFilter('unassigned')}
+              >
+                Sin asignar
+              </FilterChip>
+              {houseMembers.map((m) => (
+                <FilterChip
+                  key={m.id}
+                  selected={assigneeFilter === m.id}
+                  count={chipCounts.assignee(m.id)}
+                  onClick={() => setAssigneeFilter(m.id)}
+                >
+                  <span className="max-w-40 truncate">{m.name}</span>
+                </FilterChip>
+              ))}
+            </FilterChipGroup>
+          ) : null}
 
-                <div>
-                  <p className="mb-1.5 eyebrow text-muted-foreground">
-                    Tipo
-                  </p>
-                  <ScrollFadeChipRow ariaLabel="Filtrar por tipo de billetera">
-                    {TYPE_FILTER_CHIPS.map(({ value: v, label }) => {
-                      const selected = typeFilter === v;
-                      const count =
-                        v === TYPE_FILTER_ALL
-                          ? typeChipCounts.all
-                          : typeChipCounts[
-                              v as keyof typeof typeChipCounts
-                            ] ?? 0;
-                      return (
-                        <FilterChip key={v} selected={selected} count={count} onClick={() => handleTypeFilterChange(v)}>
-                          {label}
-                        </FilterChip>
-                      );
-                    })}
-                  </ScrollFadeChipRow>
-                </div>
+          <FilterChipGroup label="Tipo">
+            {TYPE_FILTER_CHIPS.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={typeFilter === value}
+                count={chipCounts.type(value)}
+                onClick={() => handleTypeFilterChange(value)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </FilterChipGroup>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <p className="mb-1.5 eyebrow text-muted-foreground">
-                      Monto registrado
-                    </p>
-                    <ScrollFadeChipRow ariaLabel="Filtrar por monto en libros">
-                      {BALANCE_FILTER_CHIPS.map(({ value: v, label }) => {
-                        const selected = balanceFilter === v;
-                        const count =
-                          v === BALANCE_FILTER_ALL
-                            ? balanceChipCounts.all
-                            : v === 'nonzero'
-                              ? balanceChipCounts.nonzero
-                              : balanceChipCounts.zero;
-                        return (
-                          <FilterChip key={v} selected={selected} count={count} onClick={() => setBalanceFilter(v)}>
-                          {label}
-                        </FilterChip>
-                        );
-                      })}
-                    </ScrollFadeChipRow>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <DropdownMenu onOpenChange={handleFiltersSelectOpenChange}>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="h-9 gap-1.5"
-                          aria-label="Filtros de línea de crédito para tarjetas"
-                        >
-                          <ListFilter className="h-4 w-4" data-icon="inline-start" />
-                          <span className="hidden sm:inline">Tarjetas</span>
-                          <span className="sm:hidden">TC</span>
-                          {creditLineFilter !== 'all' ? (
-                            <Badge
-                              variant="secondary"
-                              className="h-5 min-w-5 justify-center rounded-full px-1.5 text-caption"
-                            >
-                              1
-                            </Badge>
-                          ) : null}
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-64">
-                        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                          Línea de crédito (solo tarjetas)
-                        </DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuRadioGroup
-                          value={creditLineFilter}
-                          onValueChange={(val) =>
-                            setCreditLineFilter(val as CreditLineFilterValue)
-                          }
-                        >
-                          {CREDIT_LINE_OPTIONS.map((opt) => (
-                            <DropdownMenuRadioItem
-                              key={opt.value}
-                              value={opt.value}
-                            >
-                              {opt.label}
-                            </DropdownMenuRadioItem>
-                          ))}
-                        </DropdownMenuRadioGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    {hasActiveFilters ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-9 shrink-0 text-muted-foreground"
-                        onClick={handleClearFilters}
-                        aria-label="Limpiar filtros de billeteras"
-                      >
-                        Limpiar filtros
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
+          <FilterChipGroup label="Monto registrado">
+            {BALANCE_FILTER_CHIPS.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={balanceFilter === value}
+                count={chipCounts.balance(value)}
+                onClick={() => setBalanceFilter(value)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </FilterChipGroup>
+
+          <FilterChipGroup
+            label="Línea de crédito"
+            hint="Solo aplica a tarjetas de crédito y departamentales."
+          >
+            {CREDIT_LINE_CHIPS.map(({ value, label }) => (
+              <FilterChip
+                key={value}
+                selected={creditLineFilter === value}
+                count={chipCounts.creditLine(value)}
+                onClick={() => setCreditLineFilter(value)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </FilterChipGroup>
+
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 self-start px-3 text-primary-text sm:h-9"
+              onClick={handleClearFilters}
+            >
+              Limpiar filtros
+            </Button>
+          ) : null}
         </div>
       </ToolbarFiltersPortal>
 
       <div className="relative z-0">
-      {error ? (
+      {loadFailed && wallets.length > 0 ? (
         <ErrorBanner className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{error}</span>
+            <span>No se pudieron actualizar las billeteras.</span>
             <Button
               type="button"
               variant="ghost"
-              className="h-8 shrink-0 text-status-overdue hover:text-status-overdue"
-              onClick={() => {
-                void fetchWallets();
-              }}
+              className="h-11 shrink-0 text-status-overdue hover:text-status-overdue sm:h-9"
+              onClick={() => void fetchWallets()}
             >
               Reintentar
             </Button>
@@ -1277,7 +1016,14 @@ export default function WalletsPageClient() {
             <SkeletonExit>
               <WalletsListSkeleton />
             </SkeletonExit>
-          ) : error && wallets.length === 0 ? null : (
+          ) : loadFailed && wallets.length === 0 ? (
+            <PageState
+              kind="error"
+              title="No se pudieron cargar tus billeteras"
+              description="Revisa tu conexión e intenta de nuevo."
+              onRetry={() => void fetchWallets()}
+            />
+          ) : (
             <ContentEnter>
               {wallets.length === 0 ? (
                 <WalletsFirstEmptyState onCreate={openCreateDialog} />
@@ -1285,21 +1031,18 @@ export default function WalletsPageClient() {
                 <div
                   className={
                     isMobile
-                      ? 'mx-auto w-full min-w-0 max-w-3xl space-y-8'
+                      ? 'mx-auto w-full min-w-0 max-w-3xl'
                       : 'w-full min-w-0'
                   }
                 >
                   {displayWallets.length === 0 ? (
-                    error ? null : (
-                      <EmptyState
-                        message="Ninguna billetera coincide con los filtros."
-                        action={{
-                          label: 'Limpiar filtros',
-                          onClick: handleClearFilters,
-                          variant: 'outline',
-                        }}
-                      />
-                    )
+                    <PageState
+                      kind="empty"
+                      icon={SearchX}
+                      title="Ninguna billetera coincide"
+                      description="Quita algún filtro o cambia la búsqueda."
+                      action={{ label: 'Limpiar filtros', onClick: handleClearFilters }}
+                    />
                   ) : isMobile ? (
                     <WalletFlowSection
                       title="Billeteras"
@@ -1307,6 +1050,7 @@ export default function WalletsPageClient() {
                       wallets={displayWallets}
                       ownerQueryString={ownerQueryString}
                       attention={attentionItems}
+                      focusId={createdWalletId}
                       onWalletDeleted={() => fetchWallets({ soft: true })}
                       {...flowActions}
                     />

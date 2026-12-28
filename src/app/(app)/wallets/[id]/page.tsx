@@ -1,11 +1,12 @@
 'use client';
 
-import EmptyState from '@/components/EmptyState';
-import { ErrorBanner } from '@/components/error-banner';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   startTransition,
   ViewTransition,
@@ -57,7 +58,11 @@ import {
   useRegisterToolbarActions,
   type ToolbarOverflowItem,
 } from '@/context/toolbar-actions-context';
-import { buildOwnerQuery, clientFetchFromApi } from '@/lib/api/client-fetch';
+import {
+  buildOwnerQuery,
+  clientFetchFromApi,
+  type ClientApiError,
+} from '@/lib/api/client-fetch';
 import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { getCreditCardPaymentPlan, createCreditCardPayment, updateCreditCard } from '@/lib/api/credit-cards';
 import { getPaymentMethodOptions, updateWallet } from '@/lib/api/wallets';
@@ -74,7 +79,11 @@ import {
   buildWalletPeriodAnalytics,
   estimateWalletRunwayDays,
 } from '@/lib/finance/wallet-period-analytics';
-import { formatMonthHeading, todayCalendarDate } from '@/lib/calendar-dates';
+import {
+  formatMonthHeading,
+  formatMonthInPhrase,
+  todayCalendarDate,
+} from '@/lib/calendar-dates';
 import { cn } from '@/lib/utils';
 import { parseWalletProviderIconKey } from '@/lib/wallet-provider-icons';
 import type {
@@ -85,11 +94,10 @@ import type { CreditCardPaymentPlanView, PaymentMethodOption } from '@/types/cat
 import type { PaymentMethodType } from '@/domain/payment-method';
 import {
   WalletDetailTabsList,
-  WalletHeroZone,
-  WalletPeriodWorkspaceShell,
   WalletPeriodSummary,
   WalletVisualHero,
 } from '@/components/wallets/WalletDetailSections';
+import { walletErrorMessage } from '@/components/wallets/wallet-error-copy';
 import { WalletMovementsFeed } from '@/components/wallets/WalletMovementFeed';
 import { WalletPeriodAnalyticsPanels } from '@/components/wallets/WalletPeriodAnalyticsPanels';
 
@@ -118,16 +126,14 @@ type WalletDetailTab = 'resumen' | 'movimientos' | 'compromisos';
 
 const WalletDetailSkeleton = ({ walletId }: { walletId: number }) => (
   <DirectionalTransition>
-    <div className="space-y-0">
-      <div className="relative -mx-4 space-y-5 px-4 pb-2 sm:-mx-0 sm:pb-3">
-        <ViewTransition
-          name={walletCardViewTransitionName(walletId)}
-          share="morph"
-          default="none"
-        >
-          <WalletCardVtPlaceholder walletId={walletId} variant="funding" />
-        </ViewTransition>
-      </div>
+    <div className="space-y-5">
+      <ViewTransition
+        name={walletCardViewTransitionName(walletId)}
+        share="morph"
+        default="none"
+      >
+        <WalletCardVtPlaceholder walletId={walletId} variant="funding" />
+      </ViewTransition>
       <WalletDetailBodySkeleton />
     </div>
   </DirectionalTransition>
@@ -148,8 +154,9 @@ export default function WalletDetailPage() {
   const [heroLoading, setHeroLoading] = useState(
     () => !hasWalletVtStash(walletId) && seedWalletDetail(walletId, null) == null,
   );
-  const [bodyLoading, setBodyLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [walletError, setWalletError] = useState<'error' | 'not-found' | null>(null);
+  /** Range (`from..to`) whose movements could not be loaded. */
+  const [failedRange, setFailedRange] = useState<string | null>(null);
   const [range, setRange] = useState<{ from: string; to: string }>(() => {
     const qFrom = searchParams.get('from');
     const qTo = searchParams.get('to');
@@ -214,13 +221,13 @@ export default function WalletDetailPage() {
   const loadWallet = useCallback(async (): Promise<WalletDetail | null> => {
     if (context.id === 0) return null;
     if (!Number.isFinite(walletId)) {
-      setError('Billetera inválida');
+      setWalletError('not-found');
       setHeroLoading(false);
       return null;
     }
     try {
       // Keep stashed/seeded hero visible — don't flip back to a full-page skeleton.
-      setError(null);
+      setWalletError(null);
       const warmKey = walletDetailWarmKey(walletId, context);
       const warmed = await takeWarmed<WalletDetail>(warmKey);
       const detail =
@@ -231,8 +238,7 @@ export default function WalletDetailPage() {
           context,
         ));
       if (detail.type === 'GOAL') {
-        setWallet(detail);
-        setHeroLoading(false);
+        // A goal has its own page: keep the skeleton until it opens.
         const qs = searchParams.toString();
         router.replace(`/settings/metas/${walletId}${qs ? `?${qs}` : ''}`);
         return null;
@@ -244,18 +250,21 @@ export default function WalletDetailPage() {
       });
       return detail;
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Error al cargar la billetera',
-      );
+      const status = (err as ClientApiError).status;
+      setWalletError(status === 404 || status === 400 ? 'not-found' : 'error');
       setHeroLoading(false);
       return null;
     }
   }, [context, walletId, router, searchParams]);
 
+  /** The range on screen: a late answer for another one is dropped. */
+  const shownRangeRef = useRef('');
+  const rangeKey = `${range.from}..${range.to}`;
   const loadMovements = useCallback(async (options?: { silent?: boolean }) => {
     if (context.id === 0 || !Number.isFinite(walletId)) return;
+    shownRangeRef.current = rangeKey;
     try {
-      if (!options?.silent) setBodyLoading(true);
+      if (!options?.silent) setFailedRange(null);
       const warmKey = walletMovementsWarmKey(
         walletId,
         range.from,
@@ -270,15 +279,15 @@ export default function WalletDetailPage() {
           undefined,
           context,
         ));
+      if (shownRangeRef.current !== rangeKey) return;
       setData(movements);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Error al cargar movimientos',
-      );
-    } finally {
-      setBodyLoading(false);
+      setFailedRange(null);
+    } catch {
+      if (shownRangeRef.current !== rangeKey) return;
+      if (options?.silent) toast.error('No se pudieron actualizar los movimientos');
+      else setFailedRange(rangeKey);
     }
-  }, [context, walletId, range.from, range.to]);
+  }, [context, walletId, range.from, range.to, rangeKey]);
 
   const loadSecondary = useCallback(
     async (detail: WalletDetail) => {
@@ -544,9 +553,7 @@ export default function WalletDetailPage() {
         setEditOpen(false);
         await loadData();
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Error al actualizar';
-        setEditError(message);
+        setEditError(walletErrorMessage(err, 'No se pudo guardar. Intenta de nuevo.'));
         throw err;
       }
     },
@@ -556,6 +563,10 @@ export default function WalletDetailPage() {
   const rangeLabel = useMemo(() => {
     const { year, monthIdx } = parseYearMonth(range.from);
     return formatMonthHeading(monthIdx + 1, year);
+  }, [range.from]);
+  const rangePhrase = useMemo(() => {
+    const { year, monthIdx } = parseYearMonth(range.from);
+    return formatMonthInPhrase(monthIdx + 1, year);
   }, [range.from]);
 
   const analytics = useMemo(
@@ -672,120 +683,154 @@ export default function WalletDetailPage() {
     return <WalletDetailSkeleton walletId={walletId} />;
   }
 
-  if ((error && !wallet && !stashReady) || (!wallet && !stashReady)) {
-    return (
-      <ErrorBanner>{error ?? 'No se pudo cargar la billetera'}</ErrorBanner>
+  if (walletError === 'not-found' || (!wallet && !stashReady) || (walletError && !wallet)) {
+    return walletError === 'not-found' ? (
+      <PageState
+        kind="not-found"
+        title="No encontramos esta billetera"
+        description="Puede que se haya eliminado o que sea de otra casa."
+        action={{ label: 'Ver billeteras', href: `/wallets${ownerQueryString}` }}
+      />
+    ) : (
+      <PageState
+        kind="error"
+        title="No se pudo cargar la billetera"
+        description="Revisa tu conexión e intenta de nuevo."
+        onRetry={() => {
+          setHeroLoading(true);
+          void loadData();
+        }}
+        action={{ label: 'Ver billeteras', href: `/wallets${ownerQueryString}` }}
+      />
     );
   }
 
-  const bodyPending = bodyLoading || !data;
+  const dataMatchesRange =
+    data != null && data.range.from === range.from && data.range.to === range.to;
+  const movementsFailed = !dataMatchesRange && failedRange === rangeKey;
+  /** The figures on hand belong to the month shown before. */
+  const figuresPending = !dataMatchesRange && !movementsFailed;
 
   return (
     <DirectionalTransition>
-    <div className="relative">
-      <WalletHeroZone>
-        <ViewTransition
-          name={walletCardViewTransitionName(walletId)}
-          share="morph"
-          default="none"
-        >
-          {wallet ? (
-            <WalletVisualHero wallet={wallet} />
-          ) : (
-            <WalletCardVtPlaceholder walletId={walletId} variant="funding" />
-          )}
-        </ViewTransition>
-      </WalletHeroZone>
+    <div className="space-y-5">
+      <ViewTransition
+        name={walletCardViewTransitionName(walletId)}
+        share="morph"
+        default="none"
+      >
+        {wallet ? (
+          <WalletVisualHero wallet={wallet} />
+        ) : (
+          <WalletCardVtPlaceholder walletId={walletId} variant="funding" />
+        )}
+      </ViewTransition>
 
-      <div className="relative">
-      {bodyPending || !wallet ? (
+      {!wallet || (!data && !movementsFailed) ? (
         <WalletDetailBodySkeleton />
       ) : (
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => setActiveTab(value as WalletDetailTab)}
-      >
-        <WalletPeriodWorkspaceShell
-          chrome={
-            <>
-              <WalletPeriodSummary
-                rangeLabel={rangeLabel}
-                isCurrentMonth={isCurrentMonth}
-                currentBalance={wallet.amount}
-                inflow={data.totals.inflow}
-                outflow={data.totals.outflow}
-                net={data.totals.net}
-                movementCount={data.movements.length}
-                averageDailyOutflow={analytics.averageDailyOutflow}
-                runwayDays={runwayDays}
-                onPrevious={handlePrevMonth}
-                onNext={handleNextMonth}
-                onResetToToday={handleResetToToday}
-              />
-              <div className="mt-4">
-                <WalletDetailTabsList
-                  options={[
-                    { value: 'resumen', label: 'Resumen' },
-                    { value: 'movimientos', label: 'Movimientos' },
-                    { value: 'compromisos', label: 'Compromisos' },
-                  ]}
-                />
-              </div>
-            </>
-          }
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as WalletDetailTab)}
+          className="space-y-5"
         >
+          <WalletPeriodSummary
+            rangeLabel={rangeLabel}
+            isCurrentMonth={isCurrentMonth}
+            currentBalance={wallet.amount}
+            totals={movementsFailed || !data ? null : data.totals}
+            pending={figuresPending}
+            movementCount={data?.movements.length ?? 0}
+            averageDailyOutflow={analytics.averageDailyOutflow}
+            runwayDays={dataMatchesRange ? runwayDays : null}
+            onPrevious={handlePrevMonth}
+            onNext={handleNextMonth}
+            onResetToToday={handleResetToToday}
+          />
+          <WalletDetailTabsList
+            options={[
+              { value: 'resumen', label: 'Resumen' },
+              { value: 'movimientos', label: 'Movimientos' },
+              { value: 'compromisos', label: 'Compromisos' },
+            ]}
+          />
           {/* From lg, Resumen stays in the layout and sets the height; the other tabs fill it. */}
-          <div className="relative min-w-0">
           <div
             className={cn(
-              activeTab !== 'resumen' &&
-                'invisible max-lg:h-0 max-lg:overflow-hidden',
+              'relative min-w-0 transition-opacity',
+              figuresPending && 'pointer-events-none opacity-40',
             )}
+            aria-busy={figuresPending || undefined}
           >
-            <WalletPeriodAnalyticsPanels
-              analytics={analytics}
-              rangeLabel={rangeLabel}
-              active={activeTab === 'resumen'}
-            />
-          </div>
+            {movementsFailed && activeTab !== 'compromisos' ? (
+              <GlassCard as="div">
+                <PageState
+                  kind="error"
+                  inCard
+                  title={`No se pudieron cargar los movimientos de ${rangePhrase}`}
+                  description="Revisa tu conexión e intenta de nuevo."
+                  onRetry={() => void loadMovements()}
+                />
+              </GlassCard>
+            ) : null}
+            {movementsFailed ? null : (
+              <div
+                className={cn(
+                  activeTab !== 'resumen' &&
+                    'invisible max-lg:h-0 max-lg:overflow-hidden',
+                )}
+              >
+                <WalletPeriodAnalyticsPanels
+                  analytics={analytics}
+                  rangePhrase={rangePhrase}
+                  active={activeTab === 'resumen'}
+                />
+              </div>
+            )}
 
-          <TabsContent value="movimientos" className="mt-0 lg:absolute lg:inset-0">
-            <WalletMovementsFeed
-              movements={data.movements}
-              ownerQueryString={ownerQueryString}
-              canRegister={canImport}
-              onAddTransaction={handleOpenExpense}
-            />
-          </TabsContent>
+            {movementsFailed || !data ? null : (
+              <TabsContent value="movimientos" className="mt-0 lg:absolute lg:inset-0">
+                <WalletMovementsFeed
+                  movements={data.movements}
+                  ownerQueryString={ownerQueryString}
+                  canRegister={canImport}
+                  onAddTransaction={handleOpenExpense}
+                />
+              </TabsContent>
+            )}
 
-          <TabsContent
-            value="compromisos"
-            className="mt-0 lg:absolute lg:inset-0 lg:overflow-y-auto"
-          >
-            <RevealGroup className="contents">
-              <RevealItem className="peer space-y-4 empty:hidden">
-                {isCreditWallet ? (
-                  <CreditCardPlannedPaymentSection
-                    walletId={walletId}
-                    items={paymentPlanItems}
-                    onPlanUpdated={loadData}
-                    onPayCard={handleOpenPlanPayment}
+            <TabsContent
+              value="compromisos"
+              className={cn(
+                'mt-0',
+                !movementsFailed && 'lg:absolute lg:inset-0 lg:overflow-y-auto',
+              )}
+            >
+              <RevealGroup className="contents">
+                <RevealItem className="peer space-y-5 empty:hidden">
+                  {isCreditWallet ? (
+                    <CreditCardPlannedPaymentSection
+                      walletId={walletId}
+                      items={paymentPlanItems}
+                      onPlanUpdated={loadData}
+                      onPayCard={handleOpenPlanPayment}
+                    />
+                  ) : null}
+                  <LinkedLoansCard walletId={walletId} />
+                </RevealItem>
+                <GlassCard as="div" className="hidden peer-empty:block">
+                  <PageState
+                    kind="empty"
+                    inCard
+                    title="Sin compromisos"
+                    description="Aquí verás los préstamos ligados a esta billetera."
                   />
-                ) : null}
-                <LinkedLoansCard walletId={walletId} />
-              </RevealItem>
-              <EmptyState
-                message="Sin compromisos"
-                description="Aquí verás los préstamos ligados a esta billetera."
-                className="hidden peer-empty:flex lg:h-full"
-              />
-            </RevealGroup>
-          </TabsContent>
+                </GlassCard>
+              </RevealGroup>
+            </TabsContent>
           </div>
-        </WalletPeriodWorkspaceShell>
-      </Tabs>
+        </Tabs>
       )}
-      </div>
 
       {canImport ? (
         <AddTransactionDialog

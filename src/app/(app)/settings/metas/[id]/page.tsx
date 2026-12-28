@@ -1,36 +1,31 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Archive,
   ArrowLeftRight,
-  Check,
-  CheckCircle2,
-  Clock,
-  Coins,
-  Lightbulb,
   Pencil,
   Plus,
   RotateCcw,
   SlidersHorizontal,
-  Target,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import WalletForm from '@/components/WalletForm';
-import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
-import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
-import WalletTransferDialog from '@/components/wallets/WalletTransferDialog';
-import WalletQuickIncomeDialog from '@/components/wallets/WalletQuickIncomeDialog';
-import { WalletMovementsFeed } from '@/components/wallets/WalletMovementFeed';
-import { SectionHeader } from '@/components/section-header';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
+import { StatusChip } from '@/components/glass/StatusChip';
+import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
+import { CurrencyTicker } from '@/components/motion/number-ticker';
+import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
+import { DetailPeriodNav } from '@/components/wallets/DetailPeriodNav';
+import { GoalIcon, GoalProgress } from '@/components/wallets/GoalProgress';
+import { GoalDetailSkeleton } from '@/components/wallets/GoalSkeletons';
+import { goalView } from '@/components/wallets/goal-view';
+import { useGoalActions } from '@/components/wallets/use-goal-actions';
+import { WalletMovementsFeed } from '@/components/wallets/WalletMovementFeed';
 import { useFinanceContext } from '@/context/finance-context';
-import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import {
   useRegisterToolbarActions,
   type ToolbarOverflowItem,
@@ -38,43 +33,37 @@ import {
 import {
   buildOwnerQuery,
   clientFetchFromApi,
+  type ClientApiError,
 } from '@/lib/api/client-fetch';
 import {
-  deleteWallet,
-  updateWallet,
-  updateWalletStatus,
-} from '@/lib/api/wallets';
-import { computeGoalMetrics, GOAL_STATUS_LABEL } from '@/lib/finance/goal-metrics';
-import {
-  getGoalActiveCardStyle,
-  getGoalOverdueCardStyle,
-  goalCardShellClass,
-  goalMetricInkClass,
-  goalMetricPanelClass,
-  goalProgressFillClass,
-  goalProgressTrackClass,
-  goalSolidIconClass,
-  goalStatusBadgeClass,
-  goalTipStripClass,
-  resolveGoalVisualStyle,
-} from '@/components/wallets/goal-status-styles';
-import { CurrencyTicker } from '@/components/motion/number-ticker';
-
-import { todayCalendarDate, formatDisplayDate } from '@/lib/calendar-dates';
-import { cn, formatCurrency } from '@/lib/utils';
-import type { WalletFormValues } from '@/schemas/wallet.schema';
+  formatMonthHeading,
+  formatMonthInPhrase,
+  todayCalendarDate,
+} from '@/lib/calendar-dates';
+import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
+import { formatCurrency } from '@/lib/utils';
 import type { WalletListItem } from '@/types/catalog';
-import type {
-  WalletDetail,
-  WalletMovementsResponse,
-} from '@/types/wallet-movements';
+import type { WalletDetail, WalletMovementsResponse } from '@/types/wallet-movements';
 
-const firstDayOfMonth = (year: number, monthIdx: number): string =>
-  `${year}-${String(monthIdx + 1).padStart(2, '0')}-01`;
+/** `YYYY-MM` */
+type MonthKey = string;
 
-const lastDayOfMonth = (year: number, monthIdx: number): string => {
-  const last = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
-  return `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
+const currentMonth = (): MonthKey => todayCalendarDate().slice(0, 7);
+
+const splitMonth = (key: MonthKey) => {
+  const [year, month] = key.split('-').map(Number);
+  return { year, month };
+};
+
+const shiftMonth = (key: MonthKey, by: number): MonthKey => {
+  const { year, month } = splitMonth(key);
+  return new Date(Date.UTC(year, month - 1 + by, 1)).toISOString().slice(0, 7);
+};
+
+const monthRange = (key: MonthKey) => {
+  const { year, month } = splitMonth(key);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { from: `${key}-01`, to: `${key}-${lastDay}` };
 };
 
 export default function MetaDetailPage() {
@@ -85,577 +74,299 @@ export default function MetaDetailPage() {
   const ownerQs = buildOwnerQuery(context).toString();
   const listHref = `/settings/metas${ownerQs ? `?${ownerQs}` : ''}`;
 
-  const [wallet, setWallet] = useState<WalletDetail | null>(null);
-  const [allWallets, setAllWallets] = useState<WalletListItem[]>([]);
-  const [movements, setMovements] = useState<WalletMovementsResponse | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [editOpen, setEditOpen] = useState(false);
-  const [incomeOpen, setIncomeOpen] = useState(false);
-  const [transferOpen, setTransferOpen] = useState(false);
-  const [balanceOpen, setBalanceOpen] = useState(false);
-  const [completeOpen, setCompleteOpen] = useState(false);
-  const [pendingComplete, setPendingComplete] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [goal, setGoal] = useState<WalletDetail | null>(null);
+  const [loadError, setLoadError] = useState<'not-found' | 'error' | null>(null);
+  const [wallets, setWallets] = useState<WalletListItem[]>([]);
 
-  const load = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!context || !Number.isFinite(id)) return;
-    if (!opts?.silent) setLoading(true);
+  const [month, setMonth] = useState<MonthKey>(currentMonth);
+  const [movements, setMovements] = useState<{
+    month: MonthKey;
+    rows: WalletMovementsResponse['movements'];
+  } | null>(null);
+  const [failedMonth, setFailedMonth] = useState<MonthKey | null>(null);
+
+  /** Only the newest request may write: the owner can change while one is on its way. */
+  const goalRequestRef = useRef(0);
+  const movementsRequestRef = useRef(0);
+
+  const loadGoal = useCallback(async () => {
+    // The owner is not known yet; the effect runs again once it is.
+    if (context.id === 0) return;
+    const request = ++goalRequestRef.current;
+    setLoadError(null);
+    setGoal(null);
+    if (!Number.isFinite(id)) {
+      setLoadError('not-found');
+      return;
+    }
     try {
-      const today = todayCalendarDate();
-      const [y, m] = today.split('-').map(Number);
-      const from = firstDayOfMonth(y, m - 1);
-      const to = lastDayOfMonth(y, m - 1);
-      const [detail, list, mov] = await Promise.all([
-        clientFetchFromApi<WalletDetail>(
-          `/api/wallets/${id}`,
-          undefined,
-          context,
-        ),
-        clientFetchFromApi<WalletListItem[]>(
-          '/api/wallets',
-          undefined,
-          context,
-        ),
-        clientFetchFromApi<WalletMovementsResponse>(
-          `/api/wallets/${id}/movements?from=${from}&to=${to}`,
-          undefined,
-          context,
-        ),
-      ]);
+      const detail = await clientFetchFromApi<WalletDetail>(
+        `/api/wallets/${id}`,
+        undefined,
+        context,
+      );
+      if (request !== goalRequestRef.current) return;
       if (detail.type !== 'GOAL') {
-        toast.error('Esta billetera no es una meta');
-        setWallet(null);
+        const qs = buildOwnerQuery(context).toString();
+        router.replace(`/wallets/${id}${qs ? `?${qs}` : ''}`);
         return;
       }
-      setWallet(detail);
-      setAllWallets(list);
-      setMovements(mov);
-    } catch {
-      toast.error('No se pudo cargar la meta');
-      setWallet(null);
-    } finally {
-      if (!opts?.silent) setLoading(false);
+      setGoal(detail);
+    } catch (err) {
+      if (request !== goalRequestRef.current) return;
+      const { status } = err as ClientApiError;
+      setLoadError(status === 404 || status === 400 ? 'not-found' : 'error');
     }
-  }, [context, id]);
+  }, [context, id, router]);
+
+  /** Only transfers need the other wallets, so a failure does not touch the page. */
+  const loadWallets = useCallback(async () => {
+    if (context.id === 0) return null;
+    try {
+      const list = await clientFetchFromApi<WalletListItem[]>(
+        '/api/wallets',
+        undefined,
+        context,
+      );
+      setWallets(list);
+      return list;
+    } catch {
+      return null;
+    }
+  }, [context]);
+
+  const loadMovements = useCallback(async () => {
+    if (context.id === 0 || !Number.isFinite(id)) return;
+    const request = ++movementsRequestRef.current;
+    const { from, to } = monthRange(month);
+    setFailedMonth(null);
+    try {
+      const answer = await clientFetchFromApi<WalletMovementsResponse>(
+        `/api/wallets/${id}/movements?from=${from}&to=${to}`,
+        undefined,
+        context,
+      );
+      if (request !== movementsRequestRef.current) return;
+      setMovements({ month, rows: answer.movements });
+    } catch {
+      if (request === movementsRequestRef.current) setFailedMonth(month);
+    }
+  }, [context, id, month]);
+
+  /** Keeps the goal on screen; a failure only says so. */
+  const refresh = useCallback(async () => {
+    const request = ++goalRequestRef.current;
+    const [detail, list] = await Promise.all([
+      clientFetchFromApi<WalletDetail>(`/api/wallets/${id}`, undefined, context).catch(
+        () => null,
+      ),
+      loadWallets(),
+      loadMovements(),
+    ]);
+    if (request !== goalRequestRef.current) return null;
+    if (!detail || !list) toast.error('No se pudo actualizar la meta');
+    if (detail) setGoal(detail);
+    return list;
+  }, [context, id, loadWallets, loadMovements]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads again when the owner changes
+    void loadGoal();
+    void loadWallets();
+  }, [loadGoal, loadWallets]);
 
-  const metrics = useMemo(() => {
-    if (!wallet) return null;
-    return computeGoalMetrics({
-      amount: wallet.amount,
-      goal_amount: wallet.goal_amount,
-      goal_due_date: wallet.goal_due_date,
-      created_at: wallet.created_at,
-      active: wallet.active,
-    });
-  }, [wallet]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads again when the month changes
+    void loadMovements();
+  }, [loadMovements]);
 
-  const goalFlags = useMemo(() => {
-    if (!wallet || !metrics) {
-      return {
-        isFunded: false,
-        visual: null as ReturnType<typeof resolveGoalVisualStyle> | null,
-        isFinishedVisual: false,
-        isArchived: false,
-        canSaveAndArchive: false,
-        canTransfer: false,
-      };
-    }
-    const isFunded =
-      metrics.goalAmount > 0 && wallet.amount >= metrics.goalAmount;
-    const visual = resolveGoalVisualStyle(metrics.status, isFunded);
-    const isArchived = metrics.status === 'archived';
-    return {
-      isFunded,
-      visual,
-      isFinishedVisual: visual === 'finished',
-      isArchived,
-      canSaveAndArchive:
-        (metrics.status === 'active' || metrics.status === 'overdue') &&
-        !isFunded,
-      canTransfer: !isArchived && wallet.amount > 0,
-    };
-  }, [wallet, metrics]);
+  const goToList = useCallback(() => router.push(listHref), [router, listHref]);
+  const { actions, dialogs } = useGoalActions({
+    context,
+    wallets,
+    reload: refresh,
+    onDeleted: goToList,
+  });
 
-  const {
-    visual,
-    isFinishedVisual,
-    isArchived,
-    canSaveAndArchive,
-    canTransfer,
-  } = goalFlags;
+  const handlePullRefresh = useCallback(async () => {
+    await refresh();
+  }, [refresh]);
 
-  const handleOpenIncome = useCallback(() => setIncomeOpen(true), []);
-  const handleOpenTransfer = useCallback(() => setTransferOpen(true), []);
-  const handleOpenBalance = useCallback(() => setBalanceOpen(true), []);
-  const handleOpenEdit = useCallback(() => {
-    setFormError(null);
-    setEditOpen(true);
-  }, []);
-  const handleOpenComplete = useCallback(() => setCompleteOpen(true), []);
-  const handleOpenDelete = useCallback(() => setDeleteOpen(true), []);
-
-  const finishComplete = useCallback(async () => {
-    if (!wallet) return;
-    try {
-      await updateWalletStatus(wallet.id, false, context);
-      toast.success('Meta archivada');
-      setPendingComplete(false);
-      await load({ silent: true });
-    } catch {
-      toast.error('No se pudo archivar la meta');
-    }
-  }, [wallet, context, load]);
-
-  const handleRestore = useCallback(async () => {
-    if (!wallet) return;
-    try {
-      await updateWalletStatus(wallet.id, true, context);
-      toast.success('Meta restaurada');
-      await load({ silent: true });
-    } catch {
-      toast.error('No se pudo restaurar la meta');
-    }
-  }, [wallet, context, load]);
-
-  const primaryActionIcon = useMemo(
-    () => <Plus data-icon="inline-start" />,
-    [],
-  );
+  const view = useMemo(() => (goal ? goalView(goal) : null), [goal]);
 
   const overflowItems = useMemo((): ToolbarOverflowItem[] => {
-    if (!wallet || !metrics) return [];
-    const items: ToolbarOverflowItem[] = [];
-
-    if (isArchived) {
-      items.push({
-        key: 'restore',
-        label: 'Restaurar',
-        onClick: () => {
-          void handleRestore();
-        },
-        icon: <RotateCcw data-icon="inline-start" />,
-      });
-      items.push({
-        key: 'delete',
-        label: 'Eliminar',
-        onClick: handleOpenDelete,
-        icon: <Trash2 data-icon="inline-start" />,
-        destructive: true,
-      });
-      return items;
-    }
-
-    if (canTransfer) {
-      items.push({
-        key: 'transfer',
-        label: 'Transferir',
-        onClick: handleOpenTransfer,
-        icon: <ArrowLeftRight data-icon="inline-start" />,
-      });
-    }
-
-    if (canSaveAndArchive) {
-      items.push(
+    if (!goal || !view) return [];
+    const remove: ToolbarOverflowItem = {
+      key: 'delete',
+      label: 'Eliminar',
+      onClick: () => actions.remove(goal),
+      icon: <Trash2 data-icon="inline-start" />,
+      destructive: true,
+    };
+    if (view.state === 'archived') {
+      return [
         {
-          key: 'adjust',
-          label: 'Ajustar',
-          onClick: handleOpenBalance,
-          icon: <SlidersHorizontal data-icon="inline-start" />,
+          key: 'restore',
+          label: 'Restaurar',
+          onClick: () => actions.restore(goal),
+          icon: <RotateCcw data-icon="inline-start" />,
         },
-        {
-          key: 'complete',
-          label: 'Archivar',
-          onClick: handleOpenComplete,
-          icon: <CheckCircle2 data-icon="inline-start" />,
-        },
-      );
+        remove,
+      ];
     }
+    return [
+      ...(view.canTransfer
+        ? [
+          {
+            key: 'transfer',
+            label: 'Transferir',
+            onClick: () => actions.transfer(goal),
+            icon: <ArrowLeftRight data-icon="inline-start" />,
+          },
+        ]
+        : []),
+      {
+        key: 'adjust',
+        label: 'Ajustar',
+        onClick: () => actions.adjust(goal),
+        icon: <SlidersHorizontal data-icon="inline-start" />,
+      },
+      {
+        key: 'edit',
+        label: 'Editar',
+        onClick: () => actions.edit(goal),
+        icon: <Pencil data-icon="inline-start" />,
+      },
+      {
+        key: 'archive',
+        label: 'Archivar',
+        onClick: () => actions.archive(goal),
+        icon: <Archive data-icon="inline-start" />,
+      },
+      remove,
+    ];
+  }, [goal, view, actions]);
 
-    items.push({
-      key: 'edit',
-      label: 'Editar',
-      onClick: handleOpenEdit,
-      icon: <Pencil data-icon="inline-start" />,
-    });
+  const openSave = useCallback(() => {
+    if (goal) actions.save(goal);
+  }, [goal, actions]);
 
-    return items;
-  }, [
-    wallet,
-    metrics,
-    isArchived,
-    canTransfer,
-    canSaveAndArchive,
-    handleRestore,
-    handleOpenDelete,
-    handleOpenTransfer,
-    handleOpenBalance,
-    handleOpenComplete,
-    handleOpenEdit,
-  ]);
+  const primaryActionIcon = useMemo(() => <Plus data-icon="inline-start" />, []);
 
   useRegisterToolbarActions({
     primaryAction:
-      wallet && canSaveAndArchive
+      goal && view?.canSave
         ? {
-            label: PAGE_CREATE_ACTION.goalSave.label,
-            onClick: handleOpenIncome,
-            icon: primaryActionIcon,
-          }
+          label: PAGE_CREATE_ACTION.goalSave.label,
+          onClick: openSave,
+          icon: primaryActionIcon,
+        }
         : null,
     overflow: overflowItems.length > 0 ? { items: overflowItems } : null,
   });
 
-  const handleEdit = async (data: WalletFormValues) => {
-    if (!context || !wallet) return;
-    setFormError(null);
-    try {
-      await updateWallet(
-        wallet.id,
-        { ...data, type: 'GOAL', include_in_liquidity: false },
-        context,
-      );
-      toast.success('Meta actualizada');
-      setEditOpen(false);
-      await load({ silent: true });
-    } catch {
-      setFormError('No se pudo actualizar');
-      throw new Error('update failed');
-    }
-  };
-
-  const handleComplete = () => {
-    if (!wallet) return;
-    setCompleteOpen(false);
-    if (wallet.amount > 0) {
-      setPendingComplete(true);
-      setTransferOpen(true);
-      return;
-    }
-    void finishComplete();
-  };
-
-  const handleDelete = async () => {
-    if (!context || !wallet) return;
-    try {
-      await deleteWallet(wallet.id, context);
-      toast.success('Meta eliminada');
-      setDeleteOpen(false);
-      router.push(listHref);
-    } catch {
-      toast.error('No se pudo eliminar la meta');
-    }
-  };
-
-  if (loading) {
+  if (loadError) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-48 w-full rounded-xl" />
-      </div>
+      <PageState
+        kind={loadError}
+        title={loadError === 'error' ? 'No se pudo cargar la meta' : 'No encontramos esta meta'}
+        description={
+          loadError === 'error'
+            ? 'Revisa tu conexión e intenta de nuevo.'
+            : 'Puede que se haya eliminado o que sea de otra cuenta.'
+        }
+        onRetry={loadError === 'error' ? () => void loadGoal() : undefined}
+        action={{ label: 'Ver metas', href: listHref }}
+      />
     );
   }
 
-  if (!wallet || !metrics || !visual) {
-    return (
-      <div className="py-10 text-center">
-        <p className="text-muted-foreground">Meta no encontrada</p>
-        <Button asChild variant="ghost" className="mt-3">
-          <Link href={listHref}>Volver a Metas</Link>
-        </Button>
-      </div>
-    );
-  }
+  if (!goal || !view) return <GoalDetailSkeleton />;
 
-  const tipRounded = Math.round(metrics.monthlyTip * 100) / 100;
-  const savedPct = Math.round(metrics.savedProgress * 100);
-  const { status } = metrics;
-
-  const daysLabel = isArchived
-    ? 'Archivada'
-    : status === 'overdue'
-      ? 'Fecha límite vencida'
-      : metrics.daysLeft === 1
-        ? '1 día restante'
-        : `${metrics.daysLeft} días restantes`;
-
-  const StatusIcon =
-    status === 'archived'
-      ? Archive
-      : status === 'overdue'
-        ? Clock
-        : isFinishedVisual
-          ? Check
-          : Target;
-  const statusIconStroke = isFinishedVisual || status === 'archived' ? 2.5 : 2.25;
-
-  const summaryCardStyle =
-    visual === 'muted'
-      ? getGoalOverdueCardStyle()
-      : visual === 'active'
-        ? getGoalActiveCardStyle()
-        : undefined;
+  const { year, month: monthNumber } = splitMonth(month);
+  const isCurrentMonth = month === currentMonth();
+  const shownMovements = movements?.month === month ? movements.rows : null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex min-w-0 items-center gap-2">
-        <div
-          className={cn(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-            goalSolidIconClass(visual),
-          )}
-          aria-hidden
-        >
-          <StatusIcon className="h-4 w-4" strokeWidth={statusIconStroke} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <SectionHeader title={wallet.name} titleClassName="truncate text-title" />
-          <p className="text-xs text-muted-foreground">
-            {wallet.goal_due_date
-              ? formatDisplayDate(wallet.goal_due_date)
-              : 'Sin fecha límite'}
-          </p>
-        </div>
-        {status !== 'active' || isFinishedVisual ? (
-          <Badge variant="secondary" className={cn(goalStatusBadgeClass(visual))}>
-            {isFinishedVisual
-              ? GOAL_STATUS_LABEL.achieved
-              : GOAL_STATUS_LABEL[status]}
-          </Badge>
-        ) : null}
-      </div>
-
-      <section
-        className={cn(
-          'rounded-xl border p-4 shadow-sm',
-          goalCardShellClass(visual),
-        )}
-        style={summaryCardStyle}
-      >
-        <div className={goalMetricPanelClass(visual)}>
-          {isFinishedVisual ? (
-            <>
-              <p
-                className={cn(
-                  'text-center text-lg font-semibold tracking-tight sm:text-xl',
-                  goalMetricInkClass(visual),
-                )}
-              >
-                ¡Meta completada!
-              </p>
-              <p className="mt-1.5 text-center text-sm text-muted-foreground">
-                Ahorrado{' '}
-                <span
-                  className={cn(
-                    'font-sans font-semibold tabular-nums',
-                    goalMetricInkClass(visual),
-                  )}
-                >
-                  {formatCurrency(wallet.amount)}
-                </span>{' '}
-                de{' '}
-                <span
-                  className={cn(
-                    'font-sans font-semibold tabular-nums',
-                    goalMetricInkClass(visual),
-                  )}
-                >
-                  {formatCurrency(metrics.goalAmount)}
-                </span>
-              </p>
-            </>
-          ) : (
-            <>
-              <p
-                className={cn(
-                  'text-center font-sans text-3xl font-semibold tabular-nums tracking-tight',
-                  goalMetricInkClass(visual),
-                )}
-              >
-                <CurrencyTicker value={metrics.remaining} />
-              </p>
-              <p className="mt-1 text-center text-sm text-muted-foreground">
-                Ahorrado{' '}
-                <span
-                  className={cn(
-                    'font-sans font-semibold tabular-nums',
-                    goalMetricInkClass(visual),
-                  )}
-                >
-                  {formatCurrency(wallet.amount)}
-                </span>{' '}
-                de{' '}
-                <span
-                  className={cn(
-                    'font-sans font-semibold tabular-nums',
-                    goalMetricInkClass(visual),
-                  )}
-                >
-                  {formatCurrency(metrics.goalAmount)}
-                </span>
-                <span className="text-muted-foreground/80"> · {daysLabel}</span>
-              </p>
-            </>
-          )}
-
-          <div className="mt-5 space-y-1.5">
-            <div
-              className={cn(
-                'relative h-2.5 w-full overflow-hidden rounded-full',
-                goalProgressTrackClass(visual),
-              )}
-            >
-              <div
-                className={cn(
-                  'absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out',
-                  goalProgressFillClass(visual),
-                )}
-                style={{
-                  width: `${isFinishedVisual ? 100 : savedPct}%`,
-                }}
-                aria-label={`${isFinishedVisual ? 100 : savedPct}% ahorrado`}
-              />
+    <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Meta">
+      <div className="space-y-5">
+        <GlassCard aria-label={goal.name} className="space-y-4">
+          <div className="flex items-start gap-2.5">
+            <GoalIcon view={view} />
+            <div className="min-w-0 flex-1">
+              <h2 className="line-clamp-2 break-words text-section" title={goal.name}>
+                {goal.name}
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">{view.dueText}</p>
             </div>
-            <p
-              className={cn(
-                'text-center text-xs font-semibold tabular-nums',
-                visual === 'active' || isFinishedVisual
-                  ? goalMetricInkClass(visual)
-                  : 'text-muted-foreground',
-              )}
-            >
-              {isFinishedVisual ? '100%' : `${savedPct}%`}
-            </p>
+            {view.chip ? <StatusChip tone="neutral">{view.chip}</StatusChip> : null}
           </div>
-        </div>
 
-        {canSaveAndArchive && tipRounded > 0 ? (
-          <div
-            className={cn(
-              'mt-4 flex items-start gap-2 rounded-lg px-3 py-2 text-sm',
-              goalTipStripClass(visual),
-            )}
-          >
-            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <p>
-              Deberías ahorrar{' '}
-              <span className="font-sans font-semibold tabular-nums">
-                {formatCurrency(tipRounded)}
-              </span>{' '}
-              este mes.
-            </p>
+          <GoalProgress
+            size="hero"
+            view={view}
+            saved={<CurrencyTicker value={goal.amount} />}
+            label={`Avance de ${goal.name}`}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/40 pt-3">
+            <p className="text-sm font-medium tabular-nums">{view.remainingText}</p>
+            {view.state === 'overdue' ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 rounded-xl md:h-9"
+                onClick={() => actions.edit(goal)}
+              >
+                Cambiar fecha
+              </Button>
+            ) : view.monthlyTip > 0 ? (
+              <p className="text-sm tabular-nums text-muted-foreground">
+                Ahorra {formatCurrency(view.monthlyTip)} este mes para llegar a tiempo.
+              </p>
+            ) : null}
           </div>
-        ) : null}
-      </section>
+        </GlassCard>
 
-      <section className="space-y-2">
-        <SectionHeader level={3} icon={Coins} title="Movimientos del mes" />
-        {movements ? (
+        <GlassCard title="Movimientos" subtitle="Los ajustes de saldo no aparecen aquí.">
+          <DetailPeriodNav
+            eyebrow={isCurrentMonth ? 'Mes actual' : 'Mes'}
+            label={formatMonthHeading(monthNumber, year)}
+            previousLabel="Mes anterior"
+            nextLabel="Mes siguiente"
+            resetLabel="Volver al mes actual"
+            canGoNext={!isCurrentMonth}
+            showReset={!isCurrentMonth}
+            onPrevious={() => setMonth((current) => shiftMonth(current, -1))}
+            onNext={() => setMonth((current) => shiftMonth(current, 1))}
+            onReset={() => setMonth(currentMonth())}
+          />
+        </GlassCard>
+
+        {failedMonth === month && !shownMovements ? (
+          <GlassCard aria-label="Movimientos">
+            <PageState
+              kind="error"
+              inCard
+              title={`No se pudieron cargar los movimientos de ${formatMonthInPhrase(monthNumber, year)}`}
+              description="Revisa tu conexión e intenta de nuevo."
+              onRetry={() => void loadMovements()}
+            />
+          </GlassCard>
+        ) : shownMovements ? (
           <WalletMovementsFeed
-            movements={movements.movements}
+            movements={shownMovements}
             ownerQueryString={ownerQs}
-            onAddTransaction={() => setIncomeOpen(true)}
-            addTransactionLabel="Agregar ingreso"
-            canRegister={canSaveAndArchive}
+            onAddTransaction={openSave}
+            addTransactionLabel={PAGE_CREATE_ACTION.goalSave.label}
+            canRegister={view.canSave}
           />
-        ) : null}
-      </section>
+        ) : (
+          <PanelCardSkeleton bodyClassName="h-40" />
+        )}
 
-      <WalletForm
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        onSave={handleEdit}
-        mode="edit"
-        allowedTypes={['GOAL']}
-        defaultValues={{
-          name: wallet.name,
-          amount: wallet.amount,
-          credit_limit: null,
-          temporary_credit_limit: null,
-          type: 'GOAL',
-          provider_icon_key: wallet.provider_icon_key as never,
-          active: wallet.active,
-          include_in_liquidity: false,
-          cutoff_day: null,
-          due_day: null,
-          goal_amount: wallet.goal_amount,
-          goal_due_date: wallet.goal_due_date,
-          assignee_user_id: wallet.assignee_user_id,
-        }}
-        error={formError}
-      />
-
-      {context ? (
-        <>
-          <WalletQuickIncomeDialog
-            open={incomeOpen}
-            onOpenChange={setIncomeOpen}
-            walletId={wallet.id}
-            walletName={wallet.name}
-            context={context}
-            onSuccess={() => load({ silent: true })}
-          />
-          <WalletTransferDialog
-            open={transferOpen}
-            onOpenChange={(open) => {
-              if (!open) {
-                setTransferOpen(false);
-                if (pendingComplete) void finishComplete();
-              } else {
-                setTransferOpen(true);
-              }
-            }}
-            wallets={allWallets}
-            defaultFromWalletId={wallet.id}
-            context={context}
-            onSuccess={() => load({ silent: true })}
-          />
-          <WalletBalanceDialog
-            open={balanceOpen}
-            onOpenChange={setBalanceOpen}
-            walletId={wallet.id}
-            walletName={wallet.name}
-            currentAmount={wallet.amount}
-            context={context}
-            onSuccess={() => load({ silent: true })}
-          />
-        </>
-      ) : null}
-
-      <ConfirmDeleteDialog
-        open={completeOpen}
-        onOpenChange={setCompleteOpen}
-        title="Archivar meta"
-        description={`Se marcará como archivada (inactiva).${
-          wallet.amount > 0
-            ? ' Después podrás transferir el saldo a otra billetera.'
-            : ''
-        }`}
-        itemName={wallet.name}
-        confirmLabel="Archivar"
-        loadingLabel="Archivando…"
-        tone="default"
-        onConfirm={handleComplete}
-      />
-
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title="Eliminar meta"
-        description={
-          wallet.amount > 0
-            ? `¿Eliminar esta meta? El saldo de ${formatCurrency(wallet.amount)} se perderá. Esta acción no se puede deshacer.`
-            : '¿Eliminar esta meta? Esta acción no se puede deshacer.'
-        }
-        itemName={wallet.name}
-        onConfirm={handleDelete}
-      />
-    </div>
+        {dialogs}
+      </div>
+    </MobilePullToRefresh>
   );
 }

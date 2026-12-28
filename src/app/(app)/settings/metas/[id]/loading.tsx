@@ -1,10 +1,10 @@
 import { SkeletonExit } from '@/components/view-transition/SuspenseReveal';
-import { DetailPageSkeleton } from '@/components/loading/page-skeletons';
+import { GoalDetailSkeleton } from '@/components/wallets/GoalSkeletons';
 
 export default function Loading() {
   return (
     <SkeletonExit>
-      <DetailPageSkeleton />
+      <GoalDetailSkeleton />
     </SkeletonExit>
   );
 }
