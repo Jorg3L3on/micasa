@@ -26,7 +26,6 @@ import { ensureBudgetPeriodsForMonth, loadCancelDays } from '@/lib/finance/budge
 import {
   endOfCalendarDay,
   formatCalendarDate,
-  startOfCalendarDay,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
 import { ANY_WALLET_LABEL } from '@/schemas/budget.schema';
