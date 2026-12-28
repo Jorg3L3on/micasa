@@ -46,6 +46,7 @@ vi.mock('@/lib/finance/budget-period.service', () => ({
   syncBudgetPeriodsAfterTemplateUpdate: mocks.syncBudgetPeriodsAfterTemplateUpdate,
   deleteFuturePeriods: mocks.deleteFuturePeriods,
   refreshFuturePeriodSnapshots: vi.fn(),
+  saveClosedPeriods: vi.fn(),
 }));
 
 const ownerFilter = { user_id: 1, house_id: null };

@@ -24,6 +24,7 @@ import {
 import { ensureBudgetPeriodsForMonth } from '@/lib/finance/budget-period.service';
 import {
   endOfCalendarDay,
+  formatCalendarDate,
   startOfCalendarDay,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
@@ -105,14 +106,71 @@ function followsCurrentSchedule({ budget, ...period }: BudgetPanelPeriod): boole
   return !start_date || !end_date || periodMatchesCalendarWindow(period, { start_date, end_date });
 }
 
+/** True for a period whose last day has passed, or from an earlier schedule. */
+const usesSavedAmounts = (period: BudgetPanelPeriod, todayYmd: string): boolean =>
+  formatCalendarDate(period.end_date) < todayYmd || !followsCurrentSchedule(period);
+
+type BudgetAllocationRow = BudgetPanelPeriod['budget']['allocations'][number];
+type Labels = {
+  categories: Map<number, BudgetAllocationRow['category']>;
+  wallets: Map<number, NonNullable<BudgetAllocationRow['wallet']>>;
+};
+
+/**
+ * Names and icons of every category and wallet the periods use. The ones only a
+ * closed period still has are read apart; a deleted one is not in the maps.
+ */
+async function loadLabels(
+  periods: BudgetPanelPeriod[],
+  ownerFilter: OwnerFilter,
+): Promise<Labels> {
+  const current = periods.flatMap((period) => period.budget.allocations);
+  const saved = periods.flatMap((period) => period.snapshot?.allocations ?? []);
+  const categories: Labels['categories'] = new Map(current.map((a) => [a.category_id, a.category]));
+  const wallets: Labels['wallets'] = new Map(
+    current.flatMap(({ wallet }) => (wallet ? [[wallet.id, wallet] as const] : [])),
+  );
+  const categoryIds = new Set(saved.map((a) => a.category_id).filter((id) => !categories.has(id)));
+  const walletIds = new Set(
+    saved.flatMap(({ wallet_id: id }) => (id == null || wallets.has(id) ? [] : [id])),
+  );
+  const [moreCategories, moreWallets] = await Promise.all([
+    categoryIds.size === 0
+      ? []
+      : prisma.category.findMany({
+          where: { ...ownerFilter, id: { in: [...categoryIds] } },
+          select: { id: true, name: true, icon: true },
+        }),
+    walletIds.size === 0
+      ? []
+      : prisma.wallet.findMany({
+          where: { ...ownerFilter, id: { in: [...walletIds] } },
+          select: {
+            id: true,
+            name: true,
+            provider_icon_key: true,
+            assignee: { select: { id: true, name: true } },
+          },
+        }),
+  ]);
+  for (const category of moreCategories) categories.set(category.id, category);
+  for (const wallet of moreWallets) wallets.set(wallet.id, wallet);
+  return { categories, wallets };
+}
+
 /**
  * What a period gives each category: the budget's own amounts, or the ones saved
- * with the period when it is from an earlier schedule (700 a quincena is not 700
- * a week).
+ * with the period once it closed or when it is from an earlier schedule (700 a
+ * quincena is not 700 a week). Names are the current ones; the saved name is for
+ * what was deleted since.
  */
-function periodAmounts(period: BudgetPanelPeriod): PeriodAmounts {
+function periodAmounts(
+  period: BudgetPanelPeriod,
+  labels: Labels,
+  todayYmd: string,
+): PeriodAmounts {
   const { budget, snapshot } = period;
-  if (!snapshot || followsCurrentSchedule(period)) {
+  if (!snapshot || !usesSavedAmounts(period, todayYmd)) {
     return {
       total: Number(budget.total_amount),
       allocations: budget.allocations.map((allocation) => ({
@@ -124,17 +182,21 @@ function periodAmounts(period: BudgetPanelPeriod): PeriodAmounts {
       })),
     };
   }
-  const walletById = new Map(budget.allocations.map((a) => [a.wallet_id, a.wallet]));
   return {
     total: Number(snapshot.total_amount),
-    allocations: snapshot.allocations.map((allocation) => ({
-      categoryId: allocation.category_id,
-      categoryName: allocation.category_name,
-      categoryIcon: allocation.category_icon,
-      ...walletDisplay(allocation.wallet_id, walletById.get(allocation.wallet_id) ?? null),
-      walletName: allocation.wallet_name,
-      amount: Number(allocation.allocated_amount),
-    })),
+    allocations: snapshot.allocations.map((allocation) => {
+      const category = labels.categories.get(allocation.category_id);
+      const wallet =
+        allocation.wallet_id == null ? null : labels.wallets.get(allocation.wallet_id);
+      return {
+        categoryId: allocation.category_id,
+        categoryName: category?.name ?? allocation.category_name,
+        categoryIcon: category ? category.icon : allocation.category_icon,
+        ...walletDisplay(allocation.wallet_id, wallet ?? null),
+        walletName: wallet?.name ?? allocation.wallet_name,
+        amount: Number(allocation.allocated_amount),
+      };
+    }),
   };
 }
 
@@ -198,7 +260,8 @@ async function getMonthlyBudgetPanelImpl(
   // Spend for every period overlapping either quincena in one batch (two
   // queries), then each scope merges its share in period order.
   const scopes = [firstFortnight, secondFortnight];
-  const amounts = periods.map(periodAmounts);
+  const labels = await loadLabels(periods, ownerFilter);
+  const amounts = periods.map((period) => periodAmounts(period, labels, todayYmd));
   const overlapsByScope = scopes.map((scope) => getCountedOverlaps(periods, scope));
   const requests: PeriodSpendRequest[] = [];
   const requestIndex = overlapsByScope.map((overlaps) =>

@@ -218,7 +218,7 @@ export type BudgetPeriodItem = {
   allocated_amount: number;
   /** Template amount; differs from allocated_amount when this quincena is adjusted. */
   template_amount?: number;
-  /** One-quincena adjustment (MIC-I19), current BIWEEKLY period only. */
+  /** One-quincena adjustment (MIC-I19), only on a period that is a whole quincena. */
   adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null } | null;
   spent_amount: number;
   remaining_amount: number;
@@ -233,17 +233,7 @@ export type BudgetHistoryGroup = {
   name: string;
   frequency: string;
   allocated_amount: number;
-  periods: Array<{
-    period_id: number;
-    name: string;
-    frequency: string;
-    start_date: string;
-    end_date: string;
-    allocated_amount: number;
-    spent_amount: number;
-    remaining_amount: number;
-    allocations: BudgetAllocationItem[];
-  }>;
+  periods: BudgetPeriodItem[];
 };
 
 export type WalletListItem = {
