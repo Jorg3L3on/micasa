@@ -184,6 +184,12 @@ const formatDayHeading = (ymd: string): string => {
   return `${weekday}, ${day} de ${formatMonthPhrase(month)}`;
 };
 
+/** "Pagos del 28 de diciembre" */
+const formatDaySheetTitle = (ymd: string): string => {
+  const { month, day } = parseYmdParts(ymd);
+  return `Pagos del ${day} de ${formatMonthPhrase(month)}`;
+};
+
 const formatFortnightTitle = (bounds: CalendarWindowBounds): string => {
   const ref = fortnightRefForWindow(bounds);
   const ordinal = ref.period === 'FIRST' ? '1ª' : '2ª';
@@ -292,11 +298,25 @@ const CALENDAR_ITEM_ICON: Record<PaymentsCalendarItemType, LucideIcon> = {
 const pluralDays = (days: number): string =>
   `${days} ${days === 1 ? 'día' : 'días'}`;
 
-const dayStatusLabel = (ymd: string, todayYmd: string): string => {
+/** "3 pagos pendientes, vencen mañana" */
+const dayStatusLabel = (
+  count: number,
+  ymd: string,
+  todayYmd: string,
+): string => {
   const daysLeft = daysBetweenYmd(todayYmd, ymd);
-  if (daysLeft < 0) return `Vencido · hace ${pluralDays(-daysLeft)}`;
-  if (daysLeft === 0) return 'Vence hoy';
-  return `En ${pluralDays(daysLeft)}`;
+  const one = count === 1;
+  const payments = one ? '1 pago pendiente' : `${count} pagos pendientes`;
+  if (daysLeft < 0) {
+    return `${payments}, ${one ? 'venció' : 'vencieron'} hace ${pluralDays(-daysLeft)}`;
+  }
+  const when =
+    daysLeft === 0
+      ? 'hoy'
+      : daysLeft === 1
+        ? 'mañana'
+        : `en ${pluralDays(daysLeft)}`;
+  return `${payments}, ${one ? 'vence' : 'vencen'} ${when}`;
 };
 
 /** Largest known amounts first; unknown amounts last. */
@@ -330,13 +350,12 @@ const DaySheetBody = ({
           style={{ backgroundColor: URGENCY_HEX[urgency] ?? GLASS_DOT_COLOR }}
           aria-hidden
         />
-        {dayStatusLabel(ymd, todayYmd)} · {items.length} pendiente
-        {items.length === 1 ? '' : 's'}
+        {dayStatusLabel(items.length, ymd, todayYmd)}
       </OverlayHint>
 
       <div className={OVERLAY_GROUPED_CARD_CLASS}>
         <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
-          <span className="text-sm text-muted-foreground">Total del día</span>
+          <span className="text-sm text-muted-foreground">Total por pagar</span>
           <Money value={total} size="row" tone="neutral" />
         </div>
         {sortedItems.map((item) => {
@@ -352,7 +371,7 @@ const DaySheetBody = ({
                   <Money value={item.amount} size="row" tone="neutral" />
                 ) : (
                   <span className="text-sm text-muted-foreground">
-                    Sin monto
+                    Falta el monto
                   </span>
                 )
               }
@@ -363,9 +382,14 @@ const DaySheetBody = ({
 
       {hasUnknownAmount ? (
         <OverlayHint>
-          Algunos montos aún no se conocen y no suman al total.
+          El total no incluye los pagos a los que les falta el monto.
         </OverlayHint>
       ) : null}
+
+      <OverlayHint>
+        Aquí solo consultas. Para registrar un pago, búscalo en el Panel, en
+        «Gastos de la quincena».
+      </OverlayHint>
     </div>
   );
 };
@@ -1016,7 +1040,7 @@ export const MonthlyPaymentsCalendar = ({
 
       {opensDaySheet ? (
         <p className="text-center text-caption text-muted-foreground">
-          Toca un día para ver sus pagos
+          Toca un día con puntos para ver qué falta pagar
         </p>
       ) : null}
 
@@ -1041,8 +1065,8 @@ export const MonthlyPaymentsCalendar = ({
       <ResponsiveOverlay
         open={sheetOpen && opensDaySheet}
         onOpenChange={setSheetOpen}
-        title={formatDayHeading(selectedYmd)}
-        description="Pagos pendientes del día seleccionado."
+        title={formatDaySheetTitle(selectedYmd)}
+        description="Lo que falta pagar ese día."
         dismissLabel="Cerrar"
       >
         <DaySheetBody ymd={selectedYmd} items={dayItems} todayYmd={todayYmd} />

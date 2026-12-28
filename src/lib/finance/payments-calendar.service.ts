@@ -26,10 +26,10 @@ import type {
 
 const TYPE_LABEL: Record<PaymentsCalendarItemType, string> = {
   revolving: 'Tarjeta',
-  msi: 'Cuota',
+  msi: 'Cuota de tarjeta',
   loan: 'Préstamo',
   expense: 'Gasto',
-  template: 'Plantilla',
+  template: 'Gasto fijo',
 };
 
 const FUNDING_WALLET_TYPES: PaymentMethodType[] = [

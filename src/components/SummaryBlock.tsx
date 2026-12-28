@@ -2,7 +2,9 @@
 
 import EmptyState from '@/components/EmptyState';
 import { useState, type ReactNode } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
+import { StatusChip } from '@/components/glass/StatusChip';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
@@ -20,13 +22,8 @@ import {
   FortnightAccountMetrics,
   FortnightSummaryHero,
 } from '@/components/monthly/FortnightSummaryHero';
-import {
-  MONTHLY_LIQUID_PANEL_CLASS,
-  PANEL_INSET_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
-import { Badge } from '@/components/ui/badge';
 import { NumberTicker } from '@/components/motion/number-ticker';
-import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
+import type { StatusTone } from '@/lib/status-tone';
 import { getFortnightCommitmentBar } from '@/components/monthly/fortnight-income-commitment';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { WalletPaymentMethodTypeIcon } from '@/components/wallets/WalletPaymentMethodTypeIcon';
@@ -200,9 +197,9 @@ export default function SummaryBlock({
     cashCommitted,
     budgetRemaining,
   );
-  const commitmentBadge: { label: string; tone: 'success' | 'pending' | 'expense' } =
+  const commitmentBadge: { label: string; tone: StatusTone } =
     commitmentPercent > 100
-      ? { label: `${commitmentPercent - 100}% arriba`, tone: 'expense' }
+      ? { label: `${commitmentPercent - 100}% arriba`, tone: 'overdue' }
       : commitmentPercent >= 85
         ? { label: 'Ajustado', tone: 'pending' }
         : { label: 'Holgado', tone: 'success' };
@@ -220,43 +217,35 @@ export default function SummaryBlock({
         fundingLiquidity={fundingNetVsPendingExpense}
       />
     ) : null}
-    <Card
-      className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'gap-0 py-0')}
-      role="region"
+    <GlassCard
       aria-label={headerMeta?.title ?? 'Resumen de la quincena'}
+      icon={TrendingUp}
+      title="Compromiso de la quincena"
+      subtitle={
+        hasIncome
+          ? `De ${formatCurrency(tenemos)} de ingreso${
+              budgetRemaining > 0
+                ? ` · incluye ${formatCurrency(budgetRemaining)} de presupuesto`
+                : ''
+            }`
+          : 'Sin ingreso registrado'
+      }
+      actions={
+        hasIncome ? (
+          <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <NumberTicker
+              value={commitmentPercent}
+              suffix="%"
+              className="text-2xl font-semibold leading-none tabular-nums text-foreground"
+            />
+            <StatusChip tone={commitmentBadge.tone}>
+              {commitmentBadge.label}
+            </StatusChip>
+          </div>
+        ) : undefined
+      }
     >
-      <CardContent className="space-y-3 p-3 sm:space-y-4 sm:p-4">
-        <SectionHeader
-          icon={TrendingUp}
-          title="Compromiso de la quincena"
-          subtitle={
-            hasIncome
-              ? `De ${formatCurrency(tenemos)} de ingreso${
-                  budgetRemaining > 0
-                    ? ` · incluye ${formatCurrency(budgetRemaining)} de presupuesto`
-                    : ''
-                }`
-              : 'Sin ingreso registrado'
-          }
-          actions={hasIncome ? (
-            <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
-              <NumberTicker
-                value={commitmentPercent}
-                suffix="%"
-                className="text-2xl font-semibold leading-none tabular-nums text-foreground"
-              />
-              <Badge
-                variant="outline"
-                className={cn(
-                  'h-5 rounded-full border-transparent px-2 text-caption font-semibold',
-                  STATUS_SOFT_CLASS[commitmentBadge.tone],
-                )}
-              >
-                {commitmentBadge.label}
-              </Badge>
-            </div>
-          ) : undefined}
-        />
+      <div className="space-y-3 sm:space-y-4">
         {hasIncome || comprometidoEfectivo > 0 ? (
         <FortnightSummaryHero
           periodIncome={tenemos}
@@ -314,8 +303,8 @@ export default function SummaryBlock({
               <div className="xl:hidden">{budgetDesglose}</div>
             ) : null}
 
-            <div
-              className={cn(PANEL_INSET_CLASS, 'px-3 py-2.5')}
+            <GlassInset
+              className="px-3 py-2.5"
               role="region"
               aria-label="Desglose de ingresos"
             >
@@ -401,11 +390,11 @@ export default function SummaryBlock({
                     ))}
                   </div>
                 )}
-            </div>
+            </GlassInset>
 
             {fundingLiquidityApplies ? (
-              <div
-                className={cn(PANEL_INSET_CLASS, 'px-3 py-2.5')}
+              <GlassInset
+                className="px-3 py-2.5"
                 role="region"
                 aria-label="Desglose de liquidez actual"
               >
@@ -552,7 +541,7 @@ export default function SummaryBlock({
                     />
                   </div>
                 </div>
-              </div>
+              </GlassInset>
             ) : null}
           </div>
               ),
@@ -568,8 +557,8 @@ export default function SummaryBlock({
             description: 'text-foreground',
           }}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </GlassCard>
     </>
   );
 }
