@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   Pencil,
   Plus,
+  Receipt,
   RotateCcw,
   SlidersHorizontal,
   Trash2,
@@ -286,18 +287,20 @@ export default function MetaDetailPage() {
   const { year, month: monthNumber } = splitMonth(month);
   const isCurrentMonth = month === currentMonth();
   const shownMovements = movements?.month === month ? movements.rows : null;
+  const hasFailed = failedMonth === month && !shownMovements;
 
   return (
     <MobilePullToRefresh onRefresh={handlePullRefresh} ariaLabel="Meta">
       <div className="space-y-5">
-        <GlassCard aria-label={goal.name} className="space-y-4">
+        <GlassCard aria-label={goal.name} className="space-y-3">
+          {/* Metrics of `SectionHeader`, whose icon pill cannot carry the state color. */}
           <div className="flex items-start gap-2.5">
             <GoalIcon view={view} />
-            <div className="min-w-0 flex-1">
-              <h2 className="line-clamp-2 break-words text-section" title={goal.name}>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <h2 className="line-clamp-2 break-words text-section text-foreground" title={goal.name}>
                 {goal.name}
               </h2>
-              <p className="mt-1 text-xs text-muted-foreground">{view.dueText}</p>
+              <p className="mt-1.5 text-caption leading-snug text-muted-foreground">{view.dueText}</p>
             </div>
             {view.chip ? <StatusChip tone="neutral">{view.chip}</StatusChip> : null}
           </div>
@@ -328,7 +331,11 @@ export default function MetaDetailPage() {
           </div>
         </GlassCard>
 
-        <GlassCard title="Movimientos" subtitle="Los ajustes de saldo no aparecen aquí.">
+        <GlassCard
+          icon={Receipt}
+          title="Movimientos"
+          subtitle="Los ajustes de saldo no aparecen aquí."
+        >
           <DetailPeriodNav
             eyebrow={isCurrentMonth ? 'Mes actual' : 'Mes'}
             label={formatMonthHeading(monthNumber, year)}
@@ -341,10 +348,7 @@ export default function MetaDetailPage() {
             onNext={() => setMonth((current) => shiftMonth(current, 1))}
             onReset={() => setMonth(currentMonth())}
           />
-        </GlassCard>
-
-        {failedMonth === month && !shownMovements ? (
-          <GlassCard aria-label="Movimientos">
+          {hasFailed ? (
             <PageState
               kind="error"
               inCard
@@ -352,8 +356,22 @@ export default function MetaDetailPage() {
               description="Revisa tu conexión e intenta de nuevo."
               onRetry={() => void loadMovements()}
             />
-          </GlassCard>
-        ) : shownMovements ? (
+          ) : shownMovements?.length === 0 ? (
+            <PageState
+              kind="empty"
+              inCard
+              title="Sin movimientos en este periodo"
+              description={view.canSave ? 'Registra un ingreso para verlo aquí.' : undefined}
+              action={
+                view.canSave
+                  ? { label: PAGE_CREATE_ACTION.goalSave.label, onClick: openSave }
+                  : undefined
+              }
+            />
+          ) : null}
+        </GlassCard>
+
+        {shownMovements?.length ? (
           <WalletMovementsFeed
             movements={shownMovements}
             ownerQueryString={ownerQs}
@@ -361,9 +379,9 @@ export default function MetaDetailPage() {
             addTransactionLabel={PAGE_CREATE_ACTION.goalSave.label}
             canRegister={view.canSave}
           />
-        ) : (
+        ) : !shownMovements && !hasFailed ? (
           <PanelCardSkeleton bodyClassName="h-40" />
-        )}
+        ) : null}
 
         {dialogs}
       </div>

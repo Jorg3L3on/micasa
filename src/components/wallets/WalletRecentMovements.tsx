@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CreditCard, Plus } from 'lucide-react';
+import { ArrowRight, CreditCard, Plus, Receipt } from 'lucide-react';
 import { CategoryIcon } from '@/components/categories/CategoryIcon';
 import { motion, useReducedMotion } from 'framer-motion';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -58,6 +58,7 @@ export const WalletRecentMovements = ({
 
   return (
     <GlassCard
+      icon={Receipt}
       title="Últimos movimientos"
       actions={
         movements != null && movements.length > 0 ? (
@@ -70,7 +71,6 @@ export const WalletRecentMovements = ({
         ) : null
       }
     >
-
       {movements == null && !failed ? (
         <div className="space-y-1" aria-busy="true" aria-label="Cargando movimientos">
           {Array.from({ length: RECENT_MOVEMENTS_LIMIT }).map((_, index) => (

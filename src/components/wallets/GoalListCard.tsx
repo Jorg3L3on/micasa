@@ -62,10 +62,11 @@ export const GoalListCard = ({ goal, href, actions }: GoalListCardProps) => {
         aria-label={goal.name}
         className="relative flex h-full flex-col gap-3 transition-colors has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring/50"
       >
+        {/* Metrics of `SectionHeader`, whose icon pill cannot carry the state color. */}
         <div className="flex items-start gap-2.5">
           <GoalIcon view={view} />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold leading-tight">
+          <div className="min-w-0 flex-1 pt-0.5">
+            <h3 className="text-section text-foreground">
               <Link
                 href={href}
                 draggable={false}
@@ -75,7 +76,7 @@ export const GoalListCard = ({ goal, href, actions }: GoalListCardProps) => {
                 {goal.name}
               </Link>
             </h3>
-            <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption leading-snug text-muted-foreground">
               {view.dueText}
               {view.chip ? <StatusChip tone="neutral">{view.chip}</StatusChip> : null}
             </p>
