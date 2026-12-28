@@ -7,6 +7,11 @@ import {
   lastPlannedOverrideDecision,
   type PlannedOverrideStamp,
 } from '@/lib/finance/card-period-obligation';
+import {
+  asOfForCardInFortnight,
+  asOfForDueDate,
+  asOfForDueInMonth,
+} from '@/lib/finance/card-obligation-cycle';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/card-statement-obligation';
 
 /** API / UI scope. Null in storage means this_cycle. */
@@ -37,9 +42,6 @@ const normalizeOverDebtReason = (
   return null;
 };
 
-const clampDayToMonth = (year: number, month: number, day: number) =>
-  Math.min(day, new Date(Date.UTC(year, month, 0)).getUTCDate());
-
 export const normalizePlanScope = (
   value: string | null | undefined,
 ): CardPaymentPlanScopeKind => {
@@ -49,30 +51,42 @@ export const normalizePlanScope = (
 };
 
 /**
- * Both fortnights of a month share the card's corte for that month.
- * The period does not create a second cycle.
+ * The corte a planned amount saved in this quincena is for: the one due there. When
+ * the card is not due in it, the one due in that month.
  */
 export const statementCycleForFortnight = (
   year: number,
   month: number,
-  _period: 'FIRST' | 'SECOND',
+  period: 'FIRST' | 'SECOND',
   cutoffDay: number,
   dueDay: number,
-): StatementCycleRef => statementCycleForMonth(year, month, cutoffDay, dueDay);
+): StatementCycleRef => {
+  const asOf = asOfForCardInFortnight({ year, month, period }, cutoffDay, dueDay);
+  return asOf == null
+    ? statementCycleForMonth(year, month, cutoffDay, dueDay)
+    : statementCycleForDate(asOf, cutoffDay, dueDay);
+};
 
-/** Statement cycle for a calendar month, shared by both fortnights of that month. */
+/** Corte due in a civil month. */
 export const statementCycleForMonth = (
   year: number,
   month: number,
   cutoffDay: number,
   dueDay: number,
-): StatementCycleRef => {
-  const day = clampDayToMonth(year, month, dueDay);
-  const asOf = parseCalendarDate(
-    `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+): StatementCycleRef =>
+  statementCycleForDate(
+    asOfForDueInMonth(year, month, cutoffDay, dueDay),
+    cutoffDay,
+    dueDay,
   );
-  return statementCycleForDate(asOf, cutoffDay, dueDay);
-};
+
+/** Corte whose due date is `dueYmd`. */
+export const statementCycleForDueDate = (
+  dueYmd: string,
+  cutoffDay: number,
+  dueDay: number,
+): StatementCycleRef =>
+  statementCycleForDate(asOfForDueDate(dueYmd, cutoffDay, dueDay), cutoffDay, dueDay);
 
 export const statementCycleForDate = (
   asOf: Date,
@@ -96,12 +110,25 @@ export const statementCycleOffset = (
   return (targetYear - anchorYear) * 12 + (targetMonth - anchorMonth);
 };
 
-const resolveAnchor = (
+/**
+ * Corte a saved amount is for. The saved corte wins, so an amount captured while Panel
+ * showed that corte in another quincena stays with it. Rows without one were always
+ * read by the month of their quincena.
+ */
+export const planAnchorCycle = (
   write: StoredPaymentPlanWrite,
   cutoffDay: number,
   dueDay: number,
 ): StatementCycleRef | null => {
-  if (write.anchorStatementEnd) {
+  const month =
+    write.fortnightYear != null && write.fortnightMonth != null
+      ? `${write.fortnightYear}-${String(write.fortnightMonth).padStart(2, '0')}`
+      : null;
+  // With the due day on or before the cutoff, the corte due in a month closes before
+  // it. A corte of that same month was saved with the due date on the cutoff, one late.
+  const savedOneLate =
+    dueDay <= cutoffDay && month != null && write.anchorStatementEnd?.startsWith(month) === true;
+  if (write.anchorStatementEnd && !savedOneLate) {
     return statementCycleForDate(
       parseCalendarDate(write.anchorStatementEnd),
       cutoffDay,
@@ -124,7 +151,7 @@ export const writeCoversCycle = (
   target: StatementCycleRef,
   card: { cutoffDay: number; dueDay: number },
 ): boolean => {
-  const anchor = resolveAnchor(write, card.cutoffDay, card.dueDay);
+  const anchor = planAnchorCycle(write, card.cutoffDay, card.dueDay);
   // Rows loaded without a fortnight or anchor cannot name a corte. A this_cycle
   // write still applies to the period being read; wider scopes do not.
   if (anchor == null) return normalizePlanScope(write.scope) === 'this_cycle';

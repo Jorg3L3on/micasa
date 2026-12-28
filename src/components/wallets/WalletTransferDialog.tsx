@@ -18,6 +18,7 @@ import { ToggleField } from '@/components/ui/toggle';
 import { createWalletTransfer } from '@/lib/api/wallets';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { isGoalWalletType, isTransferableWalletType } from '@/domain/payment-method';
+import { wholeAmount } from '@/lib/money';
 import { cn, formatCurrency } from '@/lib/utils';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -309,8 +310,8 @@ const WalletTransferDialog = ({
           {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
           {wouldGoNegative && !fromIsGoal && fromWallet ? (
             <OverlayWarning>
-              {fromWallet.name} tiene {formatCurrency(fromWallet.amount)} y quedará en{' '}
-              {formatCurrency(fromWallet.amount - sourceDebit)}.
+              {fromWallet.name} tiene {wholeAmount(fromWallet.amount)} y quedará en{' '}
+              {wholeAmount(fromWallet.amount - sourceDebit)}.
             </OverlayWarning>
           ) : null}
           {goalExceedsSaved ? (
@@ -402,7 +403,7 @@ const WalletTransferDialog = ({
         title="Saldo insuficiente"
         description={
           fromWallet
-            ? `${fromWallet.name} tiene ${formatCurrency(fromWallet.amount)} y se descontarán ${formatCurrency(sourceDebit)}. El saldo quedará negativo. ¿Continuar?`
+            ? `${fromWallet.name} tiene ${wholeAmount(fromWallet.amount)} y se descontarán ${formatCurrency(sourceDebit)}. El saldo quedará negativo. ¿Continuar?`
             : 'El saldo de origen quedará negativo. ¿Continuar?'
         }
         confirmLabel="Transferir de todos modos"

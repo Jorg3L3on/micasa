@@ -22,11 +22,13 @@ import {
 } from '@/lib/calendar-dates';
 import {
   isStalePastDueGap,
-  plannerAsOfForCardMonth,
+  asOfForCardInFortnight,
+  asOfForDueInMonth,
 } from '@/lib/finance/card-obligation-cycle';
 import {
   selectActivePlannedOverride,
-  statementCycleForMonth,
+  planAnchorCycle,
+  statementCycleForFortnight,
   toStoredPaymentPlanWrite,
   writeCoversCycle,
   type CardPaymentPlanScopeKind,
@@ -42,6 +44,7 @@ import {
   getCurrentCalendarFortnightRef,
   getCalendarFortnightRefForYmd,
 } from '@/lib/fortnight-calendar';
+import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import { DomainError } from '@/lib/finance/domain-error';
 
 export { getEffectiveCardPaymentAmount } from '@/lib/finance/credit-card-payment-plan.utils';
@@ -187,7 +190,8 @@ export async function getCreditCardPaymentPlanViews(
           (
             await sumPaymentsAppliedToFortnightByWallet(
               fortnight.id,
-              [walletId],
+              fortnight,
+              [{ walletId, cutoffDay: card.cutoff_day!, dueDay }],
               ownerFilter,
             )
           ).get(walletId) ?? 0,
@@ -204,12 +208,9 @@ export async function getCreditCardPaymentPlanViews(
 
   const views = await Promise.all(
     fortnights.map(async (fortnight) => {
-      const asOf = plannerAsOfForCardMonth({
-        year: fortnight.year,
-        month: fortnight.month,
-        cutoffDay: card.cutoff_day!,
-        dueDay,
-      });
+      const asOf =
+        asOfForCardInFortnight(fortnight, card.cutoff_day!, dueDay) ??
+        asOfForDueInMonth(fortnight.year, fortnight.month, card.cutoff_day!, dueDay);
       const statement = await getCreditCardStatementByOwner(
         walletId,
         ownerFilter,
@@ -333,6 +334,50 @@ export async function resolveFortnightIdForDate(
   return fortnight?.id ?? null;
 }
 
+/**
+ * A quincena holds one planned amount per card. Until MIC-46 the 1ª showed the
+ * statement due at the end of its own month, so its row can be for that one. Before
+ * saving an amount for the statement now due there, that row moves to the quincena
+ * where its statement is due.
+ */
+async function keepPlanOfOtherStatement(
+  ownerFilter: OwnerFilter,
+  fortnightId: number,
+  walletId: number,
+  statementEnd: string,
+  card: { cutoffDay: number; dueDay: number },
+): Promise<void> {
+  const plan = await prisma.creditCardPaymentPlan.findFirst({
+    where: { credit_card_wallet_id: walletId, fortnight_id: fortnightId, ...ownerFilter },
+    select: planSelect,
+  });
+  if (!plan) return;
+  const saved = planAnchorCycle(toStoredPaymentPlanWrite(plan), card.cutoffDay, card.dueDay);
+  if (saved == null || saved.statementEnd === statementEnd) return;
+  const { year, month, period } = getCalendarFortnightRefForYmd(saved.statementDueDate);
+  const target = await resolveOrCreateFortnight({
+    ownerType: ownerFilter.user_id != null ? 'user' : 'house',
+    ownerId: (ownerFilter.user_id ?? ownerFilter.house_id)!,
+    year,
+    month,
+    period,
+  });
+  if (target.id === fortnightId) return;
+  const taken = await prisma.creditCardPaymentPlan.findFirst({
+    where: { credit_card_wallet_id: walletId, fortnight_id: target.id, ...ownerFilter },
+    select: { id: true, updated_at: true },
+  });
+  // Both are for the same statement: the last one saved is the one in force.
+  if (taken && taken.updated_at >= plan.updated_at) return;
+  await prisma.$transaction([
+    ...(taken ? [prisma.creditCardPaymentPlan.delete({ where: { id: taken.id } })] : []),
+    prisma.creditCardPaymentPlan.update({
+      where: { id: plan.id },
+      data: { fortnight_id: target.id, anchor_statement_end: parseDateOnly(saved.statementEnd) },
+    }),
+  ]);
+}
+
 export async function upsertCreditCardPaymentPlan(
   ownerFilter: OwnerFilter,
   fortnightId: number,
@@ -343,7 +388,7 @@ export async function upsertCreditCardPaymentPlan(
   const [fortnight, wallet] = await Promise.all([
     prisma.fortnight.findFirst({
       where: { id: fortnightId, ...ownerFilter },
-      select: { id: true, year: true, month: true },
+      select: { id: true, year: true, month: true, period: true },
     }),
     prisma.wallet.findFirst({
       where: { id: walletId, ...ownerFilter, active: true },
@@ -389,17 +434,23 @@ export async function upsertCreditCardPaymentPlan(
 
   const isUserContext = ownerFilter.user_id !== null;
   const storedAmount = declareZero ? 0 : plannedAmount;
-  const anchorStatementEnd =
+  const cycle =
     wallet.cutoff_day != null && wallet.due_day != null
-      ? parseDateOnly(
-          statementCycleForMonth(
-            fortnight.year,
-            fortnight.month,
-            wallet.cutoff_day,
-            wallet.due_day,
-          ).statementEnd,
+      ? statementCycleForFortnight(
+          fortnight.year,
+          fortnight.month,
+          fortnight.period,
+          wallet.cutoff_day,
+          wallet.due_day,
         )
       : null;
+  if (cycle) {
+    await keepPlanOfOtherStatement(ownerFilter, fortnight.id, walletId, cycle.statementEnd, {
+      cutoffDay: wallet.cutoff_day!,
+      dueDay: wallet.due_day!,
+    });
+  }
+  const anchorStatementEnd = cycle ? parseDateOnly(cycle.statementEnd) : null;
   const scopeData = {
     scope: toPrismaScope(scope),
     cycle_count: scope === 'n_cycles' ? options?.cycleCount ?? null : null,
@@ -454,14 +505,19 @@ export async function upsertCreditCardPaymentPlan(
   };
 }
 
+/**
+ * Removes the planned amounts of the statement due in the quincena. With `planId`,
+ * those of the statement that row is for, whatever quincena it was saved in.
+ */
 export async function clearCreditCardPaymentPlan(
   ownerFilter: OwnerFilter,
   fortnightId: number,
   walletId: number,
+  planId?: number,
 ) {
   const fortnight = await prisma.fortnight.findFirst({
     where: { id: fortnightId, ...ownerFilter },
-    select: { id: true, year: true, month: true },
+    select: { id: true, year: true, month: true, period: true },
   });
 
   if (!fortnight) {
@@ -492,22 +548,29 @@ export async function clearCreditCardPaymentPlan(
     return;
   }
 
-  const target = statementCycleForMonth(
-    fortnight.year,
-    fortnight.month,
-    wallet.cutoff_day,
-    wallet.due_day,
-  );
   const card = { cutoffDay: wallet.cutoff_day, dueDay: wallet.due_day };
+  const named = plans.find((plan) => plan.id === planId);
+  const target =
+    (named && planAnchorCycle(toStoredPaymentPlanWrite(named), card.cutoffDay, card.dueDay)) ??
+    statementCycleForFortnight(
+      fortnight.year,
+      fortnight.month,
+      fortnight.period,
+      card.cutoffDay,
+      card.dueDay,
+    );
   const ids = plans
-    .filter((plan) => writeCoversCycle(toStoredPaymentPlanWrite(plan), target, card))
+    .filter(
+      (plan) =>
+        plan === named || writeCoversCycle(toStoredPaymentPlanWrite(plan), target, card),
+    )
     .map((plan) => plan.id);
 
   await prisma.creditCardPaymentPlan.deleteMany({
     where: {
       credit_card_wallet_id: walletId,
       ...ownerFilter,
-      ...(ids.length > 0 ? { id: { in: ids } } : { fortnight_id: fortnightId }),
+      id: { in: ids },
     },
   });
 }

@@ -278,20 +278,13 @@ const resolvePreviousOrSameCutoff = (asOf: Date, cutoffDay: number) => {
   return addMonths(currentMonthCutoff, -1, cutoffDay);
 };
 
-const resolveDueDate = (statementEnd: Date, dueDay: number) => {
-  const [year, month] = formatCalendarDate(statementEnd).split('-').map(Number);
-  const candidate = createCalendarDate(
-    year,
-    month,
-    clampDayToMonth(year, month, dueDay),
-  );
-
-  if (candidate > statementEnd) {
-    return candidate;
-  }
-
-  return addMonths(candidate, 1, dueDay);
-};
+/**
+ * Same month when the due day comes after the cutoff day, else the next one. By the
+ * card's days and not by the dates: corte 30 and pago 31 are both Jun 30 in June, and
+ * comparing dates would give the June and July statements the same Jul 31.
+ */
+const resolveDueDate = (statementEnd: Date, cutoffDay: number, dueDay: number) =>
+  addMonths(statementEnd, dueDay > cutoffDay ? 0 : 1, dueDay);
 
 /**
  * Pago que cuenta contra el corte: después del cierre y hasta el siguiente corte
@@ -325,7 +318,7 @@ export const resolveCreditCardStatementWindow = (
   const statementStart = addDays(previousCutoff, 1);
   const currentCycleStart = addDays(statementEnd, 1);
   const currentCycleEnd = addMonths(statementEnd, 1, cutoffDay);
-  const statementDueDate = resolveDueDate(statementEnd, dueDay);
+  const statementDueDate = resolveDueDate(statementEnd, cutoffDay, dueDay);
 
   return {
     statementStart,

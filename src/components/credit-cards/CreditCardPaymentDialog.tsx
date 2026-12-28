@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { ToggleField } from '@/components/ui/toggle';
 import { todayCalendarDate } from '@/lib/calendar-dates';
+import { wholeAmount } from '@/lib/money';
 import { formatCurrency } from '@/lib/utils';
 import type { PaymentMethodOption } from '@/types/catalog';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
@@ -196,7 +197,7 @@ const CreditCardPaymentDialog = ({
 
           {overBalance ? (
             <OverlayWarning>
-              No alcanza: {selectedSource.name} tiene {formatCurrency(sourceBalance)}. Baja el monto
+              No alcanza: {selectedSource.name} tiene {wholeAmount(sourceBalance)}. Baja el monto
               o elige otra billetera.
             </OverlayWarning>
           ) : null}

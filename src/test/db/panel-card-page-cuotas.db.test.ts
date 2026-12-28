@@ -142,7 +142,7 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
     statements.getCreditCardStatementByOwner(
       card,
       owner,
-      cycles.plannerAsOfForCardMonth({ year: 2026, month, cutoffDay: DAYS[kind].cutoff, dueDay: DAYS[kind].due }),
+      cycles.asOfForDueInMonth(2026, month, DAYS[kind].cutoff, DAYS[kind].due),
     )
   const panelRows = async (card: number, month: number) => {
     const { first, second } = await statements.getDuePaymentsForPlannerMonth(owner, 2026, month)

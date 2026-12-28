@@ -199,7 +199,7 @@ describe('listUpcomingCommitmentsForMonth', () => {
   });
 
   it('sums loans with card and MSI lines without double-counting', async () => {
-    getDuePaymentsForPlannerMonth.mockResolvedValue({
+    getDuePaymentsForPlannerMonth.mockResolvedValueOnce({
       first: [
         {
           walletId: 12,

@@ -12,6 +12,7 @@ vi.mock('@/context/finance-context', () => ({ useFinanceContext: () => mocks.con
 vi.mock('@/lib/api/client-fetch', () => ({ clientFetchFromApi: mocks.fetch }));
 vi.mock('@/lib/api/wallets', () => ({ createWalletTransfer: mocks.transfer }));
 
+import CreditCardPaymentDialog from '@/components/credit-cards/CreditCardPaymentDialog';
 import WalletForm from '@/components/WalletForm';
 import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
 import WalletTransferDialog from '@/components/wallets/WalletTransferDialog';
@@ -119,5 +120,40 @@ describe('Ahorrar (WalletTransferDialog into a goal)', () => {
     open([goal, { ...debit, active: false }]);
     expect(screen.getByText(/Para ahorrar en Viaje necesitas otra cuenta/)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transferir' }).disabled).toBe(true);
+  });
+});
+
+describe('amounts below zero inside a sentence', () => {
+  // Without the word joiner, Safari leaves the minus on the line above.
+  const whole = (amount: string) => `-\u2060$${amount}`;
+  const debit = { id: 3, name: 'BBVA', type: 'DEBIT_CARD' as const, amount: -100, active: true };
+  const cash = { id: 4, name: 'Efectivo', type: 'CASH' as const, amount: 0, active: true };
+
+  it('transfer: the warning and the confirmation', async () => {
+    render(
+      <WalletTransferDialog
+        open onOpenChange={noop} wallets={[debit, cash] as never} defaultFromWalletId={3} defaultToWalletId={4}
+        context={context} onSuccess={noop}
+      />,
+    );
+    fireEvent.change(amountInput('Monto a transferir'), { target: { value: '250' } });
+    expect(document.body.textContent).toContain(`BBVA tiene ${whole('100.00')} y quedará en ${whole('350.00')}.`);
+    fireEvent.click(screen.getByRole('button', { name: 'Transferir' }));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(`BBVA tiene ${whole('100.00')} y se descontarán $250.00.`),
+    );
+  });
+
+  it('card payment: the wallet that does not have enough', async () => {
+    Element.prototype.scrollIntoView = noop;
+    render(
+      <CreditCardPaymentDialog
+        open onOpenChange={noop} prefillAmount={250} recordedDebt={1000} submitting={false} error={null}
+        fundingWalletOptions={[debit] as never} onConfirm={async () => {}}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    fireEvent.keyDown(await screen.findByRole('option'), { key: 'Enter' });
+    expect(document.body.textContent).toContain(`BBVA tiene ${whole('100.00')}. Baja el monto`);
   });
 });

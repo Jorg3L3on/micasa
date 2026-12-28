@@ -212,12 +212,13 @@ type RegisteredPurchase<T> = {
 /**
  * Rows grouped by purchase. The same thing can be bought twice, so sharing name,
  * amount and months is not enough. A row goes to the purchase whose cuotas its
- * number and month continue (one month early or late is fine). When none fits:
+ * number and month continue (one month early or late is fine) and that does not have
+ * the number yet: a purchase has each cuota once, so a repeated one is the same thing
+ * bought again, even on the same day. When none fits:
  * - cuota 1, or a number every purchase already has, starts another purchase;
  * - any other number is a month written down late, of the newest purchase without it.
  *
- * A purchase marked as paid off never takes a number it already has, nor a cuota 1
- * dated after that day: those are the same thing bought again.
+ * A purchase marked as paid off does not take a cuota 1 dated after that day either.
  */
 export const groupRegisteredPurchases = <T extends InstallmentSeriesRow>(
   rows: readonly T[],
@@ -250,7 +251,7 @@ export const groupRegisteredPurchases = <T extends InstallmentSeriesRow>(
     byKey.set(key, purchases);
 
     const boughtAgain = (purchase: RegisteredPurchase<T>) =>
-      ((purchase.settledOn != null || settledOn != null) && purchase.numbers.has(number)) ||
+      purchase.numbers.has(number) ||
       (purchase.settledOn != null && number === 1 && day > purchase.settledOn);
     const distance = (purchase: RegisteredPurchase<T>) =>
       Math.abs(purchase.startMonth - startMonth);
