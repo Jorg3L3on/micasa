@@ -674,6 +674,8 @@ export type CreditCardStatementResponse = {
   next_due_payment_source?: 'scheduled_calendar' | null;
   /** Single period obligation. `amount: null` is the corte gap, not $0. */
   period_obligation?: import('@/lib/finance/card-period-obligation').CardPeriodObligation;
+  /** Today's statement when nothing is left to pay on it, whatever cycle is shown. */
+  settled_statement?: import('@/lib/finance/credit-card-upcoming-payments-chart').SettledCardStatement | null;
   /** User declared this statement cycle is $0. Distinct from a missing corte. */
   declared_zero?: boolean;
   minimum_payment: number | null;

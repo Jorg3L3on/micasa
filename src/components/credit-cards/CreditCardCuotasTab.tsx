@@ -24,10 +24,11 @@ import {
   listCreditCardInstallmentPlans,
   listCreditCardScheduledPayments,
 } from '@/lib/api/credit-cards';
+import { todayCalendarDate } from '@/lib/calendar-dates';
 import {
-  buildInstallmentPortfolio,
-  sumInstallmentExposure,
-} from '@/lib/finance/credit-card-installment-portfolio';
+  sumUpcomingMsi,
+  type SettledCardStatement,
+} from '@/lib/finance/credit-card-upcoming-payments-chart';
 import type { FinanceContextType } from '@/types/finance-context';
 import type {
   CreditCardInstallmentPlanItem,
@@ -43,7 +44,9 @@ type CreditCardCuotasTabProps = {
   defaultDueDay?: number | null;
   purchases: CreditCardStatementPurchaseItem[];
   paymentHistory: CreditCardPaymentListItem[];
-  statementEnd: string;
+  cutoffDay: number;
+  dueDay: number;
+  settledStatement?: SettledCardStatement | null;
   ownerQueryString: string;
   onChanged?: () => void | Promise<void>;
   cycleLoading?: boolean;
@@ -55,7 +58,9 @@ export const CreditCardCuotasTab = ({
   defaultDueDay,
   purchases,
   paymentHistory,
-  statementEnd,
+  cutoffDay,
+  dueDay,
+  settledStatement,
   ownerQueryString,
   onChanged,
   cycleLoading = false,
@@ -74,8 +79,15 @@ export const CreditCardCuotasTab = ({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const msiExposure = useMemo(
-    () => sumInstallmentExposure(buildInstallmentPortfolio(purchases)),
-    [purchases],
+    () =>
+      sumUpcomingMsi({
+        installmentActivePurchases: purchases,
+        cutoffDay,
+        dueDay,
+        settledStatement,
+        fromMonthKey: todayCalendarDate().slice(0, 7),
+      }),
+    [purchases, cutoffDay, dueDay, settledStatement],
   );
   const plansExposure = useMemo(
     () => plans.reduce((sum, item) => sum + item.remainingBalance, 0),
@@ -187,7 +199,9 @@ export const CreditCardCuotasTab = ({
             <CreditCardPaymentsChart
               paymentHistory={paymentHistory}
               installmentActivePurchases={purchases}
-              statementEnd={statementEnd}
+              cutoffDay={cutoffDay}
+              dueDay={dueDay}
+              settledStatement={settledStatement}
               scheduledPayments={scheduledPayments}
               installmentPlans={plans}
               ownerQueryString={ownerQueryString}

@@ -827,7 +827,9 @@ export default function CreditCardDetailPage() {
                 defaultDueDay={card.due_day}
                 purchases={statement.installment_active_purchases}
                 paymentHistory={statement.payment_history}
-                statementEnd={statement.statement_end}
+                cutoffDay={statement.cutoff_day}
+                dueDay={statement.due_day}
+                settledStatement={statement.settled_statement}
                 ownerQueryString={ownerQueryString}
                 onChanged={() => loadData({ cycleOnly: true })}
                 cycleLoading={cycleLoading}

@@ -155,6 +155,19 @@ const seriesKey = (row: RegisteredInstallmentRow): string => {
   return [name, Number(row.amount).toFixed(2), total].join('|');
 };
 
+/** Drops a cuota when a later one of the same purchase is registered, so it is not counted twice. */
+export const latestRegisteredCuotas = <T extends RegisteredInstallmentRow>(rows: readonly T[]): T[] => {
+  const newest = new Map<string, number>();
+  for (const row of rows) {
+    if (!isCreditInstallmentExpense(row)) continue;
+    const key = seriesKey(row);
+    newest.set(key, Math.max(newest.get(key) ?? 0, row.credit_installment_current!));
+  }
+  return rows.filter(
+    (row) => isCreditInstallmentExpense(row) && row.credit_installment_current === newest.get(seriesKey(row)),
+  );
+};
+
 /** Cutoff of the statement that bills a purchase made on this date. */
 const billingCutoff = (date: Date, cutoffDay: number, dueDay: number): Date => {
   const window = resolveCreditCardStatementWindow(date, cutoffDay, dueDay);

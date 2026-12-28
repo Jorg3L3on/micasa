@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   getDuePaymentsForPlannerMonth,
   listInstallmentPlanPaymentsForPlannerMonth,
-  listLoanPaymentsForPlannerMonth,
+  listLoanPaymentsDueInPlannerMonth,
   getLiquidityProjection,
 } = vi.hoisted(() => ({
   getDuePaymentsForPlannerMonth: vi.fn(),
   listInstallmentPlanPaymentsForPlannerMonth: vi.fn(),
-  listLoanPaymentsForPlannerMonth: vi.fn(),
+  listLoanPaymentsDueInPlannerMonth: vi.fn(),
   getLiquidityProjection: vi.fn(),
 }));
 
@@ -21,7 +21,7 @@ vi.mock('@/lib/finance/credit-card-installment-plan.service', () => ({
 }));
 
 vi.mock('@/lib/finance/loan.service', () => ({
-  listLoanPaymentsForPlannerMonth,
+  listLoanPaymentsDueInPlannerMonth,
 }));
 
 vi.mock('@/lib/finance/liquidity-projection.service', () => ({
@@ -46,7 +46,7 @@ const ownerFilter = { user_id: 1, house_id: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listLoanPaymentsForPlannerMonth.mockResolvedValue({ first: [], second: [] });
+  listLoanPaymentsDueInPlannerMonth.mockResolvedValue({ first: [], second: [] });
   listInstallmentPlanPaymentsForPlannerMonth.mockResolvedValue([]);
   getLiquidityProjection.mockResolvedValue({ milestones: [] });
 });
@@ -214,7 +214,7 @@ describe('listUpcomingCommitmentsForMonth', () => {
       ],
       second: [],
     });
-    listLoanPaymentsForPlannerMonth.mockResolvedValue({
+    listLoanPaymentsDueInPlannerMonth.mockResolvedValue({
       first: [
         {
           id: 900,

@@ -11,7 +11,7 @@ import {
 export const createIncomeTemplateSchema = z.object({
   name: requiredStringSchema,
   suggestedAmount: maxAmountSchema.optional().nullable(),
-  source: z.string().max(255).optional().nullable(),
+  source: z.string().trim().max(255).optional().nullable(),
   categoryId: positiveIntSchema,
   walletId: positiveIntSchema.optional().nullable(),
   appliesFirstFortnight: z.boolean(),
@@ -23,7 +23,7 @@ export const createIncomeTemplateSchema = z.object({
 export const updateIncomeTemplateSchema = z.object({
   name: requiredStringSchema.optional(),
   suggestedAmount: positiveAmountSchema.optional().nullable(),
-  source: z.string().max(255).optional().nullable(),
+  source: z.string().trim().max(255).optional().nullable(),
   categoryId: positiveIntSchema.optional(),
   walletId: positiveIntSchema.optional().nullable(),
   appliesFirstFortnight: z.boolean().optional(),
@@ -33,14 +33,14 @@ export const updateIncomeTemplateSchema = z.object({
 });
 
 const incomeTemplateFieldsSchema = z.object({
-  name: z.string().min(1, 'Nombre es requerido'),
+  name: z.string().trim().min(1, 'Nombre es requerido'),
   suggestedAmount: z
     .number()
     .positive()
     .max(99999999.99, 'El monto es demasiado grande')
     .optional()
     .nullable(),
-  source: z.string().max(255).optional().nullable(),
+  source: z.string().trim().max(255).optional().nullable(),
   categoryId: z.number().int().positive('La categoría es requerida'),
   walletId: z.number().int().positive().optional().nullable(),
   appliesFirstFortnight: z.boolean(),

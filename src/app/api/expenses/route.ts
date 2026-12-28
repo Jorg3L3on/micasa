@@ -11,7 +11,7 @@ import { dateStringSchema } from '@/schemas/common.schema';
 
 const bodySchema = z
   .object({
-    name: z.string().min(1),
+    name: z.string().trim().min(1),
     categoryId: z.number().int().positive(),
     amount: z.number().positive(),
     paymentMethodId: z.number().int().positive().optional().nullable(),

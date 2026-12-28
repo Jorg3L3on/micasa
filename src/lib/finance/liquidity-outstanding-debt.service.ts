@@ -18,12 +18,51 @@ import {
   type DebtWalletSnapshot,
   type LoanPaymentSnapshot,
   type MonthOutstandingSnapshot,
+  type PendingMonthPayment,
   shouldUseHistoricalDebtSnapshot,
 } from '@/lib/finance/liquidity-outstanding-debt';
 import { loanDebtMonthKey } from '@/lib/finance/monthly-chart-debt';
+import { panelSnapshotFromDueItem } from '@/lib/finance/card-period-surfaces';
+import { getDuePaymentsForPlannerMonth } from '@/lib/finance/credit-card-statement.service';
+import { formatLoanDueYmd } from '@/lib/finance/loan-schedule';
+import { shiftCalendarMonth } from '@/lib/fortnight-calendar';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import prisma from '@/lib/prisma';
 import type { WalletMovement } from '@/types/wallet-movements';
+
+const addPending = (
+  pending: Map<number, PendingMonthPayment>,
+  id: number,
+  amount: number,
+  dueDate: string,
+) => {
+  if (amount <= 0) return;
+  const previous = pending.get(id);
+  pending.set(id, {
+    amount: (previous?.amount ?? 0) + amount,
+    due_date: previous && previous.due_date < dueDate ? previous.due_date : dueDate,
+  });
+};
+
+/** What each card still asks for in the month: the Panel's own rows. */
+const loadPendingCards = async (ownerFilter: OwnerFilter, monthKey: string) => {
+  const [year, month] = monthKey.split('-').map(Number) as [number, number];
+  const next = shiftCalendarMonth(year, month, 1);
+  const monthEnd = endOfMonthYmdFromMonthKey(monthKey);
+  const [current, following] = await Promise.all([
+    getDuePaymentsForPlannerMonth(ownerFilter, year, month),
+    // The last day of the month already belongs to the next one's first quincena.
+    getDuePaymentsForPlannerMonth(ownerFilter, next.year, next.month),
+  ]);
+  const pending = new Map<number, PendingMonthPayment>();
+  for (const item of [...current.first, ...current.second, ...following.first]) {
+    const dueDate = item.visibleDueDate ?? item.statementDueDate;
+    if (dueDate > monthEnd) continue;
+    const { countsInKnownTotal, knownCashAmount } = panelSnapshotFromDueItem(item);
+    addPending(pending, item.walletId, countsInKnownTotal ? (knownCashAmount ?? 0) : 0, dueDate);
+  }
+  return pending;
+};
 
 export const loadHistoricalOutstandingByMonth = async (
   ownerFilter: OwnerFilter,
@@ -110,6 +149,7 @@ export const loadHistoricalOutstandingByMonth = async (
         select: {
           id: true,
           name: true,
+          status: true,
           lender: true,
           lender_entity: { select: { name: true, provider_icon_key: true } },
           payment_source: true,
@@ -177,6 +217,25 @@ export const loadHistoricalOutstandingByMonth = async (
     loanPaymentsByMonth.set(monthKey, loanMap);
   }
 
+  const currentMonthKey = todayYmd.slice(0, 7);
+  const pendingCards = historicalKeys.includes(currentMonthKey)
+    ? await loadPendingCards(ownerFilter, currentMonthKey)
+    : new Map<number, PendingMonthPayment>();
+  const pendingLoans = new Map<number, PendingMonthPayment>();
+  for (const row of loanPaymentsForRemaining) {
+    const dueDate = formatLoanDueYmd(row.due_date);
+    if (
+      row.status !== LoanPaymentStatus.SCHEDULED ||
+      row.loan.status !== 'ACTIVE' ||
+      dueDate > endOfMonthYmdFromMonthKey(currentMonthKey) ||
+      // Payroll cuotas count as paid on their day, so only the coming ones are added.
+      (row.loan.payment_source === 'PAYROLL_DEDUCTION' && dueDate <= todayYmd)
+    ) {
+      continue;
+    }
+    addPending(pendingLoans, row.loan.id, Number(row.amount), dueDate);
+  }
+
   const result = new Map<string, MonthOutstandingSnapshot>();
   for (const monthKey of historicalKeys) {
     result.set(
@@ -189,6 +248,7 @@ export const loadHistoricalOutstandingByMonth = async (
         loanPayments,
         cardPaymentsByMonth,
         loanPaymentsByMonth,
+        ...(monthKey === currentMonthKey ? { pendingCards, pendingLoans } : {}),
       }),
     );
   }

@@ -64,6 +64,14 @@ const installmentCaption = (item: LoanDuePaymentItem): string =>
     endDate: item.loanEndDate,
   });
 
+/** Several late cuotas of one loan are cuotas, not contracts. */
+const groupCountLabel = (items: readonly LoanDuePaymentItem[]): string => {
+  const contracts = new Set(items.map((item) => item.loanId)).size;
+  return contracts < items.length
+    ? `${items.length} cuotas`
+    : `${contracts} contrato${contracts === 1 ? '' : 's'}`;
+};
+
 const getDaysLeft = (dueDateYmd: string, todayYmd: string): number => {
   const [dy, dm, dd] = dueDateYmd.split('-').map((n) => parseInt(n, 10));
   const [ty, tm, td] = todayYmd.split('-').map((n) => parseInt(n, 10));
@@ -364,8 +372,7 @@ export default function FortnightLoanPaymentsPanel({
                       <span className="w-full break-words sm:w-auto">{singleCaption}</span>
                     ) : (
                       <span>
-                        {group.items.length} contrato
-                        {group.items.length === 1 ? '' : 's'}
+                        {groupCountLabel(group.items)}
                       </span>
                     )}
                     <span

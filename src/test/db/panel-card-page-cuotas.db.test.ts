@@ -377,4 +377,57 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
       ['consumption', 120],
     ])
   })
+
+  it('Análisis asks this month for what was paid plus what the Panel still asks for', async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-05-20', 660)
+    await pay(card, '2026-06-18', 100)
+    const paidOff = await newCard('after', { amount: 0 })
+    await pay(paidOff, '2026-06-18', 40)
+    await asSystem(async () => {
+      const loan = (payment_source: 'WALLET' | 'PAYROLL_DEDUCTION', days: string[]) =>
+        prisma.loan.create({
+          data: {
+            ...owner,
+            name: payment_source,
+            lender: 'Banco',
+            principal_amount: 300,
+            payment_amount: 100,
+            payment_count: days.length,
+            frequency: 'MONTHLY',
+            type: 'PERSONAL',
+            payment_source,
+            start_date: parseCalendarDate(days[0]!),
+            payments: {
+              create: days.map((day, index) => ({ sequence: index + 1, due_date: parseCalendarDate(day), amount: 100 })),
+            },
+          },
+        })
+      // Late, this month, and the next one.
+      await loan('WALLET', ['2026-05-25', '2026-06-25', '2026-07-25'])
+      // Payroll counts on its own month.
+      await loan('PAYROLL_DEDUCTION', ['2026-05-25', '2026-06-05', '2026-06-25'])
+    })
+    expect(await asked(card, 'after', 6)).toEqual(both(560))
+    const { monthly_series } = await project('2026-07-31')
+    const june = monthly_series.find((row) => row.month_key === '2026-06')!
+    const amounts = june.debt_items.map((item) => item.payment_amount ?? 0)
+    expect(amounts.sort((a, b) => b - a)).toEqual([660, 200, 200, 40])
+  })
+
+  it('the cuotas of a statement leave the Cuotas tab when it is paid, whatever cycle is shown', async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-04-20', 90, [1, 6])
+    await purchase(card, '2026-05-20', 90, [2, 6])
+    expect(await asked(card, 'after', 6)).toEqual(both(90))
+    expect((await page(card, 'after', 6)).settled_statement).toBeNull()
+    await pay(card, '2026-06-18', 90)
+    const settled = { statement_end: '2026-06-05', cycle_end: '2026-07-05' }
+    for (const month of [5, 6, 8]) {
+      const shown = await page(card, 'after', month)
+      expect(shown.settled_statement).toEqual(settled)
+      // Cuotas 1 and 2 are one purchase: only the latest one counts what is left.
+      expect(shown.installment_active_purchases.map((row) => row.credit_installment_current)).toEqual([2])
+    }
+  })
 })

@@ -80,6 +80,9 @@ type ResponsiveOverlayProps = {
   hideHeader?: boolean;
 };
 
+/** How far the sheet continues under the keyboard and Safari's bars. */
+const BEHIND_KEYBOARD_PX = 160;
+
 /**
  * The PWA draws under a translucent status bar (`viewport-fit: cover`), so a
  * tall sheet must stop below the safe area or Cancelar hides under the
@@ -244,8 +247,11 @@ export const ResponsiveOverlay = ({
           style={
             keyboardLayout
               ? {
-                  bottom: `calc(${keyboardLayout.bottom} - ${VIEWPORT_PADDING_PX}px)`,
-                  maxHeight: keyboardLayout.maxHeight,
+                  // The visible part ends at the keyboard, and the sheet goes on below it:
+                  // Safari shows whatever is there around its floating bars.
+                  bottom: `calc(${keyboardLayout.bottom} - ${VIEWPORT_PADDING_PX + BEHIND_KEYBOARD_PX}px)`,
+                  paddingBottom: BEHIND_KEYBOARD_PX,
+                  maxHeight: `calc(${keyboardLayout.maxHeight} + ${BEHIND_KEYBOARD_PX}px)`,
                 }
               : undefined
           }

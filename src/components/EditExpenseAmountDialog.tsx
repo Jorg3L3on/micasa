@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { formatCurrency } from '@/lib/utils';
+import { walletOptionAmount } from '@/lib/ui/wallet-option-amount';
 import {
   isValidCalendarDateString,
   todayCalendarDate,
@@ -240,7 +241,7 @@ export default function EditExpenseAmountDialog({
                                     iconClassName="h-5 w-5 rounded-md"
                                   />
                                   <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                                    {formatCurrency(w.amount ?? 0)}
+                                    {walletOptionAmount(w)}
                                   </span>
                                 </span>
                               </SelectItem>

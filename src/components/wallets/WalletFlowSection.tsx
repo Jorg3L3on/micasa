@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
-import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import {
   clampFlowIndex,
   nextAttentionWallet,
   type WalletAttentionItem,
 } from '@/lib/ui/wallet-cover-flow';
+import { walletDetailHref } from '@/lib/ui/wallet-detail-href';
 import { navigateWithTransitionType } from '@/lib/ui/wallet-card-view-transition';
 import {
   prepareWalletDetailOpen,
@@ -42,14 +42,6 @@ type WalletFlowSectionProps = WalletFlowActions & {
   /** Reload after a delete from the long-press preview. */
   onWalletDeleted: () => void | Promise<void>;
 };
-
-export const walletDetailHref = (
-  wallet: WalletListItem,
-  ownerQueryString: string,
-): string =>
-  isCreditOrStoreCardWalletType(wallet.type)
-    ? `/credit-cards/${wallet.id}${ownerQueryString}`
-    : `/wallets/${wallet.id}${ownerQueryString}`;
 
 /** Detail page with the "movimientos" tab preselected (both detail pages read `?tab=`). */
 export const walletMovementsHref = (

@@ -1,4 +1,12 @@
 import { formatChartAxisMonth } from '@/lib/calendar-dates';
+import { cardStatementForCharge } from '@/lib/finance/card-statement-cycle';
+
+/** Newest statement with nothing left to pay. Its cuotas are paid, and the older ones too. */
+export type SettledCardStatement = {
+  statement_end: string;
+  /** Cutoff that follows it: a cuota dated up to this day belongs to the statement. */
+  cycle_end: string;
+};
 
 export type UpcomingPaymentsChartInput = {
   paymentHistory: Array<{ paid_at: string; amount: number }>;
@@ -6,13 +14,17 @@ export type UpcomingPaymentsChartInput = {
     id?: number;
     description?: string;
     amount: number;
+    /** Day the cuota was charged: it tells which statement bills it. */
+    payment_date: string;
     credit_installment_current: number | null;
     credit_installment_total: number | null;
     fortnight_year?: number;
     fortnight_month?: number;
     fortnight_period?: 'FIRST' | 'SECOND';
   }>;
-  statementEnd: string;
+  cutoffDay: number;
+  dueDay: number;
+  settledStatement?: SettledCardStatement | null;
   scheduledPayments: Array<{
     id?: number;
     dueDate: string;
@@ -113,40 +125,11 @@ export const buildUpcomingCreditCardPaymentsChart = (
     ensure(key).paid += Number(payment.amount) || 0;
   }
 
-  const [statementYear, statementMonth] = input.statementEnd.split('-').map(Number);
-  for (const purchase of input.installmentActivePurchases) {
-    if (
-      purchase.credit_installment_current == null ||
-      purchase.credit_installment_total == null
-    ) {
-      continue;
-    }
-    const remaining =
-      purchase.credit_installment_total - purchase.credit_installment_current;
-    for (let i = 1; i <= remaining; i += 1) {
-      const future = new Date(
-        Date.UTC(statementYear, statementMonth - 1 + i, 1),
-      );
-      const key = `${future.getUTCFullYear()}-${String(future.getUTCMonth() + 1).padStart(2, '0')}`;
-      if (key < input.fromMonthKey) continue;
-      ensure(key).msi += Number(purchase.amount) || 0;
-    }
-  }
-
-  for (const plan of input.installmentPlans) {
-    for (const payment of plan.payments) {
-      if (payment.status !== 'SCHEDULED') continue;
-      const key = monthKeyFromYmd(payment.dueDate);
-      if (key < input.fromMonthKey) continue;
-      ensure(key).plans += Number(payment.amount) || 0;
-    }
-  }
-
-  for (const payment of input.scheduledPayments) {
-    if (payment.status !== 'SCHEDULED') continue;
-    const key = monthKeyFromYmd(payment.dueDate);
-    if (key < input.fromMonthKey) continue;
-    ensure(key).scheduled += Number(payment.amount) || 0;
+  for (const row of buildUpcomingCreditCardPaymentSources(input)) {
+    const bucket = ensure(row.monthKey);
+    if (row.kind === 'msi') bucket.msi += row.amount;
+    else if (row.kind === 'plan') bucket.plans += row.amount;
+    else bucket.scheduled += row.amount;
   }
 
   let lastPendingKey = input.fromMonthKey;
@@ -183,30 +166,29 @@ export const buildUpcomingCreditCardPaymentsChart = (
   });
 };
 
-const msiMonthKey = (
-  statementYear: number,
-  statementMonth: number,
-  offset: number,
-) => {
-  const future = new Date(Date.UTC(statementYear, statementMonth - 1 + offset, 1));
-  return `${future.getUTCFullYear()}-${String(future.getUTCMonth() + 1).padStart(2, '0')}`;
+const monthsBetween = (from: string, to: string): number => {
+  const [fromYear, fromMonth] = from.split('-').map(Number);
+  const [toYear, toMonth] = to.split('-').map(Number);
+  return (toYear - fromYear) * 12 + (toMonth - fromMonth);
 };
 
 /**
  * Line items that explain each yellow bar: scheduled payments, MSI cuotas,
- * and remaining plan installments from `fromMonthKey` onward.
+ * and remaining plan installments from `fromMonthKey` onward. Each sits in the
+ * month its statement is paid, and leaves the list once that statement is paid.
  */
 export const buildUpcomingCreditCardPaymentSources = (
   input: UpcomingPaymentsChartInput,
   ownerQueryString = '',
 ): UpcomingPaymentSourceRow[] => {
   const rows: UpcomingPaymentSourceRow[] = [];
-  const [statementYear, statementMonth] = input.statementEnd.split('-').map(Number);
+  const settled = input.settledStatement;
+  const isSettledDate = (dueDate: string) => settled != null && dueDate <= settled.cycle_end;
 
   for (const payment of input.scheduledPayments) {
     if (payment.status !== 'SCHEDULED') continue;
     const monthKey = monthKeyFromYmd(payment.dueDate);
-    if (monthKey < input.fromMonthKey) continue;
+    if (monthKey < input.fromMonthKey || isSettledDate(payment.dueDate)) continue;
     rows.push({
       id: `scheduled-${payment.id ?? payment.dueDate}-${payment.amount}`,
       kind: 'scheduled',
@@ -234,9 +216,11 @@ export const buildUpcomingCreditCardPaymentSources = (
       purchase.fortnight_period
         ? `/fortnight/${purchase.fortnight_year}/${String(purchase.fortnight_month).padStart(2, '0')}/${purchase.fortnight_period}${ownerQueryString}`
         : undefined;
+    const billed = cardStatementForCharge(purchase.payment_date, input.cutoffDay, input.dueDay);
+    const settledCuotas = settled ? monthsBetween(billed.statementEnd, settled.statement_end) : 0;
     for (let i = 1; i <= remaining; i += 1) {
-      const monthKey = msiMonthKey(statementYear, statementMonth, i);
-      if (monthKey < input.fromMonthKey) continue;
+      const monthKey = addMonthsToMonthKey(monthKeyFromYmd(billed.dueDate), i);
+      if (monthKey < input.fromMonthKey || i <= settledCuotas) continue;
       const installmentNumber = purchase.credit_installment_current + i;
       rows.push({
         id: `msi-${purchase.id ?? purchase.description}-${monthKey}`,
@@ -254,7 +238,7 @@ export const buildUpcomingCreditCardPaymentSources = (
     for (const payment of plan.payments) {
       if (payment.status !== 'SCHEDULED') continue;
       const monthKey = monthKeyFromYmd(payment.dueDate);
-      if (monthKey < input.fromMonthKey) continue;
+      if (monthKey < input.fromMonthKey || isSettledDate(payment.dueDate)) continue;
       rows.push({
         id: `plan-${plan.id ?? plan.name}-${payment.id ?? payment.dueDate}`,
         kind: 'plan',
@@ -273,3 +257,14 @@ export const buildUpcomingCreditCardPaymentSources = (
     return a.title.localeCompare(b.title, 'es');
   });
 };
+
+/** What the purchases a meses still have to charge: the same cuotas the chart lists. */
+export const sumUpcomingMsi = (
+  input: Omit<UpcomingPaymentsChartInput, 'paymentHistory' | 'scheduledPayments' | 'installmentPlans'>,
+): number =>
+  buildUpcomingCreditCardPaymentSources({
+    ...input,
+    paymentHistory: [],
+    scheduledPayments: [],
+    installmentPlans: [],
+  }).reduce((sum, row) => sum + row.amount, 0);

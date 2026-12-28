@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { attentionPillToneClass } from '@/components/wallets/WalletCoverFlow';
 import { WalletFlowFace } from '@/components/wallets/WalletFlowFace';
-import { walletDetailHref } from '@/components/wallets/WalletFlowSection';
+import { walletDetailHref } from '@/lib/ui/wallet-detail-href';
 import { useFinanceContext } from '@/context/finance-context';
 import { prefetchWalletDetailApis } from '@/lib/ui/wallet-detail-prefetch';
 import {

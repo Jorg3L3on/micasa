@@ -238,14 +238,19 @@ export const listPlanningTransactions = async (
     where: incomeWhere,
     orderBy: { received_at: 'desc' },
     include: {
+      category: { select: { name: true, icon: true } },
       wallet: { select: { name: true } },
       income_template: {
-        select: { wallet: { select: { name: true } } },
+        select: {
+          category: { select: { name: true, icon: true } },
+          wallet: { select: { name: true } },
+        },
       },
     },
   });
 
   const incomeTransactions: TransactionRow[] = incomes.map((income) => {
+    const category = income.category ?? income.income_template?.category;
     const dateValue = income.received_at || income.created_at;
     const dateStr =
       dateValue instanceof Date
@@ -256,8 +261,8 @@ export const listPlanningTransactions = async (
       date: dateStr,
       description: income.source ?? 'Ingreso',
       amount: decimalToNumber(income.amount),
-      category: '',
-      categoryIcon: null,
+      category: category?.name ?? '',
+      categoryIcon: category?.icon ?? null,
       paymentMethod:
         income.wallet?.name ??
         income.income_template?.wallet?.name ??

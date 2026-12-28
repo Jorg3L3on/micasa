@@ -51,7 +51,8 @@ describe.skipIf(!DB_URL)('transactions page (DB)', () => {
           (await prisma.category.create({ data: { user_id, name: 'Súper', icon: 'cart' } })).id,
           (await prisma.category.create({ data: { user_id, name: 'Súper', icon: 'bag' } })).id,
         ]
-        const template = (await prisma.incomeTemplate.create({ data: { user_id, name: 'Nómina', wallet_id: cash } })).id
+        const pay = (await prisma.category.create({ data: { user_id, name: 'Sueldo', icon: 'cash', kind: 'INCOME' } })).id
+        const template = (await prisma.incomeTemplate.create({ data: { user_id, name: 'Nómina', wallet_id: cash, category_id: pay } })).id
         const at = (i: number) => new Date(`2024-0${1 + (i % 2) * 6}-${String(1 + (i % 9)).padStart(2, '0')}T${TIMES[i % 5]}Z`)
         await prisma.expense.createMany({
           data: Array.from({ length: EXPENSES }, (_, i) => ({
@@ -76,6 +77,7 @@ describe.skipIf(!DB_URL)('transactions page (DB)', () => {
             received_at: i > 21 ? new Date(Date.now() + 3 * 86_400_000) : at(i),
             wallet_id: i % 3 === 0 ? cash : null,
             income_template_id: i % 3 === 1 ? template : null,
+            category_id: i % 4 === 2 ? a : null,
           })),
         })
         return user_id
@@ -138,7 +140,11 @@ describe.skipIf(!DB_URL)('transactions page (DB)', () => {
 
   it('filters by the category and payment method names on screen', async () => {
     const old = await listPlanningTransactions({ ownerFilter: owner, isPaid: true, excludeCreditInstallment: false })
-    sameRows(await allPages({ category: 'Súper' }), old.filter((row) => row.category === 'Súper'))
+    for (const category of ['Súper', 'Sueldo']) {
+      const expected = old.filter((row) => row.category === category)
+      expect(expected.some((row) => row.type === 'income')).toBe(true)
+      sameRows(await allPages({ category }), expected)
+    }
     for (const paymentMethod of ['Oro', 'Efectivo', 'Sin billetera']) {
       const expected = old.filter((row) => row.paymentMethod === paymentMethod)
       expect(expected.length).toBeGreaterThan(0)
