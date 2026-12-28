@@ -51,6 +51,7 @@ const rows = (from: number, count: number, prefix = 'Mov'): TransactionsPageRow[
     paymentMethod: 'Efectivo',
     type: 'expense',
     movesWallet: true,
+    transferId: null,
   }));
 
 const first = (total: number, prefix?: string, sent = 50): TransactionsFirstPage => ({

@@ -5,6 +5,9 @@ import { coerceToCalendarDate, coerceToCalendarDayStart } from '@/lib/calendar-d
 import { DomainError } from '@/lib/finance/domain-error';
 import { isFundingWalletType } from '@/lib/finance/wallet-accounting';
 
+export const USER_EXPENSE_DEFAULT_DESCRIPTION = 'Transferencia a casa';
+export const HOUSE_INCOME_DEFAULT_SOURCE = 'Transferencia desde usuario';
+
 export type CreateUserToHouseTransferInput = {
   userId: number;
   houseId: number;
@@ -72,7 +75,7 @@ export async function createUserToHouseTransferInTx(
 
   const userExpense = await tx.expense.create({
     data: {
-      description: note ?? 'Transferencia a casa',
+      description: note ?? USER_EXPENSE_DEFAULT_DESCRIPTION,
       amount: amount.toString(),
       is_paid: true,
       payment_date: coerceToCalendarDayStart(date),
@@ -86,7 +89,7 @@ export async function createUserToHouseTransferInTx(
   const houseIncome = await tx.income.create({
     data: {
       amount: amount.toString(),
-      source: note ?? 'Transferencia desde usuario',
+      source: note ?? HOUSE_INCOME_DEFAULT_SOURCE,
       received_at: coerceToCalendarDate(date),
       user_id: null,
       house_id: houseId,

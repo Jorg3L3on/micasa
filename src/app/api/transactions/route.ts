@@ -220,7 +220,7 @@ export async function POST(request: NextRequest) {
 
 const UPDATE_LOCKED_MESSAGES: Record<string, string> = {
   EXPENSE_TRANSFER_LOCKED:
-    'No se pueden actualizar gastos generados automáticamente por transferencias',
+    'No se pueden actualizar por separado gastos generados por transferencias a la casa. Corrige o deshaz la transferencia en Operaciones.',
   EXPENSE_LOAN_PAYMENT_LOCKED:
     'No se pueden actualizar gastos generados automáticamente por pagos de préstamos',
   EXPENSE_CARD_PAYMENT_LOCKED:
@@ -445,7 +445,7 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'No se pueden eliminar gastos generados automáticamente por transferencias',
+              'No se pueden eliminar por separado gastos generados por transferencias a la casa. Deshaz la transferencia en Operaciones.',
           },
           { status: 400 },
         );

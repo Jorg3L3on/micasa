@@ -17,4 +17,6 @@ export type IncomeDetailDto = {
   credited: boolean;
   /** Why it cannot be edited or deleted here; null when it can. */
   lockedReason: string | null;
+  /** Set when it comes from a member-to-house transfer: that is what can be corrected or undone. */
+  transferId: number | null;
 };

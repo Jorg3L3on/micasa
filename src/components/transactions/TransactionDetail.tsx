@@ -15,6 +15,7 @@ import {
   OVERLAY_SECONDARY_BUTTON_CLASS,
 } from '@/components/overlay/overlay-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
+import { HouseTransferDialogs } from '@/components/transfers/HouseTransferDialogs';
 import { Button } from '@/components/ui/button';
 import { useFinanceContext } from '@/context/finance-context';
 import { deleteTransaction, updateExpenseAmount } from '@/lib/api/transactions';
@@ -36,8 +37,21 @@ type TransactionDetailProps = {
 
 const VALUE_CLASS = 'block min-w-0 text-right text-sm [overflow-wrap:anywhere]';
 
-/** One row of Operaciones: what it is, plus Editar and Eliminar. */
-export const TransactionDetail = ({
+/** One row of Operaciones. Half of a house transfer opens the whole transfer. */
+export const TransactionDetail = (props: TransactionDetailProps) =>
+  props.row.transferId != null ? (
+    <HouseTransferDialogs
+      transferId={props.row.transferId}
+      open={props.step != null}
+      onClose={() => props.onStepChange(null)}
+      onChanged={props.onChanged}
+    />
+  ) : (
+    <MovementDetail {...props} />
+  );
+
+/** What the movement is, plus Editar and Eliminar. */
+const MovementDetail = ({
   row,
   step,
   onStepChange,

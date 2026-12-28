@@ -88,6 +88,8 @@ Isolation is application-layer only (`getOwnerContext` + `ownerFilter` / equival
 | `/api/transactions` | GET, POST, PUT, DELETE | yes | findFirst + ownerFilter; service `ownerFilter` | ok | |
 | `/api/transactions/page` | GET | yes | service `ownerFilter` (raw SQL) | ok | |
 | `/api/transfers` | GET, POST | yes | ownerFilter | ok | |
+| `/api/transfers/[id]` | GET, PATCH, DELETE | yes | service: transfer's `user_id` / `house_id` must match the context, else `404` | ok | PATCH and DELETE also need the member who made it, still in the house (`403`) |
+| `/api/transfers/[id]/receive` | POST | yes | same as above; the wallet must belong to the transfer's house | ok | Any member of the house |
 | `/api/wallets` | GET, POST, PUT, DELETE, PATCH | yes | `*ForOwner` | ok | |
 | `/api/wallets/[id]` | GET | yes | findFirst + ownerFilter | ok | |
 | `/api/wallets/[id]/incomes` | POST | yes | ownerFilter | ok | |

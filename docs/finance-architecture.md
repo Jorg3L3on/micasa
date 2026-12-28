@@ -264,6 +264,8 @@ Location: `src/lib/finance/`.
 | **/api/expenses/[id]/paid** | PATCH | toggleExpensePaid | Expense, Wallet | Decrement on pay, increment on unpay (when wallet_id set) |
 | **/api/transfers** | GET | prisma.transfer.findMany | Transfer (read) | None |
 | **/api/transfers** | POST | createUserToHouseTransfer | Transfer, Expense, Income, Wallet | User wallet decrement, house wallet increment (if provided) |
+| **/api/transfers/[id]** | PATCH, DELETE | correctHouseTransfer, undoHouseTransfer | Transfer, Expense, Income, Wallet | Both wallets, by the difference (PATCH) or the whole amount (DELETE), only where the money moved |
+| **/api/transfers/[id]/receive** | POST | receiveHouseTransfer | Income, Wallet | House wallet increment, once |
 | **/api/wallets** | GET | listWallets | Wallet (read) | None |
 | **/api/wallets** | POST | createWalletForDefaultUser | Wallet | Initial amount on create only |
 | **/api/wallets** | PUT | updateWalletMetadata | Wallet | **None** (amount stripped in service) |
