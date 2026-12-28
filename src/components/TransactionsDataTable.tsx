@@ -2,12 +2,16 @@
 
 import { FilterChip } from '@/components/filter-chip';
 
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useRef, useState, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import EmptyState from '@/components/EmptyState';
-import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table';
-import { Badge } from '@/components/ui/badge';
+import {
+  DATA_TABLE_PAGE_SIZE,
+  DataTable,
+  DataTableColumnHeader,
+} from '@/components/ui/data-table';
+import { StatusChip } from '@/components/glass/StatusChip';
 import {
   CategoryLabel,
   formatCategoryLabel,
@@ -30,10 +34,21 @@ import {
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
   OVERLAY_SECONDARY_BUTTON_CLASS,
+  OverlayHint,
 } from '@/components/overlay/overlay-form';
+import {
+  TransactionDetail,
+  type TransactionDetailStep,
+} from '@/components/transactions/TransactionDetail';
 import { Money } from '@/components/money';
-import { STATUS_BADGE_CLASS, STATUS_SOFT_CLASS } from '@/lib/status-tone';
-import { formatMonthPhrase } from '@/lib/calendar-dates';
+import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
+import {
+  currentCalendarYear,
+  formatMonthHeading,
+  formatMonthTitle,
+} from '@/lib/calendar-dates';
+import { markScreenOutdated } from '@/lib/api/data-version';
+import { toast } from 'sonner';
 import { formatDate, cn } from '@/lib/utils';
 import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
 import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
@@ -48,14 +63,16 @@ import {
   ArrowUpRight,
   CloudOff,
   Plus,
+  SearchX,
   Wallet,
+  X,
 } from 'lucide-react';
 
 const ALL_VALUE = '__all__';
 
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   value: String(i + 1),
-  label: formatMonthPhrase(i + 1),
+  label: formatMonthTitle(i + 1),
 }));
 
 const TYPE_FILTER_CHIPS = [
@@ -64,53 +81,104 @@ const TYPE_FILTER_CHIPS = [
   { value: 'expense', label: 'Gasto' },
 ] as const;
 
-const TransactionMobileRow = ({ transaction }: { transaction: TransactionsPageRow }) => {
+const PERIOD_OPTIONS = [
+  { value: 'FIRST', label: 'Primera quincena' },
+  { value: 'SECOND', label: 'Segunda quincena' },
+] as const;
+
+/** Old links say 1 or 2, and the server still reads them. */
+const PERIOD_ALIASES: Record<string, string> = { '1': 'FIRST', '2': 'SECOND' };
+
+/** Newest first is what the server sends when no order is asked for. */
+const DEFAULT_SORT = 'date-desc';
+const SORT_OPTIONS = [
+  { value: DEFAULT_SORT, label: 'Más recientes' },
+  { value: 'date-asc', label: 'Más antiguos' },
+  { value: 'amount-desc', label: 'Mayor monto' },
+  { value: 'amount-asc', label: 'Menor monto' },
+  { value: 'description-asc', label: 'Nombre, A a Z' },
+  { value: 'description-desc', label: 'Nombre, Z a A' },
+] as const;
+
+/** URL values that are not on offer count as no filter, as on the server. */
+const knownValue = (value: string | null, options: readonly { value: string }[]) =>
+  options.some((option) => option.value === value) ? (value as string) : '';
+
+const compareRows = (id: string, a: TransactionsPageRow, b: TransactionsPageRow) => {
+  if (id === 'amount') return Number(a.amount) - Number(b.amount);
+  if (id === 'description') {
+    return a.description.localeCompare(b.description, 'es', {
+      numeric: true,
+      sensitivity: 'base',
+    });
+  }
+  return a.date.localeCompare(b.date);
+};
+
+const monthHeading = (date: string) =>
+  formatMonthHeading(Number(date.slice(5, 7)), Number(date.slice(0, 4)));
+
+const TransactionMobileRow = ({
+  transaction,
+  heading,
+  onOpen,
+}: {
+  transaction: TransactionsPageRow;
+  /** Month title above the first row of each month. */
+  heading?: string;
+  onOpen: () => void;
+}) => {
   const isExpense = transaction.type === 'expense';
   const amount = Math.abs(Number(transaction.amount));
 
   return (
-    <div className="grid w-full min-w-0 max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-3">
-      <span
-        className={cn(
-          'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-          isExpense ? STATUS_SOFT_CLASS.expense : STATUS_SOFT_CLASS.income,
-        )}
-        aria-hidden
-      >
-        {isExpense ? (
-          <ArrowDownRight className="h-4 w-4" />
-        ) : (
-          <ArrowUpRight className="h-4 w-4" />
-        )}
-      </span>
-      <div className="min-w-0">
-        <p className="min-w-0 break-words text-body font-medium text-foreground">
-          {transaction.description}
+    <>
+      {heading ? (
+        <p className="px-3 pt-4 pb-1 text-left text-caption font-semibold text-muted-foreground">
+          {heading}
         </p>
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
-          <span className="whitespace-nowrap">{formatDate(transaction.date)}</span>
-          <span className="inline-flex min-w-0 items-center gap-1">
-            <Wallet className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{transaction.paymentMethod}</span>
+      ) : null}
+      <button
+        type="button"
+        onClick={onOpen}
+        className="grid w-full min-w-0 max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+      >
+        <span
+          className={cn(
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+            isExpense ? STATUS_SOFT_CLASS.expense : STATUS_SOFT_CLASS.income,
+          )}
+          aria-hidden
+        >
+          {isExpense ? (
+            <ArrowDownRight className="h-4 w-4" />
+          ) : (
+            <ArrowUpRight className="h-4 w-4" />
+          )}
+        </span>
+        <span className="min-w-0">
+          <span className="sr-only">{isExpense ? 'Gasto: ' : 'Ingreso: '}</span>
+          <span className="block min-w-0 break-words text-body font-medium text-foreground">
+            {transaction.description}
           </span>
-          <Badge
-            variant="outline"
-            className={cn(
-              'whitespace-nowrap',
-              isExpense ? STATUS_BADGE_CLASS.expense : STATUS_BADGE_CLASS.income,
-            )}
-          >
-            {isExpense ? 'Gasto' : 'Ingreso'}
-          </Badge>
-        </div>
-      </div>
-      <Money
-        value={isExpense ? -amount : amount}
-        size="row"
-        tone={isExpense ? 'negative' : 'positive'}
-        className="self-center"
-      />
-    </div>
+          <span className="mt-1 block truncate text-caption text-muted-foreground">
+            {[
+              formatDate(transaction.date),
+              transaction.paymentMethod,
+              formatCategoryLabel(transaction.category, transaction.categoryIcon),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </span>
+        <Money
+          value={isExpense ? -amount : amount}
+          size="row"
+          tone={isExpense ? 'negative' : 'positive'}
+          className="self-center"
+        />
+      </button>
+    </>
   );
 };
 
@@ -124,10 +192,12 @@ export default function TransactionsDataTable({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const month = searchParams.get('month') || '';
-  const year = searchParams.get('year') || '';
-  const period = searchParams.get('period') || '';
-  const type = searchParams.get('type') || '';
+  const month = knownValue(searchParams.get('month'), MONTH_OPTIONS);
+  const yearParam = searchParams.get('year') ?? '';
+  const year = /^\d{4}$/.test(yearParam) ? yearParam : '';
+  const periodParam = searchParams.get('period')?.trim().toUpperCase() ?? '';
+  const period = knownValue(PERIOD_ALIASES[periodParam] ?? periodParam, PERIOD_OPTIONS);
+  const type = knownValue(searchParams.get('type'), TYPE_FILTER_CHIPS);
 
   const [categoryFilter, setCategoryFilter] = useState(ALL_VALUE);
   const [paymentMethodFilter, setPaymentMethodFilter] = useState(ALL_VALUE);
@@ -142,14 +212,31 @@ export default function TransactionsDataTable({
     sort: sorting[0] ?? null,
   });
 
-  const currentYear = new Date().getFullYear();
-  const yearOptions = useMemo(
-    () => Array.from({ length: 5 }, (_, i) => currentYear - 2 + i),
-    [currentYear],
-  );
+  const yearOptions = useMemo(() => {
+    const newest = currentCalendarYear() + 1;
+    const years = Array.from({ length: 7 }, (_, i) => String(newest - i));
+    return year && !years.includes(year) ? [...years, year].sort().reverse() : years;
+  }, [year]);
 
   const categories = pages.first?.categories ?? [];
   const paymentMethods = pages.first?.paymentMethods ?? [];
+
+  // Another type or month can leave a chosen option out of the list: drop that
+  // filter, or it would keep hiding rows from a control that no longer shows it.
+  if (
+    pages.first &&
+    categoryFilter !== ALL_VALUE &&
+    !categories.some(({ name }) => name === categoryFilter)
+  ) {
+    setCategoryFilter(ALL_VALUE);
+  }
+  if (
+    pages.first &&
+    paymentMethodFilter !== ALL_VALUE &&
+    !paymentMethods.includes(paymentMethodFilter)
+  ) {
+    setPaymentMethodFilter(ALL_VALUE);
+  }
 
   // Short histories arrive whole, so filtering them needs no request.
   const allRows = pages.complete ? pages.first?.rows : undefined;
@@ -167,8 +254,56 @@ export default function TransactionsDataTable({
     if (paymentMethodFilter !== ALL_VALUE) {
       result = result.filter((t) => t.paymentMethod === paymentMethodFilter);
     }
+    const order = sorting[0];
+    if (order) {
+      const direction = order.desc ? -1 : 1;
+      result = [...result].sort((a, b) => direction * compareRows(order.id, a, b));
+    }
     return result;
-  }, [allRows, searchQuery, categoryFilter, paymentMethodFilter]);
+  }, [allRows, searchQuery, categoryFilter, paymentMethodFilter, sorting]);
+
+  // Other rows or another order start at page 1.
+  const [memoryPage, setMemoryPage] = useState({ rows: filteredTransactions, index: 0 });
+  if (memoryPage.rows !== filteredTransactions) {
+    setMemoryPage({ rows: filteredTransactions, index: 0 });
+  }
+  const pageStart = memoryPage.index * DATA_TABLE_PAGE_SIZE;
+  const visibleRows = pages.complete
+    ? filteredTransactions.slice(pageStart, pageStart + DATA_TABLE_PAGE_SIZE)
+    : pages.rows;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const handlePageChange = (next: number) => {
+    if (pages.complete) setMemoryPage({ rows: filteredTransactions, index: next });
+    else pages.goToPage(next);
+    // The pager sits below the rows: the next page starts from its first one.
+    const list = listRef.current;
+    if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: 'start' });
+  };
+
+  const sortedByDate = !sorting[0] || sorting[0].id === 'date';
+  const headings = new Map<TransactionsPageRow, string>();
+  if (sortedByDate) {
+    let last = '';
+    for (const row of visibleRows) {
+      const title = monthHeading(row.date);
+      if (title !== last) headings.set(row, title);
+      last = title;
+    }
+  }
+
+  const [detail, setDetail] = useState<{
+    row: TransactionsPageRow;
+    step: TransactionDetailStep | null;
+  } | null>(null);
+  const openDetail = (row: TransactionsPageRow) => setDetail({ row, step: 'view' });
+  const handleDetailChanged = () => {
+    pages.reload().catch((error: unknown) => {
+      console.error('Error refreshing transactions:', error);
+      markScreenOutdated();
+      toast.error('Se guardó, pero la lista no se pudo actualizar. Recarga para verla al día.');
+    });
+  };
 
   const handleServerFilter = useCallback(
     (field: string, value: string) => {
@@ -181,36 +316,58 @@ export default function TransactionsDataTable({
           newParams.delete('period');
         }
       }
-      router.push(
+      // Replace, so Back leaves the page instead of undoing filters one by one.
+      router.replace(
         `/transactions${newParams.toString() ? `?${newParams.toString()}` : ''}`,
+        { scroll: false },
       );
     },
     [router, searchParams],
   );
 
-  const activeFilterDimensionCount = useMemo(() => {
-    let n = 0;
-    if (searchQuery.trim()) n += 1;
-    if (month) n += 1;
-    if (year) n += 1;
-    if (period) n += 1;
-    if (type) n += 1;
-    if (categoryFilter !== ALL_VALUE) n += 1;
-    if (paymentMethodFilter !== ALL_VALUE) n += 1;
-    return n;
-  }, [
-    searchQuery,
-    month,
-    year,
-    period,
-    type,
-    categoryFilter,
-    paymentMethodFilter,
-  ]);
+  const optionLabel = (
+    options: readonly { value: string; label: string }[],
+    value: string,
+  ) => options.find((option) => option.value === value)?.label ?? value;
 
-  const hasActiveFilters = activeFilterDimensionCount > 0;
+  /** What the "Filtros" badge counts. The search shows in its own field. */
+  const activeFilters = [
+    type && {
+      key: 'type',
+      label: optionLabel(TYPE_FILTER_CHIPS, type),
+      clear: () => handleServerFilter('type', ALL_VALUE),
+    },
+    month && {
+      key: 'month',
+      label: optionLabel(MONTH_OPTIONS, month),
+      clear: () => handleServerFilter('month', ALL_VALUE),
+    },
+    year && {
+      key: 'year',
+      label: year,
+      clear: () => handleServerFilter('year', ALL_VALUE),
+    },
+    period && {
+      key: 'period',
+      label: optionLabel(PERIOD_OPTIONS, period),
+      clear: () => handleServerFilter('period', ALL_VALUE),
+    },
+    categoryFilter !== ALL_VALUE && {
+      key: 'category',
+      label: categoryFilter,
+      clear: () => setCategoryFilter(ALL_VALUE),
+    },
+    paymentMethodFilter !== ALL_VALUE && {
+      key: 'wallet',
+      label: paymentMethodFilter,
+      clear: () => setPaymentMethodFilter(ALL_VALUE),
+    },
+  ].filter((filter) => typeof filter === 'object');
 
-  const handleClearAllFilters = useCallback(() => {
+  const isSearching = searchQuery.trim() !== '';
+  const hasActiveFilters = isSearching || activeFilters.length > 0;
+
+  const handleClearAllFilters = () => {
     setSearchQuery('');
     setCategoryFilter(ALL_VALUE);
     setPaymentMethodFilter(ALL_VALUE);
@@ -219,10 +376,11 @@ export default function TransactionsDataTable({
     const ownerId = searchParams.get('ownerId');
     if (ownerType) next.set('ownerType', ownerType);
     if (ownerId) next.set('ownerId', ownerId);
-    router.push(
+    router.replace(
       `/transactions${next.toString() ? `?${next.toString()}` : ''}`,
+      { scroll: false },
     );
-  }, [router, searchParams]);
+  };
 
   const handleFiltersSelectOpenChange = useToolbarFiltersSelectOpenChange();
   const quickCapture = useOptionalQuickCapture();
@@ -254,7 +412,7 @@ export default function TransactionsDataTable({
     filters: {
       open: filtersOpen,
       onOpenChange: setFiltersOpen,
-      activeCount: activeFilterDimensionCount,
+      activeCount: activeFilters.length,
     },
     primaryAction: quickCapture
       ? {
@@ -271,7 +429,7 @@ export default function TransactionsDataTable({
         accessorKey: 'date',
         meta: { label: 'Fecha' },
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Fecha" />
+          <DataTableColumnHeader column={column} title="Fecha" className="-ml-3" />
         ),
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-sm">
@@ -283,7 +441,7 @@ export default function TransactionsDataTable({
         accessorKey: 'description',
         meta: { label: 'Descripción' },
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Descripción" />
+          <DataTableColumnHeader column={column} title="Descripción" className="-ml-3" />
         ),
         cell: ({ row }) => (
           <div className="flex items-center gap-2 min-w-0">
@@ -314,11 +472,9 @@ export default function TransactionsDataTable({
         accessorKey: 'amount',
         meta: { label: 'Monto' },
         header: ({ column }) => (
-          <DataTableColumnHeader
-            column={column}
-            title="Monto"
-            className="text-right"
-          />
+          <div className="flex justify-end">
+            <DataTableColumnHeader column={column} title="Monto" className="-mr-3 ml-0" />
+          </div>
         ),
         cell: ({ row }) => {
           const t = row.original;
@@ -338,18 +494,17 @@ export default function TransactionsDataTable({
         cell: ({ row }) => {
           if (!row.original.category) return null;
           return (
-            <Badge variant="outline" className="font-normal whitespace-nowrap">
-              <CategoryLabel
-                name={row.original.category}
-                icon={row.original.categoryIcon}
-              />
-            </Badge>
+            <CategoryLabel
+              name={row.original.category}
+              icon={row.original.categoryIcon}
+              className="text-sm"
+            />
           );
         },
       },
       {
         accessorKey: 'paymentMethod',
-        header: 'Método de pago',
+        header: 'Billetera',
         cell: ({ row }) => (
           <span className="text-muted-foreground text-sm whitespace-nowrap flex items-center gap-1.5">
             <Wallet className="h-3.5 w-3.5" data-icon="inline-start" />
@@ -363,15 +518,9 @@ export default function TransactionsDataTable({
         cell: ({ row }) => {
           const isExpense = row.original.type === 'expense';
           return (
-            <Badge
-              variant="outline"
-              className={cn(
-                'whitespace-nowrap',
-                isExpense ? STATUS_BADGE_CLASS.expense : STATUS_BADGE_CLASS.income,
-              )}
-            >
+            <StatusChip tone={isExpense ? 'expense' : 'income'}>
               {isExpense ? 'Gasto' : 'Ingreso'}
-            </Badge>
+            </StatusChip>
           );
         },
       },
@@ -394,9 +543,32 @@ export default function TransactionsDataTable({
   ) : pages.loading ? (
     'Cargando movimientos…'
   ) : hasActiveFilters ? (
-    'No se encontraron movimientos con los filtros seleccionados.'
+    <EmptyState
+      icon={SearchX}
+      message="No se encontraron movimientos con los filtros seleccionados."
+      className="py-8"
+      action={{
+        label:
+          activeFilters.length === 0
+            ? 'Borrar búsqueda'
+            : isSearching
+              ? 'Limpiar filtros y búsqueda'
+              : 'Limpiar filtros',
+        onClick: handleClearAllFilters,
+        variant: 'outline',
+      }}
+    />
   ) : (
-    'No hay movimientos registrados.'
+    <EmptyState
+      message="No hay movimientos registrados."
+      description="Aquí aparecen tus gastos pagados y tus ingresos."
+      className="py-8"
+      action={
+        quickCapture
+          ? { label: 'Agregar gasto', onClick: quickCapture.openExpense }
+          : undefined
+      }
+    />
   );
 
   return (
@@ -456,78 +628,103 @@ export default function TransactionsDataTable({
                   <SelectValue placeholder="Año" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL_VALUE}>Todos</SelectItem>
+                  <SelectItem value={ALL_VALUE}>Todos los años</SelectItem>
                   {yearOptions.map((y) => (
-                    <SelectItem key={y} value={String(y)}>
+                    <SelectItem key={y} value={y}>
                       {y}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </GroupedRow>
-            {month && year ? (
-              <GroupedRow label="Quincena">
-                <Select
-                  value={period || ALL_VALUE}
-                  onValueChange={(v) => handleServerFilter('period', v)}
-                  onOpenChange={handleFiltersSelectOpenChange}
-                >
-                  <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por quincena">
-                    <SelectValue placeholder="Quincena" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_VALUE}>Ambas quincenas</SelectItem>
-                    <SelectItem value="FIRST">Primera quincena</SelectItem>
-                    <SelectItem value="SECOND">Segunda quincena</SelectItem>
-                  </SelectContent>
-                </Select>
-              </GroupedRow>
-            ) : null}
-            {categories.length > 0 ? (
-              <GroupedRow label="Categoría">
-                <Select
-                  value={categoryFilter}
-                  onValueChange={setCategoryFilter}
-                  onOpenChange={handleFiltersSelectOpenChange}
-                >
-                  <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por categoría">
-                    <SelectValue placeholder="Categoría" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_VALUE}>Todas las categorías</SelectItem>
-                    {categories.map(({ name, icon }) => (
-                      <SelectItem key={name} value={name}>
-                        {formatCategoryLabel(name, icon)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </GroupedRow>
-            ) : null}
-            {paymentMethods.length > 0 ? (
-              <GroupedRow label="Método">
-                <Select
-                  value={paymentMethodFilter}
-                  onValueChange={setPaymentMethodFilter}
-                  onOpenChange={handleFiltersSelectOpenChange}
-                >
-                  <SelectTrigger
-                    className={OVERLAY_ROW_TRIGGER_CLASS}
-                    aria-label="Filtrar por método de pago"
-                  >
-                    <SelectValue placeholder="Método de pago" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_VALUE}>Todos los métodos</SelectItem>
-                    {paymentMethods.map((pm) => (
-                      <SelectItem key={pm} value={pm}>
-                        {pm}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </GroupedRow>
-            ) : null}
+            <GroupedRow label="Quincena">
+              <Select
+                value={period || ALL_VALUE}
+                onValueChange={(v) => handleServerFilter('period', v)}
+                onOpenChange={handleFiltersSelectOpenChange}
+                disabled={!period && !(month && year)}
+              >
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por quincena">
+                  <SelectValue placeholder="Quincena" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>Ambas quincenas</SelectItem>
+                  {PERIOD_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </GroupedRow>
+          </div>
+          <OverlayHint>
+            Un mes son sus dos quincenas: empieza el último día del mes anterior. Para
+            elegir quincena, elige mes y año.
+          </OverlayHint>
+
+          <div className={OVERLAY_GROUPED_CARD_CLASS}>
+            <GroupedRow label="Categoría">
+              <Select
+                value={categoryFilter}
+                onValueChange={setCategoryFilter}
+                onOpenChange={handleFiltersSelectOpenChange}
+                disabled={categories.length === 0}
+              >
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por categoría">
+                  <SelectValue placeholder="Categoría" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>Todas las categorías</SelectItem>
+                  {categories.map(({ name, icon }) => (
+                    <SelectItem key={name} value={name}>
+                      {formatCategoryLabel(name, icon)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </GroupedRow>
+            <GroupedRow label="Billetera">
+              <Select
+                value={paymentMethodFilter}
+                onValueChange={setPaymentMethodFilter}
+                onOpenChange={handleFiltersSelectOpenChange}
+                disabled={paymentMethods.length === 0}
+              >
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Filtrar por billetera">
+                  <SelectValue placeholder="Billetera" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>Todas las billeteras</SelectItem>
+                  {paymentMethods.map((pm) => (
+                    <SelectItem key={pm} value={pm}>
+                      {pm}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </GroupedRow>
+            <GroupedRow label="Orden">
+              <Select
+                value={sorting[0] ? `${sorting[0].id}-${sorting[0].desc ? 'desc' : 'asc'}` : DEFAULT_SORT}
+                onValueChange={(value) => {
+                  const [id, dir] = value.split('-');
+                  setSorting(value === DEFAULT_SORT ? [] : [{ id, desc: dir === 'desc' }]);
+                }}
+                onOpenChange={handleFiltersSelectOpenChange}
+              >
+                <SelectTrigger className={OVERLAY_ROW_TRIGGER_CLASS} aria-label="Ordenar movimientos">
+                  <SelectValue placeholder="Orden" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SORT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </GroupedRow>
           </div>
 
           {hasActiveFilters ? (
@@ -544,34 +741,62 @@ export default function TransactionsDataTable({
         </div>
       </ToolbarFiltersPortal>
 
+      {activeFilters.length > 0 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtros activos">
+          {activeFilters.map(({ key, label, clear }) => (
+            <FilterChip
+              key={key}
+              selected
+              onClick={clear}
+              ariaLabel={`Quitar filtro: ${label}`}
+              className="max-w-full"
+            >
+              <span className="truncate">{label}</span>
+              <X className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            </FilterChip>
+          ))}
+        </div>
+      ) : null}
+
       <div
+        ref={listRef}
         className={cn(
-          'min-w-0 max-w-full transition-opacity',
+          'min-w-0 max-w-full scroll-mt-24 transition-opacity',
           pages.loading && 'opacity-60 delay-150',
         )}
         aria-busy={pages.loading}
       >
         <DataTable
-          data={pages.complete ? filteredTransactions : pages.rows}
+          data={visibleRows}
           columns={columns}
           sorting={sorting}
           onSortingChange={setSorting}
-          serverPaging={
-            pages.complete
-              ? undefined
-              : {
-                  pageIndex: pages.pageIndex,
-                  rowCount: pages.total,
-                  onPageChange: pages.goToPage,
-                }
-          }
+          serverPaging={{
+            pageIndex: pages.complete ? memoryPage.index : pages.pageIndex,
+            rowCount: pages.complete ? filteredTransactions.length : pages.total,
+            onPageChange: handlePageChange,
+          }}
           emptyMessage={emptyMessage}
           columnVisibility
+          onRowClick={openDetail}
           renderMobileRow={(transaction) => (
-            <TransactionMobileRow transaction={transaction} />
+            <TransactionMobileRow
+              transaction={transaction}
+              heading={headings.get(transaction)}
+              onOpen={() => openDetail(transaction)}
+            />
           )}
         />
       </div>
+
+      {detail ? (
+        <TransactionDetail
+          row={detail.row}
+          step={detail.step}
+          onStepChange={(step) => setDetail({ row: detail.row, step })}
+          onChanged={handleDetailChanged}
+        />
+      ) : null}
     </div>
     </MobilePullToRefresh>
   );

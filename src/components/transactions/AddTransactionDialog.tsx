@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowDownCircle, ArrowUpCircle, CalendarDays, Tag, Type, Wallet } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import {
   Form,
@@ -47,6 +47,11 @@ import {
 } from '@/components/expenses/insufficient-wallet-expense';
 import { cn, formatCurrency } from '@/lib/utils';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
+import {
+  AURA_TAB_INDICATOR_CLASS,
+  GLASS_TAB_ACTIVE_LABEL_CLASS,
+  GLASS_TAB_TRACK_CLASS,
+} from '@/components/monthly/monthly-panel-shell';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
@@ -59,7 +64,6 @@ import {
   OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
   OverlayErrorBanner,
-  OverlayHint,
   OverlayWarning,
   OVERLAY_SECONDARY_BUTTON_CLASS,
 } from '@/components/overlay/overlay-form';
@@ -369,7 +373,7 @@ export default function AddTransactionDialog({
                   control={expenseForm.control}
                   name="name"
                   render={({ field }) => (
-                    <FormGroupedRow label="Nombre" icon={<Type />}>
+                    <FormGroupedRow label="Nombre">
                       <div className="flex items-center gap-1">
                         <FormControl>
                           <Input
@@ -396,21 +400,12 @@ export default function AddTransactionDialog({
 
                 <FormField
                   control={expenseForm.control}
-                  name="categoryId"
+                  name="date"
                   render={({ field }) => (
-                    <FormGroupedRow label="Categoría" icon={<Tag />}>
-                      <CategoryGroupedSelect
-                        categories={categories}
-                        value={field.value ? Number(field.value) : undefined}
-                        onValueChange={field.onChange}
-                        onOpenChange={handleSelectOpenChange}
-                        disabled={loading}
-                        includeCategoryId={
-                          field.value ? Number(field.value) : null
-                        }
-                        placeholder="Selecciona"
-                        ariaLabel="Categoría"
-                        triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
+                    <FormGroupedRow label="Fecha">
+                      <DateStepper
+                        value={field.value}
+                        onChange={field.onChange}
                       />
                     </FormGroupedRow>
                   )}
@@ -424,7 +419,7 @@ export default function AddTransactionDialog({
                       (pm) => pm.id === Number(field.value),
                     );
                     return (
-                      <FormGroupedRow label="Billetera" icon={<Wallet />}>
+                      <FormGroupedRow label="Billetera">
                         <Select
                           value={field.value ? String(field.value) : undefined}
                           onOpenChange={handleSelectOpenChange}
@@ -472,25 +467,26 @@ export default function AddTransactionDialog({
 
                 <FormField
                   control={expenseForm.control}
-                  name="date"
+                  name="categoryId"
                   render={({ field }) => (
-                    <FormGroupedRow label="Fecha" icon={<CalendarDays />}>
-                      <DateStepper
-                        value={field.value}
-                        onChange={field.onChange}
-                        showIcon={false}
+                    <FormGroupedRow label="Categoría">
+                      <CategoryGroupedSelect
+                        categories={categories}
+                        value={field.value ? Number(field.value) : undefined}
+                        onValueChange={field.onChange}
+                        onOpenChange={handleSelectOpenChange}
+                        disabled={loading}
+                        includeCategoryId={
+                          field.value ? Number(field.value) : null
+                        }
+                        placeholder="Selecciona"
+                        ariaLabel="Categoría"
+                        triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
                       />
                     </FormGroupedRow>
                   )}
                 />
               </div>
-
-              {!selectedExpenseWallet && expenseWallets.length > 1 ? (
-                <OverlayHint>
-                  De aquí sale el gasto. Si hay varias, elige una; no se asigna
-                  sola.
-                </OverlayHint>
-              ) : null}
 
               {exceedsCreditLimit && selectedExpenseWallet ? (
                 <OverlayWarning>
@@ -514,7 +510,7 @@ export default function AddTransactionDialog({
                 label={
                   isCreditCardPaymentMethod
                     ? 'Pagado al usar la tarjeta'
-                    : 'Pagado'
+                    : '¿Ya se pagó?'
                 }
                 checked={Boolean(isPaidWatch)}
                 onCheckedChange={(checked) =>
@@ -574,7 +570,7 @@ export default function AddTransactionDialog({
                   control={incomeForm.control}
                   name="name"
                   render={({ field }) => (
-                    <FormGroupedRow label="Nombre" icon={<Type />}>
+                    <FormGroupedRow label="Nombre">
                       <div className="flex items-center gap-1">
                         <FormControl>
                           <Input
@@ -601,21 +597,12 @@ export default function AddTransactionDialog({
 
                 <FormField
                   control={incomeForm.control}
-                  name="categoryId"
+                  name="date"
                   render={({ field }) => (
-                    <FormGroupedRow label="Categoría" icon={<Tag />}>
-                      <CategoryGroupedSelect
-                        categories={incomeCategories}
-                        value={field.value ? Number(field.value) : undefined}
-                        onValueChange={field.onChange}
-                        onOpenChange={handleSelectOpenChange}
-                        disabled={loading}
-                        includeCategoryId={
-                          field.value ? Number(field.value) : null
-                        }
-                        placeholder="Selecciona"
-                        ariaLabel="Categoría"
-                        triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
+                    <FormGroupedRow label="Fecha">
+                      <DateStepper
+                        value={field.value}
+                        onChange={field.onChange}
                       />
                     </FormGroupedRow>
                   )}
@@ -629,7 +616,7 @@ export default function AddTransactionDialog({
                       (pm) => pm.id === Number(field.value),
                     );
                     return (
-                      <FormGroupedRow label="Billetera" icon={<Wallet />}>
+                      <FormGroupedRow label="Billetera">
                         <Select
                           value={field.value ? String(field.value) : undefined}
                           onOpenChange={handleSelectOpenChange}
@@ -677,13 +664,21 @@ export default function AddTransactionDialog({
 
                 <FormField
                   control={incomeForm.control}
-                  name="date"
+                  name="categoryId"
                   render={({ field }) => (
-                    <FormGroupedRow label="Fecha" icon={<CalendarDays />}>
-                      <DateStepper
-                        value={field.value}
-                        onChange={field.onChange}
-                        showIcon={false}
+                    <FormGroupedRow label="Categoría">
+                      <CategoryGroupedSelect
+                        categories={incomeCategories}
+                        value={field.value ? Number(field.value) : undefined}
+                        onValueChange={field.onChange}
+                        onOpenChange={handleSelectOpenChange}
+                        disabled={loading}
+                        includeCategoryId={
+                          field.value ? Number(field.value) : null
+                        }
+                        placeholder="Selecciona"
+                        ariaLabel="Categoría"
+                        triggerClassName={OVERLAY_ROW_TRIGGER_CLASS}
                       />
                     </FormGroupedRow>
                   )}
@@ -733,10 +728,6 @@ export default function AddTransactionDialog({
 const TYPE_SWITCH_PAD = 2;
 const TYPE_SWITCH_DRAG_PX = 8;
 const TYPE_SWITCH_FLICK = 480;
-/** The switch stays white in both themes; plain primary is under 4.5:1 on its tint. */
-const TYPE_SWITCH_SELECTED_TEXT =
-  'text-[color-mix(in_srgb,var(--primary)_78%,black)]';
-
 const TYPE_TABS: {
   id: TransactionTab;
   label: string;
@@ -884,8 +875,7 @@ function TransactionTypeSwitch({
       tabIndex={0}
       className={cn(
         'relative grid h-12 w-full touch-manipulation select-none grid-cols-2 rounded-full p-0.5',
-        'border border-slate-200 bg-white dark:border-white/10',
-        'shadow-panel',
+        GLASS_TAB_TRACK_CLASS,
         'outline-none focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       )}
       style={{ touchAction: 'none' }}
@@ -895,7 +885,7 @@ function TransactionTypeSwitch({
         style={{ x }}
         className={cn(
           'pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-full',
-          'bg-primary/10',
+          AURA_TAB_INDICATOR_CLASS,
         )}
       />
       {TYPE_TABS.map(({ id, label, icon: Icon }) => {
@@ -912,13 +902,13 @@ function TransactionTypeSwitch({
               aria-hidden
               className={cn(
                 'h-5 w-5',
-                selected ? cn('fill-primary/15', TYPE_SWITCH_SELECTED_TEXT) : 'text-slate-500',
+                selected ? GLASS_TAB_ACTIVE_LABEL_CLASS : 'text-muted-foreground',
               )}
             />
             <span
               className={cn(
                 'text-xs font-medium leading-none',
-                selected ? TYPE_SWITCH_SELECTED_TEXT : 'text-slate-500',
+                selected ? GLASS_TAB_ACTIVE_LABEL_CLASS : 'text-muted-foreground',
               )}
             >
               {label}

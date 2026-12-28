@@ -13,6 +13,7 @@ import {
   type PanelRequest,
 } from '@/components/monthly/use-outdated-panel';
 import { MonthlyPanelPreferencesProvider } from '@/components/monthly/MonthlyPanelPreferences';
+import type { PlanningMonthTarget } from '@/components/planner/use-create-planning-month';
 import { MonthlyChromeHeader } from '@/components/monthly/MonthlyChromeHeader';
 import {
   MONTHLY_CHROME_PADDING_CLASS,
@@ -46,7 +47,7 @@ type MonthlyPanelLayoutProps = {
   secondLabel: string;
   prevControl: ReactNode;
   nextNavControl?: ReactNode;
-  createNextControl?: ReactNode;
+  nextMonthToCreate?: PlanningMonthTarget | null;
   children: ReactNode;
 };
 
@@ -66,7 +67,7 @@ export const MonthlyPanelLayout = ({
   secondLabel,
   prevControl,
   nextNavControl = null,
-  createNextControl = null,
+  nextMonthToCreate = null,
   children,
 }: MonthlyPanelLayoutProps) => {
   const panelPending = useMonthlyPanelPending(ownerKey, ownerInUrl, request);
@@ -102,6 +103,7 @@ export const MonthlyPanelLayout = ({
       year={year}
       month={month}
       suggestedPeriod={suggestedPeriod}
+      nextMonthToCreate={panelPending ? null : nextMonthToCreate}
     >
       <PullToRefresh
         onRefresh={handlePullRefresh}
@@ -110,14 +112,13 @@ export const MonthlyPanelLayout = ({
         releaseLabel="Suelta para actualizar"
         refreshingLabel="Actualizando"
         className="bg-transparent"
-        contentClassName="bg-transparent"
+        contentClassName="space-y-5 bg-transparent"
       >
       <div
         className={cn(
           '@container',
           MONTHLY_LIQUID_PANEL_CLASS,
           MONTHLY_CHROME_PADDING_CLASS,
-          'mb-5',
         )}
       >
         <MonthlyChromeHeader
@@ -132,7 +133,6 @@ export const MonthlyPanelLayout = ({
           secondLabel={secondLabel}
           prevControl={prevControl}
           nextNavControl={nextNavControl}
-          createNextControl={panelPending ? null : createNextControl}
         />
       </div>
 
@@ -183,7 +183,7 @@ export const MonthlyOwnerSwitchFallback = () => (
     aria-label="Cargando casa"
   >
     <div className={MONTHLY_PANEL_MAIN_COLUMN_CLASS}>
-      <div className="space-y-4">
+      <div className="space-y-5">
         {/* Heights match the real Balance/Liquidez tiles, Compromiso and
             Gastos cards at 375px so nothing jumps when the owner resolves. */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -203,7 +203,7 @@ export const MonthlyOwnerSwitchFallback = () => (
 );
 
 export const MONTHLY_PANEL_CONTENT_GRID_CLASS =
-  'grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] xl:items-start';
+  'grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] xl:items-start';
 
 export const MONTHLY_PANEL_MAIN_COLUMN_CLASS =
   'mx-auto min-w-0 w-full max-w-4xl xl:max-w-none';

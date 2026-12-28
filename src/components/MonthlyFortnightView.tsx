@@ -19,14 +19,8 @@ import {
   MONTHLY_PANEL_SIDEBAR_COLUMN_CLASS,
 } from '@/components/monthly/MonthlyPanelLayout';
 import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
-import EmptyState from '@/components/EmptyState';
-import { SectionHeader } from '@/components/section-header';
-import { Badge } from '@/components/ui/badge';
-import { STATUS_SOFT_CLASS } from '@/lib/status-tone';
-import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
-import { AlertCircle, CalendarDays } from 'lucide-react';
+import { PageState } from '@/components/glass/PageState';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { useMonthlyPanelPreferences } from '@/components/monthly/MonthlyPanelPreferences';
 import { useFinanceContext } from '@/context/finance-context';
 import { isGoalWalletType } from '@/domain/payment-method';
@@ -406,7 +400,7 @@ export default function MonthlyFortnightView({
 
   const columnSkeleton = (
     <div
-      className="space-y-4"
+      className="space-y-5"
       role="status"
       aria-busy="true"
       aria-label="Cargando quincena"
@@ -422,47 +416,20 @@ export default function MonthlyFortnightView({
 
   const periodOrdinal = period === 'FIRST' ? '1ª' : '2ª';
   const columnError = (
-    <section
-      className={cn(MONTHLY_LIQUID_PANEL_CLASS, 'space-y-3 p-3 sm:space-y-4 sm:p-4')}
-      role="alert"
-      aria-label={`No se pudo cargar la ${periodOrdinal} quincena`}
-    >
-      <SectionHeader
-        icon={CalendarDays}
-        title={`${periodOrdinal} quincena`}
-        subtitle="La quincena no respondió"
-        actions={
-          <Badge
-            variant="outline"
-            className={cn(
-              'h-5 rounded-full border-transparent px-2 text-caption font-semibold',
-              STATUS_SOFT_CLASS.expense,
-            )}
-          >
-            Error
-          </Badge>
-        }
-      />
-      <EmptyState
-        icon={AlertCircle}
-        message={`No se pudo cargar la ${periodOrdinal} quincena`}
-        description="Sin valores de respaldo para no decidir con datos incompletos. Revisa tu conexión e inténtalo de nuevo."
-        className="py-8"
-        action={{
-          label: 'Reintentar',
-          variant: 'outline',
-          onClick: () => {
-            expireClientData();
-            setFailedPeriod(null);
-            void prefetchInactivePeriod(period);
-          },
-        }}
-      />
-    </section>
+    <PageState
+      kind="error"
+      title={`No se pudo cargar la ${periodOrdinal} quincena`}
+      description="No mostramos montos incompletos. Revisa tu conexión e inténtalo de nuevo."
+      onRetry={() => {
+        expireClientData();
+        setFailedPeriod(null);
+        void prefetchInactivePeriod(period);
+      }}
+    />
   );
 
   if (loading) {
-    return <div className="space-y-4">{columnSkeleton}</div>;
+    return columnSkeleton;
   }
 
   const walletCarousel = !ownerPending ? (
@@ -517,7 +484,7 @@ export default function MonthlyFortnightView({
   return (
     <div className={MONTHLY_PANEL_CONTENT_GRID_CLASS}>
       <div className={MONTHLY_PANEL_MAIN_COLUMN_CLASS}>
-        <div className="space-y-4">
+        <div className="space-y-5">
           {columnReady && activeSummary ? (
             <FortnightColumn
               key={`${ownerKey}-${year}-${month}-${period}-${activeBundle.fortnightId}`}

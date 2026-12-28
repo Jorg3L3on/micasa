@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import { Money } from '@/components/money';
 import { SectionHeader } from '@/components/section-header';
-import { MONTHLY_LIQUID_PANEL_CLASS } from '@/components/monthly/monthly-panel-shell';
+import {
+  GLASS_TAB_TRACK_CLASS,
+  MONTHLY_LIQUID_PANEL_CLASS,
+} from '@/components/monthly/monthly-panel-shell';
 import { EASE_OUT, SPRING_PRESS } from '@/components/motion/ease';
 import { Tooltip } from '@/components/motion/tooltip';
 import {
-  AmountDisplayRow,
   OVERLAY_GROUPED_CARD_CLASS,
   OverlayHint,
   OverlayListRow,
@@ -28,7 +30,12 @@ import { SegmentedControl } from '@/components/segmented-control';
 import { Button } from '@/components/ui/button';
 import { useFinanceContext } from '@/context/finance-context';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { addCalendarDays } from '@/lib/calendar-dates';
+import {
+  addCalendarDays,
+  formatMonthPhrase,
+  formatMonthTitle,
+  formatWallClockDateRange,
+} from '@/lib/calendar-dates';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import {
   getCreatedMonths,
@@ -160,54 +167,32 @@ const parseYmdParts = (
   return { year, month, day };
 };
 
-/** Sentence-case a locale date string without CSS capitalize (avoids "De"). */
-const sentenceCaseEs = (value: string): string =>
-  value.length === 0
-    ? value
-    : `${value.charAt(0).toLocaleUpperCase('es-MX')}${value.slice(1)}`;
+const WEEKDAY_TITLES = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
 
+/** "Lunes, 28 de diciembre" */
 const formatDayHeading = (ymd: string): string => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return sentenceCaseEs(
-    new Intl.DateTimeFormat('es-MX', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(new Date(y, m - 1, d)),
-  );
-};
-
-const formatMonthTitle = (year: number, month: number): string =>
-  sentenceCaseEs(
-    new Intl.DateTimeFormat('es-MX', {
-      month: 'long',
-      year: 'numeric',
-    }).format(new Date(year, month - 1, 1)),
-  );
-
-const formatShortDayMonth = (ymd: string): string => {
-  const { year, month, day } = parseYmdParts(ymd);
-  return new Intl.DateTimeFormat('es-MX', {
-    day: 'numeric',
-    month: 'short',
-  }).format(new Date(year, month - 1, day));
-};
-
-const formatWeekTitle = (bounds: CalendarWindowBounds): string => {
-  const start = parseYmdParts(bounds.startYmd);
-  const end = parseYmdParts(bounds.endYmd);
-  const startLabel = formatShortDayMonth(bounds.startYmd);
-  const endLabel = formatShortDayMonth(bounds.endYmd);
-  const year =
-    start.year === end.year ? String(start.year) : `${start.year}/${end.year}`;
-  return `${startLabel} – ${endLabel} ${year}`;
+  const { month, day } = parseYmdParts(ymd);
+  const weekday = WEEKDAY_TITLES[new Date(ymdToUtcMs(ymd)).getUTCDay()];
+  return `${weekday}, ${day} de ${formatMonthPhrase(month)}`;
 };
 
 const formatFortnightTitle = (bounds: CalendarWindowBounds): string => {
   const ref = fortnightRefForWindow(bounds);
-  const ordinal = ref.period === 'FIRST' ? '1.ª' : '2.ª';
-  return `${ordinal} quincena · ${formatWeekTitle(bounds)}`;
+  const ordinal = ref.period === 'FIRST' ? '1ª' : '2ª';
+  return `${ordinal} quincena · ${formatWallClockDateRange(bounds.startYmd, bounds.endYmd)}`;
 };
+
+/** "Pago tarjeta: Tarjeta digital" says the same word twice next to its type. */
+const calendarItemName = (name: string): string =>
+  name.replace(/^Pago tarjeta:?\s+(?=Tarjeta\b)/i, '');
 
 const CURRENT_WINDOW_LABEL_BY_MODE: Record<CalendarViewMode, string> = {
   week: 'Ir a la semana actual',
@@ -219,10 +204,10 @@ const formatWindowTitle = (
   mode: CalendarViewMode,
   bounds: CalendarWindowBounds,
 ): string => {
-  if (mode === 'week') return formatWeekTitle(bounds);
+  if (mode === 'week') return formatWallClockDateRange(bounds.startYmd, bounds.endYmd);
   if (mode === 'fortnight') return formatFortnightTitle(bounds);
   const { year, month } = parseYmdParts(bounds.startYmd);
-  return formatMonthTitle(year, month);
+  return `${formatMonthTitle(month)} ${year}`;
 };
 
 type DayCellModel = {
@@ -350,14 +335,17 @@ const DaySheetBody = ({
       </OverlayHint>
 
       <div className={OVERLAY_GROUPED_CARD_CLASS}>
-        <AmountDisplayRow label="Total del día" value={total} />
+        <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
+          <span className="text-sm text-muted-foreground">Total del día</span>
+          <Money value={total} size="row" tone="neutral" />
+        </div>
         {sortedItems.map((item) => {
           const Icon = CALENDAR_ITEM_ICON[item.type];
           return (
             <OverlayListRow
               key={`${item.type}-${item.sourceId}-${item.date}`}
               icon={<Icon />}
-              title={item.name}
+              title={calendarItemName(item.name)}
               subtitle={item.typeLabel}
               trailing={
                 item.amount != null ? (
@@ -420,6 +408,9 @@ export const MonthlyPaymentsCalendar = ({
   );
   const [loadingMonth, setLoadingMonth] = useState(false);
   const [loadingBounds, setLoadingBounds] =
+    useState<CalendarWindowBounds | null>(null);
+  /** Window that did not load; the grid still shows the one before it. */
+  const [failedBounds, setFailedBounds] =
     useState<CalendarWindowBounds | null>(null);
   const [hoverYmd, setHoverYmd] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -484,6 +475,7 @@ export const MonthlyPaymentsCalendar = ({
   const applyWindowData = useCallback(
     (bounds: CalendarWindowBounds, nextItems: PaymentsCalendarItem[]) => {
       const pending = pendingDatesFromCalendarItems(nextItems);
+      setFailedBounds(null);
       setWindowBounds(bounds);
       setItems(nextItems);
       setHoverYmd(null);
@@ -532,6 +524,7 @@ export const MonthlyPaymentsCalendar = ({
         applyWindowData(bounds, nextItems);
       } catch (error) {
         console.error('Error loading payments calendar window:', error);
+        setFailedBounds(bounds);
       } finally {
         setLoadingMonth(false);
         setLoadingBounds(null);
@@ -590,6 +583,7 @@ export const MonthlyPaymentsCalendar = ({
       })
       .catch((error) => {
         console.error('Error loading payments calendar window:', error);
+        setFailedBounds(initialWeek);
       })
       .finally(() => {
         setLoadingMonth(false);
@@ -619,6 +613,7 @@ export const MonthlyPaymentsCalendar = ({
       })
       .catch((error) => {
         console.error('Error refreshing payments calendar:', error);
+        if (!cancelled) setFailedBounds(bounds);
       })
       .finally(() => {
         if (!cancelled) setLoadingMonth(false);
@@ -731,7 +726,10 @@ export const MonthlyPaymentsCalendar = ({
         // Mobile: the nav pill takes its own full-width row (44px targets).
         className="max-sm:flex-wrap max-sm:[&>:last-child]:w-full"
         actions={
-          <div className="flex items-center gap-0.5 rounded-full bg-card p-0.5 max-sm:w-full max-sm:justify-between dark:bg-white/[0.04]">
+          <div className={cn(
+              'flex items-center gap-0.5 rounded-full p-0.5 max-sm:w-full max-sm:justify-between',
+              GLASS_TAB_TRACK_CLASS,
+            )}>
             <Button
               type="button"
               variant="ghost"
@@ -778,7 +776,6 @@ export const MonthlyPaymentsCalendar = ({
         onValueChange={handleViewModeChange}
         ariaLabel="Vista del calendario"
         options={[...VIEW_MODE_OPTIONS]}
-        variant="segment"
         className={cn(
           'w-full',
           (!createdMonths || loadingMonth) && 'pointer-events-none opacity-60',
@@ -787,6 +784,22 @@ export const MonthlyPaymentsCalendar = ({
         stretch
         triggerClassName="px-2"
       />
+
+      {failedBounds && !loadingMonth ? (
+        <div className="flex items-center justify-between gap-3" role="alert">
+          <p className="min-w-0 text-body text-status-overdue">
+            No se pudieron cargar los pagos.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 shrink-0 sm:h-9"
+            onClick={() => void navigateToWindow(failedBounds)}
+          >
+            Reintentar
+          </Button>
+        </div>
+      ) : null}
 
       <div
         ref={gridRef}
@@ -985,11 +998,11 @@ export const MonthlyPaymentsCalendar = ({
                             key={`${item.type}-${item.sourceId}-${item.date}`}
                             className="truncate"
                           >
-                            - {item.name}
+                            {calendarItemName(item.name)}
                           </li>
                         ))}
                         {hoverItems.length > 3 ? (
-                          <li className="truncate">- más...</li>
+                          <li>y {hoverItems.length - 3} más…</li>
                         ) : null}
                       </ul>
                     </>

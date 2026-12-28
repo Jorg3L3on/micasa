@@ -185,7 +185,6 @@ export function CategoryGroupedSelect({
         position="popper"
         align="start"
         side="bottom"
-        avoidCollisions={false}
       >
         <CategorySelectGroups
           categories={categories}

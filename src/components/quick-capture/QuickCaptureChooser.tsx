@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
+import { GlassInset } from '@/components/glass/GlassInset';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 
 type QuickCaptureChooserProps = {
@@ -25,9 +26,9 @@ export const QuickCaptureChooser = ({
     >
       {() => (
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            className="flex items-center gap-3 rounded-xl border border-border/60 bg-card px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          <GlassInset
+            as="button"
+            className="flex items-center gap-3"
             onClick={onChooseExpense}
             aria-label="Agregar gasto"
           >
@@ -40,13 +41,13 @@ export const QuickCaptureChooser = ({
             <span className="min-w-0">
               <span className="block text-sm font-semibold">Gasto</span>
               <span className="block text-xs text-muted-foreground">
-                Planifícalo o márcalo como pagado en una billetera.
+                Planear o marcar como pagado
               </span>
             </span>
-          </button>
-          <button
-            type="button"
-            className="flex items-center gap-3 rounded-xl border border-border/60 bg-card px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          </GlassInset>
+          <GlassInset
+            as="button"
+            className="flex items-center gap-3"
             onClick={onChooseIncome}
             aria-label="Agregar ingreso"
           >
@@ -59,10 +60,10 @@ export const QuickCaptureChooser = ({
             <span className="min-w-0">
               <span className="block text-sm font-semibold">Ingreso</span>
               <span className="block text-xs text-muted-foreground">
-                Solo esta quincena. Eliges la billetera; el saldo no cambia.
+                Una sola vez
               </span>
             </span>
-          </button>
+          </GlassInset>
         </div>
       )}
     </ResponsiveOverlay>

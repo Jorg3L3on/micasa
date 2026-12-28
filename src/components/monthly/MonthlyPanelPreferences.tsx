@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { PlanningMonthTarget } from '@/components/planner/use-create-planning-month';
 import { getMonthlyPreferenceScope } from '@/lib/planner/monthly-page';
 
 const LAYOUT_STORAGE_KEY = 'micasa.planificacion.layout';
@@ -23,6 +24,8 @@ type MonthlyPanelPreferencesValue = {
   prefsReady: boolean;
   period: FortnightPeriod;
   setPeriod: (period: FortnightPeriod) => void;
+  /** Next month when it does not exist yet and can be created. */
+  nextMonthToCreate: PlanningMonthTarget | null;
 };
 
 const MonthlyPanelPreferencesContext =
@@ -50,6 +53,7 @@ type MonthlyPanelPreferencesProviderProps = {
   year: number;
   month: number;
   suggestedPeriod: FortnightPeriod;
+  nextMonthToCreate?: PlanningMonthTarget | null;
   children: ReactNode;
 };
 
@@ -58,6 +62,7 @@ export const MonthlyPanelPreferencesProvider = ({
   year,
   month,
   suggestedPeriod,
+  nextMonthToCreate = null,
   children,
 }: MonthlyPanelPreferencesProviderProps) => {
   const [period, setPeriodState] = useState<FortnightPeriod>(suggestedPeriod);
@@ -80,8 +85,9 @@ export const MonthlyPanelPreferencesProvider = ({
       prefsReady: true,
       period,
       setPeriod,
+      nextMonthToCreate,
     }),
-    [period, setPeriod],
+    [nextMonthToCreate, period, setPeriod],
   );
 
   return (

@@ -12,12 +12,13 @@ import {
 } from '@/components/ui/tooltip'
 import {
   MONTHLY_CHROME_PADDING_CLASS,
-  MONTHLY_PANEL_SHELL_CLASS,
+  MONTHLY_LIQUID_PANEL_CLASS,
 } from '@/components/monthly/monthly-panel-shell'
 import {
   formatFortnightDateRangeLabel,
-  formatFortnightOrdinalTitle,
+  getFortnightCalendarBounds,
 } from '@/lib/fortnight-calendar'
+import { formatWallClockDateRange } from '@/lib/calendar-dates'
 import { cn } from '@/lib/utils'
 
 type FortnightPeriod = 'FIRST' | 'SECOND'
@@ -41,7 +42,7 @@ const FortnightNavLink = ({ href, label, direction }: FortnightNavLinkProps) => 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-lg" asChild>
+        <Button variant="ghost" size="icon-lg" className="size-11 sm:size-10" asChild>
           <Link href={href} aria-label={label}>
             <Icon
               className="size-5 shrink-0"
@@ -101,6 +102,8 @@ export default function FortnightHeader({
     }
   }
 
+  const bounds = getFortnightCalendarBounds(year, month, period)
+
   const buildHref = (y: number, m: number, p: FortnightPeriod) =>
     `/fortnight/${y}/${m.toString().padStart(2, '0')}/${p}${suffix}`
 
@@ -110,13 +113,13 @@ export default function FortnightHeader({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-2',
-        MONTHLY_PANEL_SHELL_CLASS,
+        'flex min-w-0 flex-wrap items-center justify-between gap-2',
+        MONTHLY_LIQUID_PANEL_CLASS,
         MONTHLY_CHROME_PADDING_CLASS,
       )}
     >
       <div
-        className="flex min-w-0 items-center gap-1"
+        className="flex min-w-0 flex-1 basis-60 items-center gap-1 sm:flex-none sm:basis-auto"
         role="group"
         aria-label="Selector de quincena"
       >
@@ -125,22 +128,18 @@ export default function FortnightHeader({
           label={prevLabel}
           direction="prev"
         />
+        {/* The app header has the title; this bar adds the dates. */}
+        <p className="min-w-0 flex-1 px-1 text-center text-sm font-semibold tabular-nums text-foreground">
+          {formatWallClockDateRange(bounds.startYmd, bounds.endYmd)}
+        </p>
         <FortnightNavLink
           href={buildHref(nextYear, nextMonth, nextPeriod)}
           label={nextLabel}
           direction="next"
         />
-        <div className="min-w-0">
-          <h1 className="text-balance text-title sm:truncate">
-            {formatFortnightOrdinalTitle(period, month, year)}
-          </h1>
-          <p className="text-balance text-caption text-muted-foreground sm:truncate">
-            {formatFortnightDateRangeLabel(year, month, period)}
-          </p>
-        </div>
       </div>
       {actions ? (
-        <div className="flex items-center gap-2 sm:shrink-0">{actions}</div>
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0 [&>button]:flex-1">{actions}</div>
       ) : null}
     </div>
   )

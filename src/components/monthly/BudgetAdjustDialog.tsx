@@ -1,5 +1,7 @@
 'use client';
 
+import { GLASS_TAB_INDICATOR_CLASS } from '@/components/monthly/monthly-panel-shell';
+import { formatMoney } from '@/lib/money';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -222,7 +224,7 @@ export const BudgetAdjustDialog = ({
                   onClick={() => setAmount(shortcut.value)}
                   className={cn(
                     'h-11 rounded-full px-4 text-sm sm:h-8',
-                    draft === shortcut.value && 'border-primary bg-primary/15',
+                    draft === shortcut.value && cn(GLASS_TAB_INDICATOR_CLASS, 'font-semibold'),
                   )}
                 >
                   {shortcut.label}
@@ -256,8 +258,8 @@ export const BudgetAdjustDialog = ({
                   delta > 0 ? 'text-status-income' : 'text-status-expense',
                 )}
               >
-                {delta > 0 ? '+' : '−'}
-                {formatCurrency(Math.abs(delta))}
+                {delta > 0 ? '+' : ''}
+                {formatMoney(delta)}
               </span>
             </OverlayHint>
           ) : null}

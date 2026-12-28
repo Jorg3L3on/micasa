@@ -28,16 +28,28 @@ import {
 import { useFinanceContext } from '@/context/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
 import { markScreenOutdated } from '@/lib/api/data-version';
+import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 
 // The capture sheets (zod, react-hook-form, schemas) load on first open, not with the app shell.
+const loadExpenseSheet = () => import('@/components/quick-capture/QuickExpenseSheet');
+const loadIncomeSheet = () => import('@/components/quick-capture/QuickIncomeSheet');
 const QuickExpenseSheet = dynamic(
-  () => import('@/components/quick-capture/QuickExpenseSheet').then((m) => m.QuickExpenseSheet),
+  () => loadExpenseSheet().then((m) => m.QuickExpenseSheet),
   { ssr: false },
 );
 const QuickIncomeSheet = dynamic(
-  () => import('@/components/quick-capture/QuickIncomeSheet').then((m) => m.QuickIncomeSheet),
+  () => loadIncomeSheet().then((m) => m.QuickIncomeSheet),
   { ssr: false },
 );
+
+/** Long after the screen settles, so the first "+" opens at once without slowing the load. */
+const PRELOAD_DELAY_MS = 4_000;
+
+const preloadSheets = () => {
+  // Offline or a new deploy: the sheet asks again when it opens.
+  void loadExpenseSheet().catch(() => {});
+  void loadIncomeSheet().catch(() => {});
+};
 
 type QuickCaptureContextValue = {
   open: () => void;
@@ -109,7 +121,28 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
   const [expenseError, setExpenseError] = useState<string | null>(null);
   const [incomeError, setIncomeError] = useState<string | null>(null);
   const router = useRouter();
+  const pathname = usePathname();
   const { context } = useFinanceContext();
+
+  useEffect(() => {
+    const timer = setTimeout(preloadSheets, PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  /** Planned money shows in Panel, not in Operaciones: say where it went. */
+  const planToastOptions = (date: string) => {
+    const { year, month } = getCalendarFortnightRefForYmd(date);
+    const panel = `/monthly/${year}/${String(month).padStart(2, '0')}`;
+    if (pathname === panel) return undefined;
+    return {
+      action: {
+        label: 'Ver en Panel',
+        onClick: () =>
+          router.push(`${panel}?ownerType=${context.type}&ownerId=${context.id}`),
+      },
+    };
+  };
+
   const panelRefreshRef = useRef<(() => Promise<void>) | null>(null);
   const registerPanelRefresh = useCallback(
     (refresh: (() => Promise<void>) | null) => {
@@ -187,8 +220,10 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
         context,
       );
       setExpenseOpen(false);
-      toast.success(values.isPaid ? 'Gasto registrado' : 'Gasto planificado');
-      await refreshAfterMutation();
+      if (values.isPaid) toast.success('Gasto registrado');
+      else toast.success('Gasto planificado', planToastOptions(values.date));
+      // Not awaited: the form is done, and the refresh reports its own failure.
+      void refreshAfterMutation();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'No se pudo guardar el gasto';
@@ -215,8 +250,8 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
         context,
       );
       setIncomeOpen(false);
-      toast.success('Ingreso de la quincena registrado');
-      await refreshAfterMutation();
+      toast.success('Ingreso de la quincena registrado', planToastOptions(values.date));
+      void refreshAfterMutation();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'No se pudo guardar el ingreso';

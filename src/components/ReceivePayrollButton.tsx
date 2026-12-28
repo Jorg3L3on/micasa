@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Banknote } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import EmptyState from '@/components/EmptyState';
+import { PageState } from '@/components/glass/PageState';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +37,7 @@ import {
   OVERLAY_PRIMARY_BUTTON_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
   OverlayErrorBanner,
+  OverlayHint,
   OverlaySectionLabel,
 } from '@/components/overlay/overlay-form';
 
@@ -107,9 +108,11 @@ export function ReceivePayrollButton({
   const [entries, setEntries] = useState<TemplateEntry[]>([]);
   const [wallets, setWallets] = useState<WalletListItem[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setError(null);
 
     const load = async () => {
       setLoading(true);
@@ -216,18 +219,24 @@ export function ReceivePayrollButton({
   };
 
   const handleSubmit = async () => {
+    setError(null);
+    // Nothing would be recorded, so the sheet must not close as if it was.
+    if (!entries.some((entry) => entry.amount > 0)) {
+      setError('Escribe al menos un monto.');
+      return;
+    }
     for (const entry of entries) {
       if (!Number.isFinite(entry.amount) || entry.amount < 0) {
-        toast.error(`Monto inválido en "${entry.template.name}"`);
+        setError(`El monto de ${entry.template.name} no es válido.`);
         return;
       }
       if (entry.amount <= 0) continue;
       if (!entry.walletId) {
-        toast.error(`Selecciona una billetera para "${entry.template.name}"`);
+        setError(`Elige una billetera para ${entry.template.name}.`);
         return;
       }
       if (!entry.categoryId) {
-        toast.error(`Selecciona una categoría para "${entry.template.name}"`);
+        setError(`Elige una categoría para ${entry.template.name}.`);
         return;
       }
     }
@@ -290,8 +299,8 @@ export function ReceivePayrollButton({
         await onSuccess();
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Error al guardar ingresos',
+      setError(
+        err instanceof Error ? err.message : 'No se pudieron guardar los ingresos.',
       );
     } finally {
       setSubmitting(false);
@@ -316,6 +325,7 @@ export function ReceivePayrollButton({
     >
       {({ handleSelectOpenChange }) => (
         <div className="flex flex-col gap-3">
+          {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
           {loading ? (
             <div className="space-y-3 py-2" aria-busy="true" aria-label="Cargando">
               <Skeleton className="h-11 w-full rounded-xl" />
@@ -330,9 +340,12 @@ export function ReceivePayrollButton({
               No hay categorías de ingreso. Crea una en Configuración.
             </OverlayErrorBanner>
           ) : !hasEntries ? (
-            <EmptyState
-              message="No hay ingresos programados para esta quincena."
-              className="py-6"
+            <PageState
+              kind="empty"
+              inCard
+              icon={Banknote}
+              title="Sin ingresos programados"
+              description="Agrega un ingreso programado en Configuración para recibirlo aquí."
             />
           ) : (
             entries.map((entry) => {
@@ -413,6 +426,11 @@ export function ReceivePayrollButton({
                       />
                     </GroupedRow>
                   </div>
+                  <OverlayHint role="status">
+                    {entry.existingIncome?.wallet_credited === true
+                      ? 'Ya está depositado en la billetera. Al guardar se corrige el monto.'
+                      : 'Aún no está depositado en la billetera.'}
+                  </OverlayHint>
                 </div>
               );
             })
@@ -457,7 +475,7 @@ export function ReceivePayrollTrigger(props: TriggerProps) {
       <Button
         variant="outline"
         size="sm"
-        className="gap-1.5"
+        className="h-11 gap-1.5 sm:h-9"
         onClick={() => setOpen(true)}
       >
         <Banknote className="h-4 w-4" data-icon="inline-start" />

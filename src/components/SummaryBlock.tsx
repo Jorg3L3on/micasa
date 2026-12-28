@@ -190,6 +190,7 @@ export default function SummaryBlock({
     payrollDeduction: payrollLoanDeduction,
   });
 
+  const hasIncome = tenemos > 0;
   const obligationGapCount = planningCardStatementDue?.obligationGapCount ?? 0;
   const { totalCommittedPercent: commitmentPercent } = getFortnightCommitmentBar(
     tenemos,
@@ -222,12 +223,20 @@ export default function SummaryBlock({
       role="region"
       aria-label={headerMeta?.title ?? 'Resumen de la quincena'}
     >
-      <CardContent className="space-y-4 p-3 sm:p-4">
+      <CardContent className="space-y-3 p-3 sm:space-y-4 sm:p-4">
         <SectionHeader
           icon={TrendingUp}
           title="Compromiso de la quincena"
-          subtitle={`De ${formatCurrency(tenemos)} de ingreso`}
-          actions={
+          subtitle={
+            hasIncome
+              ? `De ${formatCurrency(tenemos)} de ingreso${
+                  budgetRemaining > 0
+                    ? ` · incluye ${formatCurrency(budgetRemaining)} de presupuesto`
+                    : ''
+                }`
+              : 'Sin ingreso registrado'
+          }
+          actions={hasIncome ? (
             <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
               <NumberTicker
                 value={commitmentPercent}
@@ -244,8 +253,9 @@ export default function SummaryBlock({
                 {commitmentBadge.label}
               </Badge>
             </div>
-          }
+          ) : undefined}
         />
+        {hasIncome || comprometidoEfectivo > 0 ? (
         <FortnightSummaryHero
           periodIncome={tenemos}
           incomeRemainder={trasPagarPlaneado}
@@ -262,6 +272,7 @@ export default function SummaryBlock({
           payrollDeductionAmount={payrollLoanDeduction}
           obligationGapCount={obligationGapCount}
         />
+        ) : null}
 
         <BouncyAccordion
           value={isExpanded ? 'desglose' : null}
@@ -276,107 +287,6 @@ export default function SummaryBlock({
           <div className="flex flex-col gap-3">
             <Separator className="bg-border/50" />
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div
-                className={cn(PANEL_INSET_CLASS, 'min-w-0 p-3')}
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="size-1.5 shrink-0 rounded-full bg-status-income" aria-hidden />
-                    <span className="truncate eyebrow text-muted-foreground">
-                      Ingresos
-                    </span>
-                  </div>
-                  {onEditIncome && incomeItems.length === 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-5 w-5 shrink-0 opacity-50 hover:opacity-100 hover:text-status-income"
-                      onClick={onEditIncome}
-                      aria-label="Modificar ingresos de la quincena"
-                      tabIndex={0}
-                    >
-                      <Pencil
-                        className="h-2.5 w-2.5"
-                        data-icon="inline-start"
-                      />
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="whitespace-nowrap leading-tight">
-                  <CurrencyTicker
-                    value={tenemos}
-                    className="text-lg font-bold tabular-nums text-foreground"
-                  />
-                </p>
-                {hasUserIncome || incomeItems.length > 0 ? (
-                  <p className="mt-0.5 text-caption text-muted-foreground">
-                    {incomeItems.length > 0
-                      ? `${incomeItems.length} fuente${incomeItems.length !== 1 ? 's' : ''}`
-                      : `${userIncome?.[0]?.userIncome.length ?? 0} fuente${(userIncome?.[0]?.userIncome.length ?? 0) !== 1 ? 's' : ''}`}
-                  </p>
-                ) : null}
-              </div>
-
-              <div
-                className={cn(PANEL_INSET_CLASS, 'min-w-0 p-3')}
-              >
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <span className="size-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
-                  <span className="truncate eyebrow text-muted-foreground">
-                    Pagado
-                  </span>
-                </div>
-                <p className="whitespace-nowrap leading-tight">
-                  <CurrencyTicker
-                    value={pagado}
-                    className="text-lg font-bold tabular-nums text-foreground"
-                  />
-                </p>
-                <p className="mt-0.5 text-caption text-muted-foreground">
-                  {expenseCount > 0
-                    ? `${paidExpenseCount}/${expenseCount}`
-                    : '—'}
-                </p>
-              </div>
-
-              <div
-                className={cn(PANEL_INSET_CLASS, 'min-w-0 p-3')}
-              >
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <span className="size-1.5 shrink-0 rounded-full bg-status-pending" aria-hidden />
-                  <span className="truncate eyebrow text-muted-foreground">
-                    Pendiente
-                  </span>
-                </div>
-                <p className="whitespace-nowrap leading-tight">
-                  <CurrencyTicker
-                    value={pendiente}
-                    className="text-lg font-bold tabular-nums text-foreground"
-                  />
-                </p>
-                <p className="mt-0.5 text-caption text-muted-foreground">
-                  {expenseCount > 0
-                    ? `${unpaidExpenseCount} gasto${unpaidExpenseCount !== 1 ? 's' : ''}`
-                    : '—'}
-                </p>
-                {planningCardStatementDue != null &&
-                planningCardStatementDue.total > 0 ? (
-                  <p className="mt-1 border-t border-status-pending/20 pt-1 text-caption leading-snug text-muted-foreground">
-                    De eso, {formatCurrency(planningCardStatementDue.total)} son
-                    pagos al estado de cuenta (tarjeta).
-                  </p>
-                ) : null}
-                {planningWalletLoanDue != null &&
-                planningWalletLoanDue.total > 0 ? (
-                  <p className="mt-1 border-t border-status-pending/20 pt-1 text-caption leading-snug text-muted-foreground">
-                    De eso, {formatCurrency(planningWalletLoanDue.total)} son
-                    cuotas de préstamo desde billetera.
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
             {planningPayrollLoanDeduction != null &&
             planningPayrollLoanDeduction.total > 0 ? (
               <p className="text-caption leading-snug text-muted-foreground">
@@ -385,14 +295,6 @@ export default function SummaryBlock({
                 {planningPayrollLoanDeduction.count !== 1 ? 'es' : ''} de nómina
                 (préstamos); reduce el ingreso disponible sin salida de
                 billetera.
-              </p>
-            ) : null}
-
-            {budgetRemaining > 0 ? (
-              <p className="text-caption leading-snug text-muted-foreground">
-                Incluye {formatCurrency(budgetRemaining)} del presupuesto de la
-                quincena (lo aún no gastado del sobre); lo ya gastado entra en
-                Pagado.
               </p>
             ) : null}
 
@@ -410,17 +312,29 @@ export default function SummaryBlock({
               <div className="xl:hidden">{budgetDesglose}</div>
             ) : null}
 
-            {incomeItems.length > 0 || hasUserIncome ? (
-              <div
-                className={cn(PANEL_INSET_CLASS, 'px-3 py-2.5')}
-                role="region"
-                aria-label="Desglose de ingresos"
-              >
+            <div
+              className={cn(PANEL_INSET_CLASS, 'px-3 py-2.5')}
+              role="region"
+              aria-label="Desglose de ingresos"
+            >
                 <SectionHeader
                   level={3}
                   className="mb-2"
                   icon={Wallet}
                   title="Desglose de ingresos"
+                  actions={
+                    onEditIncome && incomeItems.length === 0 ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
+                        onClick={onEditIncome}
+                        aria-label="Modificar ingresos de la quincena"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </Button>
+                    ) : undefined
+                  }
                 />
                 {incomeItems.length > 0 ? (
                   <div className="space-y-1">
@@ -448,17 +362,13 @@ export default function SummaryBlock({
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-6 w-6"
+                                className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
                                 onClick={() =>
                                   onEditIncomeSource(item.id, item.amount, label)
                                 }
                                 aria-label={`Modificar ${displayLabel}`}
-                                tabIndex={0}
                               >
-                                <Pencil
-                                  className="h-3 w-3"
-                                  data-icon="inline-start"
-                                />
+                                <Pencil className="size-3.5" aria-hidden />
                               </Button>
                             ) : null}
                           </div>
@@ -466,6 +376,10 @@ export default function SummaryBlock({
                       );
                     })}
                   </div>
+                ) : !hasUserIncome ? (
+                  <p className="text-body text-muted-foreground">
+                    Sin ingreso registrado en esta quincena.
+                  </p>
                 ) : (
                   <div className="space-y-1">
                     {userIncome?.map((periodIncome) => (
@@ -487,8 +401,7 @@ export default function SummaryBlock({
                     ))}
                   </div>
                 )}
-              </div>
-            ) : null}
+            </div>
 
             {fundingLiquidityApplies ? (
               <div
