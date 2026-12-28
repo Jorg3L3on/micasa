@@ -8,12 +8,17 @@ vi.mock('@/lib/auth', () => ({ auth }))
 import { NextRequest } from 'next/server'
 import { DELETE as deleteIncome, PUT as putIncome } from '@/app/api/incomes/route'
 import { PATCH as patchIncome } from '@/app/api/incomes/[id]/route'
+import { PUT as putTransaction } from '@/app/api/transactions/route'
 import { POST as postTransfer } from '@/app/api/transfers/route'
 import { todayCalendarDate } from '@/lib/calendar-dates'
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar'
 import { resolveOrCreateFortnight } from '@/lib/fortnights'
-import { deleteExpense } from '@/lib/finance/expense.service'
-import { getIncomeDetailForOwner, updateIncomeForOwner } from '@/lib/finance/income.service'
+import { deleteExpense, toggleExpensePaid, updateExpense } from '@/lib/finance/expense.service'
+import {
+  getIncomeDetailForOwner,
+  INCOME_TRANSFER_LOCKED_MESSAGE,
+  updateIncomeForOwner,
+} from '@/lib/finance/income.service'
 import {
   loadSimulationBaseline,
   loadSimulationWallets,
@@ -117,12 +122,6 @@ describe.skipIf(!DB_URL)('income of a member-to-house transfer (DB)', () => {
     expect(await balances()).toEqual(TRANSFERRED)
   })
 
-  it('receiving it in another wallet moves the money there', async () => {
-    const { incomeId } = await transfer()
-    await receive(incomeId, { amount: 300, wallet_id: houseCash })
-    expect(await balances()).toEqual({ personal: 700, houseBank: 500, houseCash: 350 })
-  })
-
   it('updateIncomeForOwner (Claude) does not credit it a second time', async () => {
     const { incomeId } = await transfer()
     await as(() => updateIncomeForOwner({ id: incomeId, ownerFilter: houseOwner, amount: 300 }))
@@ -169,5 +168,131 @@ describe.skipIf(!DB_URL)('income of a member-to-house transfer (DB)', () => {
     await receive(incomeId, { amount: 300, wallet_id: houseBank })
     await receive(incomeId, { amount: 300 })
     expect(await balances()).toEqual(TRANSFERRED)
+  })
+
+  describe('neither half can change without the other', () => {
+    const LOCKED = { status: 400, error: INCOME_TRANSFER_LOCKED_MESSAGE }
+    const put = async (id: number, body: Record<string, unknown>) => {
+      const response = await putIncome(request(`/api/incomes?id=${id}`, 'PUT', body))
+      return { status: response.status, error: (await response.json()).error }
+    }
+    const claude = (id: number, change: { amount: number; walletId?: number; forceWalletCredit?: boolean }) =>
+      as(() => updateIncomeForOwner({ id, ownerFilter: houseOwner, ...change }))
+    const locked = { code: 'INCOME_LOCKED', message: INCOME_TRANSFER_LOCKED_MESSAGE }
+    const incomeRow = (id: number) => prisma.income.findUniqueOrThrow({ where: { id } })
+    const expenseRow = (id: number) => prisma.expense.findUniqueOrThrow({ where: { id } })
+
+    it.each([
+      ['another amount', () => ({ amount: 200 })],
+      ['another amount as planned', () => ({ amount: 200, planned: true })],
+      ['another wallet', () => ({ amount: 300, wallet_id: houseCash })],
+      ['a second credit', () => ({ amount: 300, force_wallet_credit: true })],
+    ])('PUT refuses %s once received', async (_, change) => {
+      const { incomeId } = await transfer()
+      const before = await incomeRow(incomeId)
+      expect(await put(incomeId, { category_id: categoryId, ...change() })).toEqual(LOCKED)
+      expect(await incomeRow(incomeId)).toEqual(before)
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
+
+    it('PUT fills in a missing category and then keeps it', async () => {
+      const { incomeId } = await transfer()
+      const other = await as(() =>
+        prisma.category.create({ data: { ...houseOwner, name: 'Otros', kind: 'INCOME' } }),
+      )
+      await receive(incomeId, { amount: 300 })
+      expect(await incomeRow(incomeId)).toMatchObject({ category_id: categoryId })
+      expect(await put(incomeId, { amount: 300, category_id: other.id })).toEqual(LOCKED)
+      expect(await incomeRow(incomeId)).toMatchObject({ category_id: categoryId })
+    })
+
+    it.each([
+      ['another amount', () => ({ amount: 200 })],
+      ['another wallet', () => ({ amount: 300, walletId: houseCash })],
+      ['a second credit', () => ({ amount: 300, forceWalletCredit: true })],
+    ])('Claude cannot make %s once received', async (_, change) => {
+      const { incomeId } = await transfer()
+      const before = await incomeRow(incomeId)
+      await expect(claude(incomeId, change())).rejects.toMatchObject(locked)
+      expect(await incomeRow(incomeId)).toEqual(before)
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
+
+    it('without a house wallet, both paths refuse another amount and leave it to be received', async () => {
+      const { incomeId } = await transfer(null)
+      const before = await incomeRow(incomeId)
+      for (const planned of [false, true]) {
+        expect(
+          await put(incomeId, { amount: 200, wallet_id: houseBank, category_id: categoryId, planned }),
+        ).toEqual(LOCKED)
+      }
+      await expect(claude(incomeId, { amount: 200, walletId: houseBank })).rejects.toMatchObject(locked)
+      expect(await incomeRow(incomeId)).toEqual(before)
+      expect(await balances()).toEqual({ personal: 700, houseBank: 500, houseCash: 50 })
+    })
+
+    it('without a house wallet, Claude receives it once', async () => {
+      const { incomeId } = await transfer(null)
+      await claude(incomeId, { amount: 300, walletId: houseBank })
+      await claude(incomeId, { amount: 300, walletId: houseBank })
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
+
+    // Saved before MIC-31: the house wallet already has the money but the mark says it does not.
+    it.each([
+      ['PUT', (id: number) => receive(id, { amount: 300 })],
+      ['Claude', (id: number) => claude(id, { amount: 300 })],
+    ])('%s does not credit again a transfer that was saved with the wrong mark', async (_, update) => {
+      const { incomeId } = await transfer()
+      await as(() => prisma.income.update({ where: { id: incomeId }, data: { wallet_credited: false } }))
+      await update(incomeId)
+      expect(await balances()).toEqual(TRANSFERRED)
+      expect(await incomeRow(incomeId)).toMatchObject({ wallet_credited: true })
+    })
+
+    it('an income that is not from a transfer still changes amount and wallet', async () => {
+      const house_fortnight = await fortnight({ ownerType: 'house', ownerId: houseId })
+      const { id } = await as(() =>
+        prisma.income.create({
+          data: {
+            ...houseOwner, fortnight_id: house_fortnight, amount: 100, source: 'Venta',
+            received_at: new Date(), wallet_id: houseBank, wallet_credited: true, category_id: categoryId,
+          },
+        }),
+      )
+      expect((await put(id, { amount: 150, wallet_id: houseCash })).status).toBe(200)
+      expect(await balances()).toEqual({ personal: 1000, houseBank: 400, houseCash: 200 })
+      await claude(id, { amount: 100, walletId: houseBank })
+      expect(await balances()).toEqual({ personal: 1000, houseBank: 500, houseCash: 50 })
+    })
+
+    it('the personal expense refuses every change, through the app and through Claude', async () => {
+      const { expenseId } = await transfer()
+      const before = await expenseRow(expenseId)
+      const changes = [
+        [{ amount: 200 }, { amount: 200 }],
+        [{ payment_date: '2026-01-05' }, { paymentDate: '2026-01-05' }],
+        [{ is_paid: false }, { isPaid: false }],
+        [{ description: 'Otra cosa' }, { description: 'Otra cosa' }],
+      ] as const
+      for (const [body, change] of changes) {
+        const response = await putTransaction(
+          new NextRequest(
+            `http://localhost/api/transactions?id=${expenseId}&ownerType=user&ownerId=${userId}`,
+            { method: 'PUT', body: JSON.stringify(body) },
+          ),
+        )
+        expect(response.status).toBe(400)
+        expect((await response.json()).error).toMatch(/transferencias/)
+        await expect(
+          as(() => updateExpense({ id: expenseId, ownerFilter: owner, ...change })),
+        ).rejects.toMatchObject({ code: 'EXPENSE_TRANSFER_LOCKED' })
+      }
+      await expect(
+        as(() => toggleExpensePaid({ id: expenseId, paid: false, ownerFilter: owner })),
+      ).rejects.toMatchObject({ code: 'EXPENSE_TRANSFER_LOCKED' })
+      expect(await expenseRow(expenseId)).toEqual(before)
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
   })
 })
