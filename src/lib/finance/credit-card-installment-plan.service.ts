@@ -546,6 +546,45 @@ export async function settleInstallmentPlan(
   return mapPlan(plan);
 }
 
+/**
+ * Undo of {@link settleInstallmentPlan}: the cuotas it closed are pending again.
+ * The ones a card payment covered stay paid, and the card's debt does not change.
+ */
+export async function undoSettleInstallmentPlan(
+  planId: number,
+  walletId: number,
+  ownerFilter: OwnerFilter,
+): Promise<CreditCardInstallmentPlanItem> {
+  const existing = await prisma.creditCardInstallmentPlan.findFirst({
+    where: {
+      id: planId,
+      credit_card_wallet_id: walletId,
+      ...ownerFilter,
+      payments: { some: { settled_at: { not: null } } },
+    },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new DomainError('NOT_FOUND', 'Plan de cuotas no encontrado');
+  }
+
+  const plan = await prisma.$transaction(async (tx) => {
+    await tx.creditCardInstallmentPlanPayment.updateMany({
+      where: { plan_id: planId, settled_at: { not: null } },
+      data: { status: 'SCHEDULED', paid_at: null, settled_at: null },
+    });
+    const paid = await tx.creditCardInstallmentPlanPayment.count({
+      where: { plan_id: planId, status: 'PAID' },
+    });
+    return tx.creditCardInstallmentPlan.update({
+      where: { id: planId },
+      data: { status: 'ACTIVE', paid_installments: paid },
+      include: planInclude,
+    });
+  });
+  return mapPlan(plan);
+}
+
 export async function markInstallmentPlanPaymentPaid(
   paymentId: number,
   creditCardPaymentId?: number,

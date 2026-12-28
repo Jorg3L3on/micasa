@@ -535,6 +535,7 @@ describe('upsert_installment_plan', () => {
       wallet_id: CARD_ID,
       description: 'Lap 1 de 6',
       amount: 1000,
+      created_at: new Date('2026-10-05T12:00:00Z'),
       credit_installment_current: 1,
       credit_installment_total: 6,
     });

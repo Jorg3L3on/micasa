@@ -732,6 +732,15 @@ export type CreditCardInstallmentPlanItem = {
   payments: CreditCardInstallmentPlanPaymentItem[];
 };
 
+/** A purchase a meses or a plan the user marked as paid off. */
+export type SettledInstallmentItem = {
+  kind: 'purchase' | 'plan';
+  id: number;
+  name: string;
+  monthlyAmount: number;
+  settledOn: string;
+};
+
 export type CreditCardInstallmentPlansResponse = {
   items: CreditCardInstallmentPlanItem[];
 };

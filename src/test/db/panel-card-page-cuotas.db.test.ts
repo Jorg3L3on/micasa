@@ -696,6 +696,156 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
       })
     })
 
+    describe('bought again, and undo', () => {
+      /** Every figure that reads the cuotas: Panel, card page, Cuotas tab, liquidity, debt and Claude. */
+      const everything = async (card: number) => {
+        const { sumUpcomingMsi } = await import('@/lib/finance/credit-card-upcoming-payments-chart')
+        const { getLiquidityDebtBreakdown } = await import('@/lib/finance/liquidity-debt-breakdown.service')
+        const { listInstallmentPlansForCard } = await import('@/lib/finance/credit-card-installment-plan.service')
+        const statement = await page(card, 'after', 7)
+        const months = []
+        for (const month of [5, 6, 7, 8, 9]) months.push(await asked(card, 'after', month))
+        const { milestones, monthly_series } = await project('2026-12-31')
+        return {
+          months,
+          cuotas: statement.installment_active_purchases.map((row) => row.id),
+          saldoMsi: sumUpcomingMsi({
+            installmentActivePurchases: statement.installment_active_purchases,
+            scheduledPayments: [],
+            installmentPlans: [],
+            fromMonthKey: TODAY.slice(0, 7),
+            paidStatement: statement.paid_statement,
+            cutoffDay: DAYS.after.cutoff,
+            dueDay: DAYS.after.due,
+          }),
+          plans: await listInstallmentPlansForCard(card, owner),
+          liquidity: milestones.map((row) => [row.due_date, row.total_due]),
+          monthly: monthly_series.map((row) => [row.month_key, row.total_payments_due]),
+          breakdown: await getLiquidityDebtBreakdown(owner),
+          claude: (await commitments.listUpcomingCommitments({ ownerFilter: owner, from: '2026-06-01', to: '2026-10-31' })).items,
+          debt: await debt(card),
+        }
+      }
+      const settledList = async (card: number) => {
+        const { listSettledInstallments } = await import('@/lib/finance/card-settled-installments.service')
+        return listSettledInstallments(card, owner)
+      }
+
+      it('the same purchase after marking the first one is asked for on its own', async () => {
+        const { settleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
+        const { getLiquidityDebtBreakdown } = await import('@/lib/finance/liquidity-debt-breakdown.service')
+        const card = await newCard('after')
+        await purchase(card, '2026-04-20', 90, [1, 6], 'Pantalla 1 de 6')
+        const last = await purchase(card, '2026-05-20', 90, [2, 6], 'Pantalla 2 de 6')
+        await asSystem(() => settleInstallmentPurchase(card, owner, last.id))
+        const past = await asked(card, 'after', 5)
+        // Closes 5 jul, due 20 jul.
+        const again = await purchase(card, '2026-06-20', 90, [1, 6], 'Pantalla 1 de 6')
+        const shown = await everything(card)
+        expect(shown.cuotas).toEqual([again.id])
+        // The statement of 5 jul has it as a charge; the next ones project it.
+        expect(await asked(card, 'after', 5)).toEqual(past)
+        expect(await asked(card, 'after', 7)).toEqual(both(90))
+        expect(await asked(card, 'after', 8)).toEqual(both(90))
+        expect(await asked(card, 'after', 9)).toEqual(both(90))
+        expect(shown.saldoMsi).toBe(5 * 90)
+        expect(shown.liquidity).toContainEqual(['2026-08-20', 90])
+        expect(shown.claude.filter((item) => item.date === '2026-08-20').map((item) => item.amount)).toEqual([90])
+        const accounts = JSON.stringify(await getLiquidityDebtBreakdown(owner))
+        expect(accounts.match(/Pantalla/g)).toHaveLength(1)
+        // A late month of the first one, with its own date, changes nothing ahead.
+        await purchase(card, '2026-06-19', 90, [3, 6], 'Pantalla 3 de 6')
+        expect((await everything(card)).cuotas).toEqual([again.id])
+        expect(await asked(card, 'after', 9)).toEqual(both(90))
+      })
+
+      it('undo of a purchase returns every total', async () => {
+        const { settleInstallmentPurchase, undoSettleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
+        const card = await newCard('after')
+        await purchase(card, '2026-04-20', 90, [1, 6], 'Pantalla 1 de 6')
+        const last = await purchase(card, '2026-05-20', 90, [2, 6], 'Pantalla 2 de 6')
+        const before = await everything(card)
+        await asSystem(() => settleInstallmentPurchase(card, owner, last.id))
+        expect(await settledList(card)).toEqual([
+          { kind: 'purchase', id: last.id, name: 'Pantalla 2 de 6', monthlyAmount: 90, settledOn: TODAY },
+        ])
+        expect(await everything(card)).not.toEqual(before)
+        await expect(
+          asSystem(() => undoSettleInstallmentPurchase(card, { user_id: owner.user_id + 1, house_id: null }, last.id)),
+        ).rejects.toThrow()
+        await asSystem(() => undoSettleInstallmentPurchase(card, owner, last.id))
+        expect(await everything(card)).toEqual(before)
+        expect(await settledList(card)).toEqual([])
+      })
+
+      it('undo with the same purchase bought again keeps both', async () => {
+        const { settleInstallmentPurchase, undoSettleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
+        const card = await newCard('after')
+        const first = await purchase(card, '2026-04-20', 90, [1, 6])
+        await asSystem(() => settleInstallmentPurchase(card, owner, first.id))
+        const again = await purchase(card, '2026-06-20', 90, [1, 6])
+        expect(await asked(card, 'after', 8)).toEqual(both(90))
+        await asSystem(() => undoSettleInstallmentPurchase(card, owner, first.id))
+        expect((await everything(card)).cuotas.sort()).toEqual([first.id, again.id].sort())
+        expect(await asked(card, 'after', 8)).toEqual(both(180))
+      })
+
+      it('undo of a plan returns every total, and the cuota a payment covered stays paid', async () => {
+        const { settleInstallmentPlan, undoSettleInstallmentPlan } = await import(
+          '@/lib/finance/credit-card-installment-plan.service'
+        )
+        const card = await newCard('after')
+        const payment = await pay(card, '2026-05-18', 60)
+        const plan = await asSystem(() =>
+          prisma.creditCardInstallmentPlan.create({
+            data: {
+              ...owner,
+              credit_card_wallet_id: card,
+              name: 'Laptop',
+              installment_amount: 60,
+              total_installments: 5,
+              paid_installments: 2,
+              already_in_card_balance: true,
+              payments: {
+                create: [4, 5, 6, 7, 8].map((month, index) => ({
+                  sequence: index + 1,
+                  due_date: parseCalendarDate(`2026-0${month}-20`),
+                  amount: 60,
+                  // Cuota 1 was paid before the app; cuota 2 with the payment.
+                  status: index < 2 ? ('PAID' as const) : ('SCHEDULED' as const),
+                  paid_at: index < 2 ? parseCalendarDate('2026-05-18') : null,
+                  credit_card_payment_id: index === 1 ? payment.id : null,
+                })),
+              },
+            },
+          }),
+        )
+        const rows = () =>
+          prisma.creditCardInstallmentPlanPayment.findMany({
+            where: { plan_id: plan.id },
+            orderBy: { sequence: 'asc' },
+            select: { status: true, paid_at: true, settled_at: true, credit_card_payment_id: true, amount: true },
+          })
+        const before = await everything(card)
+        const rowsBefore = await rows()
+        await asSystem(() => settleInstallmentPlan(plan.id, card, owner))
+        expect(await settledList(card)).toEqual([
+          { kind: 'plan', id: plan.id, name: 'Laptop', monthlyAmount: 60, settledOn: TODAY },
+        ])
+        expect(await everything(card)).not.toEqual(before)
+        await expect(
+          asSystem(() => undoSettleInstallmentPlan(plan.id, card, { user_id: owner.user_id + 1, house_id: null })),
+        ).rejects.toThrow()
+        const reopened = await asSystem(() => undoSettleInstallmentPlan(plan.id, card, owner))
+        expect(reopened).toMatchObject({ status: 'ACTIVE', paidInstallments: 2, remainingBalance: 180 })
+        expect(await everything(card)).toEqual(before)
+        expect(await rows()).toEqual(rowsBefore)
+        expect(await settledList(card)).toEqual([])
+        // Nothing left to undo.
+        await expect(asSystem(() => undoSettleInstallmentPlan(plan.id, card, owner))).rejects.toThrow()
+      })
+    })
+
     it('someone else cannot mark it', async () => {
       const { settleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
       const card = await newCard('after')

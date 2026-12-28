@@ -78,8 +78,9 @@ export type ListUpcomingCommitmentsInput = {
 const cardDueKey = (walletId: number, dueDateYmd: string): string =>
   `${walletId}:${dueDateYmd}`;
 
+/** The name tells a wallet loan from a payroll one of the same lender and day. */
 const itemDedupeKey = (item: UpcomingCommitmentItem): string =>
-  `${item.type}:${item.source_id}:${item.date}`;
+  `${item.type}:${item.source_id}:${item.date}:${item.name}`;
 
 const isUnpaidCardPlannerRow = (item: DuePaymentItem): boolean => {
   if (item.plannerStatus === 'pagado' || item.plannerStatus === 'sin_cargo') {
@@ -342,6 +343,10 @@ const collectProjectedRevolvingFromLiquidity = async (
     includeExpenseTemplates: false,
   });
 
+  // The planner has no row for a card due on the last day of a month.
+  const isResolvedByPlanner = (ymd: string): boolean =>
+    plannerWindowMonthKeys.has(monthKeyFromYmd(ymd)) &&
+    monthKeyFromYmd(addCalendarDays(ymd, 1)) === monthKeyFromYmd(ymd);
   const items: UpcomingCommitmentItem[] = [];
 
   for (const milestone of projection.milestones) {
@@ -352,9 +357,7 @@ const collectProjectedRevolvingFromLiquidity = async (
       continue;
     }
 
-    if (plannerWindowMonthKeys.has(monthKeyFromYmd(milestone.due_date))) {
-      continue;
-    }
+    if (isResolvedByPlanner(milestone.due_date)) continue;
 
     for (const obligation of milestone.obligations) {
       if (obligation.source !== 'credit_card_statement') continue;
@@ -392,7 +395,7 @@ const collectProjectedRevolvingFromLiquidity = async (
     ) {
       continue;
     }
-    if (plannerWindowMonthKeys.has(monthKeyFromYmd(date))) continue;
+    if (isResolvedByPlanner(date)) continue;
     const key = cardDueKey(card.wallet_id, date);
     if (existingRevolvingKeys.has(key)) continue;
     items.push({
@@ -410,11 +413,16 @@ const collectProjectedRevolvingFromLiquidity = async (
   return items;
 };
 
+/** One row per lender, payment source and day, so a range never brings a cuota of another day. */
 const loanCommitments = (
   payments: LoanDuePaymentItem[],
   overdue = false,
-): UpcomingCommitmentItem[] =>
-  groupDuePaymentsByLender(payments).map((group) => ({
+): UpcomingCommitmentItem[] => {
+  const byDay = new Map<string, LoanDuePaymentItem[]>();
+  for (const payment of payments) {
+    byDay.set(payment.dueDate, [...(byDay.get(payment.dueDate) ?? []), payment]);
+  }
+  return [...byDay.values()].flatMap(groupDuePaymentsByLender).map((group) => ({
     date: group.dueDate,
     type: 'loan',
     name:
@@ -427,6 +435,7 @@ const loanCommitments = (
     source_id: group.lenderId ?? group.itemIds[0] ?? 0,
     wallet_or_loan: group.lenderName,
   }));
+};
 
 /** Late cuotas the user pays themself. Payroll ones stay on their day, as in the Panel. */
 const isOverdueLoan = (payment: LoanDuePaymentItem): boolean =>
@@ -444,11 +453,7 @@ const listOverdueLoanCommitments = async (
     current.year,
     current.month,
   );
-  const byDay = new Map<string, LoanDuePaymentItem[]>();
-  for (const payment of [...first, ...second].filter(isOverdueLoan)) {
-    byDay.set(payment.dueDate, [...(byDay.get(payment.dueDate) ?? []), payment]);
-  }
-  return [...byDay.values()].flatMap((payments) => loanCommitments(payments, true));
+  return loanCommitments([...first, ...second].filter(isOverdueLoan), true);
 };
 
 /**
@@ -559,7 +564,12 @@ export async function listUpcomingCommitments(
   input: ListUpcomingCommitmentsInput,
 ): Promise<UpcomingCommitmentsResult> {
   const range = resolveQueryRange(input);
-  const months = monthsInRange(range.from, range.to);
+  // The last day of a month is in the first quincena of the next one.
+  const lastPlanner = getCalendarFortnightRefForYmd(range.to);
+  const months = monthsInRange(
+    range.from,
+    `${lastPlanner.year}-${String(lastPlanner.month).padStart(2, '0')}-01`,
+  );
 
   const itemMap = new Map<string, UpcomingCommitmentItem>();
   const msiByWalletDate = new Map<string, number>();

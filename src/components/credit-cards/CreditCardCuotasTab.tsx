@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import { CreditCardInstallmentPlansSection } from '@/components/credit-cards/CreditCardInstallmentPlansSection';
 import { CreditCardPaymentsChart } from '@/components/credit-cards/CreditCardPaymentsChart';
+import { CreditCardSettledSection } from '@/components/credit-cards/CreditCardSettledSection';
 import { CreditCardScheduledPaymentDialog } from '@/components/credit-cards/CreditCardScheduledPaymentDialog';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { KpiTile } from '@/components/glass/KpiTile';
@@ -23,7 +24,9 @@ import {
   deleteCreditCardScheduledPayment,
   listCreditCardInstallmentPlans,
   listCreditCardScheduledPayments,
+  listSettledCardInstallments,
   settleCardInstallments,
+  undoSettleCardInstallments,
 } from '@/lib/api/credit-cards';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import {
@@ -36,6 +39,7 @@ import type {
   CreditCardPaymentListItem,
   CreditCardScheduledPaymentItem,
   CreditCardStatementPurchaseItem,
+  SettledInstallmentItem,
 } from '@/types/catalog';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
@@ -84,6 +88,9 @@ export const CreditCardCuotasTab = ({
     name: string;
   } | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
+  const [settledItems, setSettledItems] = useState<SettledInstallmentItem[]>([]);
+  const [undoing, setUndoing] = useState<SettledInstallmentItem | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
 
   const msiExposure = useMemo(
     () =>
@@ -108,10 +115,12 @@ export const CreditCardCuotasTab = ({
     await Promise.all([
       listCreditCardInstallmentPlans(creditCardId, context),
       listCreditCardScheduledPayments(creditCardId, context),
+      listSettledCardInstallments(creditCardId, context),
     ]).then(
-      ([plansResponse, scheduledResponse]) => {
+      ([plansResponse, scheduledResponse, settledResponse]) => {
         setPlans(plansResponse.items);
         setScheduledPayments(scheduledResponse.items);
+        setSettledItems(settledResponse.items);
         setCommitments('ready');
       },
       () => setCommitments('failed'),
@@ -162,6 +171,20 @@ export const CreditCardCuotasTab = ({
     }
     toast.success('Ya no se pedirán sus cuotas');
     setSettling(null);
+    await handleChanged();
+  };
+
+  const handleConfirmUndo = async () => {
+    if (!undoing) return;
+    setUndoError(null);
+    try {
+      await undoSettleCardInstallments(creditCardId, undoing, context);
+    } catch {
+      setUndoError('No se pudo guardar. Intenta de nuevo.');
+      return;
+    }
+    toast.success('Sus cuotas se vuelven a pedir');
+    setUndoing(null);
     await handleChanged();
   };
 
@@ -281,6 +304,16 @@ export const CreditCardCuotasTab = ({
               }}
             />
           </RevealItem>
+
+          <RevealItem index={3} className="empty:hidden">
+            <CreditCardSettledSection
+              items={settledItems}
+              onUndo={(item) => {
+                setUndoError(null);
+                setUndoing(item);
+              }}
+            />
+          </RevealItem>
         </RevealGroup>
       )}
 
@@ -322,6 +355,21 @@ export const CreditCardCuotasTab = ({
         confirmLabel="Sí, ya está pagado"
         loadingLabel="Guardando…"
         error={settleError}
+      />
+
+      <ConfirmDeleteDialog
+        open={undoing != null}
+        onOpenChange={(open) => {
+          if (!open) setUndoing(null);
+        }}
+        onConfirm={handleConfirmUndo}
+        tone="default"
+        title={undoing?.kind === 'plan' ? '¿Todavía lo estás pagando?' : '¿Todavía la estás pagando?'}
+        description="Se volverán a pedir las cuotas que faltaban. La deuda de la tarjeta no cambia."
+        itemName={undoing?.name}
+        confirmLabel="Sí, volver a pedirlas"
+        loadingLabel="Guardando…"
+        error={undoError}
       />
     </>
   );
