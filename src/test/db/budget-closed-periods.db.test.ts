@@ -15,6 +15,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
     budget: typeof import('@/lib/finance/budget.service')
     adjustments: typeof import('@/lib/finance/budget-adjustment.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    lists: typeof import('@/lib/finance/budget-period-list.service')
     history: typeof import('@/lib/finance/budget-history.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     report: typeof import('@/lib/finance/report-summary.service')
@@ -145,6 +146,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
       budget: await import('@/lib/finance/budget.service'),
       adjustments: await import('@/lib/finance/budget-adjustment.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      lists: await import('@/lib/finance/budget-period-list.service'),
       history: await import('@/lib/finance/budget-history.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       report: await import('@/lib/finance/report-summary.service'),
@@ -212,7 +214,7 @@ describe.skipIf(!DB_URL)('closed budget periods after an edit (DB)', () => {
       })
       expect(await quincena(budget, 10, 'second')).toMatchObject(expected)
       expect(await quincena(budget, 11, 'first')).toMatchObject(expected)
-      const [active] = await s.periods.listActivePeriods(budget.owner, new Date())
+      const [active] = await s.lists.listActivePeriods(budget.owner, new Date())
       expect(active.allocated_amount).toBe(expected.totalBudget)
     }),
   )

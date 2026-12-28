@@ -264,7 +264,7 @@ const BudgetRow = ({
         </span>
       ) : period.adjustment ? (
         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <StatusChip tone="info">{closed ? 'Ajustado' : 'Ajustado esta quincena'}</StatusChip>
+          <StatusChip tone="info">{!closed && period.adjustment.this_quincena ? 'Ajustado esta quincena' : 'Ajustado'}</StatusChip>
           {period.template_amount != null
             ? `Normalmente ${formatCurrency(period.template_amount)}`
             : null}
@@ -281,8 +281,8 @@ const BudgetRow = ({
       budgetId={period.budget_id}
       name={period.name}
       recurrent={period.recurrent}
-      active={period.active}
-      adjusted={!closed && period.adjustment != null}
+      active={period.active && !period.cancelled}
+      adjusted={!closed && period.adjustment?.this_quincena === true}
       actions={actions}
       className="absolute right-1 top-1 sm:right-2"
     />

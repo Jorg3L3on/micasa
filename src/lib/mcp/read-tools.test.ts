@@ -86,7 +86,7 @@ vi.mock('@/lib/finance/category.service', () => ({
   listCategoriesForOwner: m.listCategoriesForOwner,
   CategoryServiceError: class CategoryServiceError extends Error {},
 }));
-vi.mock('@/lib/finance/budget-period.service', () => ({
+vi.mock('@/lib/finance/budget-period-list.service', () => ({
   listActivePeriods: m.listActivePeriods,
 }));
 vi.mock('@/lib/finance/expense-template.service', () => ({

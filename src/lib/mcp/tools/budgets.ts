@@ -5,13 +5,16 @@ import {
   findBudgetForOwner,
   updateBudget,
 } from '@/lib/finance/budget.service';
-import { listActivePeriods } from '@/lib/finance/budget-period.service';
+import { listActivePeriods } from '@/lib/finance/budget-period-list.service';
 import { formatStoredDateOnly } from '@/lib/calendar-dates';
 import { resolveCategoryRef, resolveWalletRef } from '@/lib/mcp/resolvers';
 import { defineOwnerTool } from '@/lib/mcp/define-tool';
 import { McpToolError } from '@/lib/mcp/errors';
 import { categoryRef, pagination, walletRef } from '@/lib/mcp/schemas';
 import { out, paginate } from '@/lib/mcp/shapes';
+
+/** A day's part of an adjusted quincena can have more decimals than cents. */
+const toCents = (value: number) => Math.round(value * 100) / 100;
 
 const allocationInputSchema = z
   .object({
@@ -62,7 +65,7 @@ export function registerBudgetTools(server: McpServer) {
     name: 'list_budgets',
     title: 'Listar presupuestos',
     description:
-      'Presupuestos activos del periodo actual: tope, gastado, restante, % usado y asignaciones.',
+      'Presupuestos en curso, con ajustes de quincena: tope, gastado, restante, % usado y asignaciones.',
     scope: 'read',
     input: { ...pagination },
     output: {
@@ -83,14 +86,16 @@ export function registerBudgetTools(server: McpServer) {
         name: period.name,
         start_date: period.start_date,
         end_date: period.end_date,
-        allocated_amount: period.allocated_amount,
+        allocated_amount: toCents(period.allocated_amount),
+        // Only when this quincena's adjustment changed the amount.
+        ...(period.adjustment && { normal_amount: period.template_amount }),
         spent_amount: period.spent_amount,
-        remaining_amount: period.remaining_amount,
+        remaining_amount: toCents(period.remaining_amount),
         percent_used:
           period.allocated_amount > 0
             ? Math.round((period.spent_amount / period.allocated_amount) * 100)
             : 0,
-        allocations: period.allocations,
+        allocations: period.allocations.map((a) => ({ ...a, amount: toCents(a.amount) })),
       }));
       return paginate('budgets', rows, args);
     },

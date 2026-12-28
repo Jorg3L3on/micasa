@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { createBudget } from '@/lib/finance/budget.service';
-import { listActivePeriods } from '@/lib/finance/budget-period.service';
+import { listActivePeriods } from '@/lib/finance/budget-period-list.service';
 import { createBudgetSchema } from '@/schemas/budget.schema';
 
 type ErrorWithCode = Error & { code?: string };
