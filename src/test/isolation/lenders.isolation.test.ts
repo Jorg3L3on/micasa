@@ -12,6 +12,7 @@ const {
   getOwnerContext,
   getLenderByIdForOwner,
   payLenderForOwner,
+  payoffLenderForOwner,
   undoLenderPaymentForOwner,
   listLendersByOwner,
   mergeLendersForOwner,
@@ -20,6 +21,7 @@ const {
   getOwnerContext: vi.fn(),
   getLenderByIdForOwner: vi.fn(),
   payLenderForOwner: vi.fn(),
+  payoffLenderForOwner: vi.fn(),
   undoLenderPaymentForOwner: vi.fn(),
   listLendersByOwner: vi.fn(),
   mergeLendersForOwner: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock('@/lib/server/get-owner-context', () => ({
 vi.mock('@/lib/finance/lender.service', () => ({
   getLenderByIdForOwner,
   payLenderForOwner,
+  payoffLenderForOwner,
   undoLenderPaymentForOwner,
   listLendersByOwner,
   mergeLendersForOwner,
@@ -42,6 +45,7 @@ vi.mock('@/lib/finance/lender.service', () => ({
 
 import { GET as getLender } from '@/app/api/lenders/[id]/route';
 import { POST as payLender } from '@/app/api/lenders/[id]/pay/route';
+import { POST as payoffLender } from '@/app/api/lenders/[id]/payoff/route';
 import { POST as mergeLender } from '@/app/api/lenders/[id]/merge/route';
 import { POST as splitLender } from '@/app/api/lenders/[id]/split/route';
 import { DELETE as undoPayment } from '@/app/api/lenders/[id]/payments/[paymentId]/route';
@@ -53,6 +57,7 @@ describe('isolation: lenders', () => {
     getOwnerContext.mockResolvedValue(contextUserB);
     getLenderByIdForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
     payLenderForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
+    payoffLenderForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
     undoLenderPaymentForOwner.mockRejectedValue(
       new Error('Pago del prestamista no encontrado'),
     );
@@ -70,6 +75,23 @@ describe('isolation: lenders', () => {
     expect(response.status).toBe(404);
     const body = await response.json();
     expect(JSON.stringify(body)).not.toContain('SECRET');
+  });
+
+  it('POST /api/lenders/[id]/payoff → 404 for another owner', async () => {
+    const response = await payoffLender(
+      requestFor(`/api/lenders/${RESOURCE_ID}/payoff`, {
+        method: 'POST',
+        body: { mode: 'EXTERNAL', loans: [{ loanId: 1, amount: 100 }] },
+      }) as Parameters<typeof payoffLender>[0],
+      { params: paramsOf(RESOURCE_ID) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(payoffLenderForOwner).toHaveBeenCalledWith(
+      RESOURCE_ID,
+      contextUserB.ownerFilter,
+      expect.objectContaining({ loans: [{ loanId: 1, amount: 100 }] }),
+    );
   });
 
   it('POST /api/lenders/[id]/pay → 404 for another owner', async () => {

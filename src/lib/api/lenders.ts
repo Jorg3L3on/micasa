@@ -5,6 +5,7 @@ import type {
   CreateLenderInput,
   MergeLenderInput,
   PayLenderInput,
+  PayoffLenderInput,
   SplitLenderInput,
 } from '@/schemas/lender.schema';
 import type {
@@ -54,6 +55,21 @@ export async function payLender(
 ) {
   return clientFetchFromApi<PayLenderResult>(
     `/api/lenders/${lenderId}/pay`,
+    {
+      method: 'POST',
+      body: JSON.stringify(data),
+    },
+    context,
+  );
+}
+
+export async function payoffLender(
+  lenderId: number,
+  data: PayoffLenderInput,
+  context?: FinanceContextType,
+) {
+  return clientFetchFromApi<PayLenderResult>(
+    `/api/lenders/${lenderId}/payoff`,
     {
       method: 'POST',
       body: JSON.stringify(data),
