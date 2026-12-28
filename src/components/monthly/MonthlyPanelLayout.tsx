@@ -4,7 +4,14 @@ import { useCallback, useMemo, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { PullToRefresh } from '@/components/motion/pull-to-refresh';
-import { useMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
+import {
+  PANEL_REFRESH_ERROR,
+  useMonthlyPanelRefresh,
+} from '@/components/monthly/monthly-panel-refresh';
+import {
+  useOutdatedPanel,
+  type PanelRequest,
+} from '@/components/monthly/use-outdated-panel';
 import { MonthlyPanelPreferencesProvider } from '@/components/monthly/MonthlyPanelPreferences';
 import { MonthlyChromeHeader } from '@/components/monthly/MonthlyChromeHeader';
 import {
@@ -17,6 +24,7 @@ import { PAGE_CREATE_ACTION } from '@/lib/ui/page-create-action';
 import { useFinanceContext } from '@/context/finance-context';
 import { useRegisterToolbarActions } from '@/context/toolbar-actions-context';
 import { isPanelOwnerPending } from '@/lib/api/client-fetch';
+import { expireClientData } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 
 type FortnightPeriod = 'FIRST' | 'SECOND';
@@ -25,6 +33,7 @@ type MonthlyPanelLayoutProps = {
   ownerKey: string;
   /** True when the request URL named the owner (`?ownerType=&ownerId=`). */
   ownerInUrl: boolean;
+  request: PanelRequest;
   year: number;
   month: number;
   monthName: string;
@@ -44,6 +53,7 @@ type MonthlyPanelLayoutProps = {
 export const MonthlyPanelLayout = ({
   ownerKey,
   ownerInUrl,
+  request,
   year,
   month,
   monthName,
@@ -59,16 +69,15 @@ export const MonthlyPanelLayout = ({
   createNextControl = null,
   children,
 }: MonthlyPanelLayoutProps) => {
-  const ownerPending = useMonthlyOwnerPending(ownerKey, ownerInUrl);
+  const panelPending = useMonthlyPanelPending(ownerKey, ownerInUrl, request);
   const refreshPanel = useMonthlyPanelRefresh();
   const handlePullRefresh = useCallback(async () => {
+    expireClientData();
     try {
       await refreshPanel();
     } catch (error) {
       console.error('Error refreshing panel data:', error);
-      toast.error(
-        'No se pudo refrescar el panel. Recarga si los montos no cambiaron.',
-      );
+      toast.error(PANEL_REFRESH_ERROR);
     }
   }, [refreshPanel]);
   const quickCapture = useOptionalQuickCapture();
@@ -123,11 +132,11 @@ export const MonthlyPanelLayout = ({
           secondLabel={secondLabel}
           prevControl={prevControl}
           nextNavControl={nextNavControl}
-          createNextControl={ownerPending ? null : createNextControl}
+          createNextControl={panelPending ? null : createNextControl}
         />
       </div>
 
-      {ownerPending ? <MonthlyOwnerSwitchFallback /> : children}
+      {panelPending ? <MonthlyOwnerSwitchFallback /> : children}
       </PullToRefresh>
     </MonthlyPanelPreferencesProvider>
   );
@@ -135,32 +144,36 @@ export const MonthlyPanelLayout = ({
 
 /**
  * True while the server page may belong to another owner (see
- * `isPanelOwnerPending`). Nothing owner-specific (empty month, Crear mes) may
- * render or fetch in that window.
+ * `isPanelOwnerPending`) or is from before a write (`useOutdatedPanel`).
+ * Nothing owner-specific (empty month, Crear mes) may render or fetch then.
  */
-export const useMonthlyOwnerPending = (
+const useMonthlyPanelPending = (
   ownerKey: string,
   ownerInUrl: boolean,
+  request: PanelRequest,
 ): boolean => {
   const { context } = useFinanceContext();
-  return isPanelOwnerPending(context, ownerKey, ownerInUrl);
+  const outdated = useOutdatedPanel(request);
+  return isPanelOwnerPending(context, ownerKey, ownerInUrl) || outdated;
 };
 
 type MonthlyOwnerGateProps = {
   ownerKey: string;
   ownerInUrl: boolean;
+  request: PanelRequest;
   fallback: ReactNode;
   children: ReactNode;
 };
 
-/** Renders `fallback` instead of `children` while the owner is pending. */
+/** Renders `fallback` instead of `children` while the panel is pending. */
 export const MonthlyOwnerGate = ({
   ownerKey,
   ownerInUrl,
+  request,
   fallback,
   children,
 }: MonthlyOwnerGateProps) =>
-  useMonthlyOwnerPending(ownerKey, ownerInUrl) ? fallback : children;
+  useMonthlyPanelPending(ownerKey, ownerInUrl, request) ? fallback : children;
 
 export const MonthlyOwnerSwitchFallback = () => (
   <div

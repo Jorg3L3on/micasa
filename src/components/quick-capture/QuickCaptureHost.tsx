@@ -27,6 +27,7 @@ import {
 } from '@/components/monthly/monthly-panel-refresh';
 import { useFinanceContext } from '@/context/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { markScreenOutdated } from '@/lib/api/data-version';
 
 // The capture sheets (zod, react-hook-form, schemas) load on first open, not with the app shell.
 const QuickExpenseSheet = dynamic(
@@ -127,13 +128,16 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
       await refresh();
     } catch (error) {
       console.error('Error refreshing panel data:', error);
+      markScreenOutdated();
+      toast.error('Se guardó, pero la pantalla no se pudo actualizar. Recarga para ver los montos.');
     }
   }, [router]);
 
   const refreshPanel = useCallback(async () => {
     const refresh = panelRefreshRef.current;
-    if (!refresh) return;
+    if (!refresh) return false;
     await refresh();
+    return true;
   }, []);
 
   const open = useCallback(() => {

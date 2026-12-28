@@ -133,6 +133,19 @@ describe('Simular compra tab', () => {
     expect(within(q).getByRole('heading', { level: 3 }).textContent).not.toBe(before);
   });
 
+  it('reads balances again in place when Análisis refreshes, keeping the form and the result', async () => {
+    const view = render(<PurchaseSimulatorTab refreshToken={0} />);
+    await screen.findByText(PURCHASE_COPY.emptyTitle);
+    typeTotal('6000');
+    await settle();
+    await screen.findByText(/aprieta/);
+    view.rerender(<PurchaseSimulatorTab refreshToken={1} />);
+    expect(screen.queryByText(/aprieta/)).toBeTruthy();
+    await settle();
+    expect(loads()).toHaveLength(2);
+    expect(screen.queryByText(/aprieta/)).toBeTruthy();
+  });
+
   it('clears the simulation with a notice when the context changes', async () => {
     const view = render(<PurchaseSimulatorTab />);
     await screen.findByText(PURCHASE_COPY.emptyTitle);

@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Landmark, LineChart, ShoppingBag } from 'lucide-react';
 import { MobilePullToRefresh } from '@/components/motion/mobile-pull-to-refresh';
+import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { TabsContent } from '@/components/motion/tabs';
 import { SegmentedControl } from '@/components/segmented-control';
 import {
@@ -54,6 +55,7 @@ export const LiquidityWorkspace = () => {
     await reload({ silent: true });
     setRefreshToken((token) => token + 1);
   }, [reload]);
+  useRegisterMonthlyPanelRefresh(handlePullRefresh);
 
   return (
     <MobilePullToRefresh
@@ -126,7 +128,7 @@ export const LiquidityWorkspace = () => {
           />
         </TabsContent>
         <TabsContent value="simular" className="mt-0 outline-none">
-          <PurchaseSimulatorTab />
+          <PurchaseSimulatorTab refreshToken={refreshToken} />
         </TabsContent>
       </SegmentedControl>
     </MobilePullToRefresh>

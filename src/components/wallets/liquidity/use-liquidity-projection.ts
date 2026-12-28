@@ -13,7 +13,7 @@ export const useLiquidityProjection = () => {
   const [selectedMonthKey, setSelectedMonthKey] = useState('');
   const latestRequest = useRef(0);
 
-  const reload = useCallback(async (options?: { silent?: boolean }) => {
+  const reload = useCallback(async (options?: { silent?: boolean; reuse?: boolean }) => {
     if (!context || (context.type === 'user' && context.id === 0)) {
       setLoading(false);
       return;
@@ -32,6 +32,7 @@ export const useLiquidityProjection = () => {
           includeTemplates: true,
         },
         context,
+        { reuse: options?.reuse ?? false },
       );
       if (request !== latestRequest.current) return;
       setData(res);
@@ -47,7 +48,7 @@ export const useLiquidityProjection = () => {
   }, [context]);
 
   useEffect(() => {
-    void reload();
+    void reload({ reuse: true });
   }, [reload]);
 
   return {

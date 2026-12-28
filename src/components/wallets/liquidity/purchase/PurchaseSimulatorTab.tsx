@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ShoppingBag, Wallet } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import { ErrorBanner } from '@/components/error-banner';
@@ -98,8 +98,16 @@ export const PurchaseResults = ({ sim }: { sim: PurchaseSimulationController }) 
 };
 
 /** Análisis › Simular compra (MIC-I17). Replaces the Plan tab. */
-export const PurchaseSimulatorTab = () => {
+export const PurchaseSimulatorTab = ({ refreshToken = 0 }: { refreshToken?: number }) => {
   const sim = usePurchaseSimulation();
+  const { retry } = sim;
+  const refreshedRef = useRef(refreshToken);
+  // Read balances again in place, keeping the form and the last result.
+  useEffect(() => {
+    if (refreshedRef.current === refreshToken) return;
+    refreshedRef.current = refreshToken;
+    retry();
+  }, [refreshToken, retry]);
   const isMobile = useIsMobile();
   const [formOpen, setFormOpen] = useState(true);
 

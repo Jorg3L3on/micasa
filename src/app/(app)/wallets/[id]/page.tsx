@@ -58,6 +58,7 @@ import {
   type ToolbarOverflowItem,
 } from '@/context/toolbar-actions-context';
 import { buildOwnerQuery, clientFetchFromApi } from '@/lib/api/client-fetch';
+import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { getCreditCardPaymentPlan, createCreditCardPayment, updateCreditCard } from '@/lib/api/credit-cards';
 import { getPaymentMethodOptions, updateWallet } from '@/lib/api/wallets';
 import { createWalletIncome } from '@/lib/api/incomes';
@@ -251,10 +252,10 @@ export default function WalletDetailPage() {
     }
   }, [context, walletId, router, searchParams]);
 
-  const loadMovements = useCallback(async () => {
+  const loadMovements = useCallback(async (options?: { silent?: boolean }) => {
     if (context.id === 0 || !Number.isFinite(walletId)) return;
     try {
-      setBodyLoading(true);
+      if (!options?.silent) setBodyLoading(true);
       const warmKey = walletMovementsWarmKey(
         walletId,
         range.from,
@@ -329,11 +330,13 @@ export default function WalletDetailPage() {
   );
 
   /** Full refresh after mutations (hero + body + secondary). */
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options?: { silent?: boolean }) => {
     const detail = await loadWallet();
     if (!detail) return;
-    await Promise.all([loadMovements(), loadSecondary(detail)]);
+    await Promise.all([loadMovements(options), loadSecondary(detail)]);
   }, [loadWallet, loadMovements, loadSecondary]);
+  const refreshInPlace = useCallback(() => loadData({ silent: true }), [loadData]);
+  useRegisterMonthlyPanelRefresh(refreshInPlace);
 
   useEffect(() => {
     if (wallet) return;
@@ -823,7 +826,7 @@ export default function WalletDetailPage() {
         walletName={wallet.name}
         currentAmount={wallet.amount}
         context={context}
-        onSuccess={loadData}
+        onSuccess={() => loadData()}
         variant={isCreditWallet ? 'credit' : 'funding'}
         creditLimit={wallet.credit_limit}
       />

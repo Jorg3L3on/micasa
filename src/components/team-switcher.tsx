@@ -20,6 +20,7 @@ import {
 import { TOOLBAR_GLASS_PILL } from '@/components/toolbar-glass';
 import { SidebarGlyph } from '@/components/sidebar-glyph';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { bumpDataVersion } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -228,7 +229,10 @@ export function TeamSwitcher({
       ) : null}
       <DropdownMenuItem
         variant="destructive"
-        onClick={() => signOut({ callbackUrl: '/login' })}
+        onClick={() => {
+          bumpDataVersion();
+          void signOut({ callbackUrl: '/login' });
+        }}
       >
         <LogOut data-icon="inline-start" />
         Cerrar sesión

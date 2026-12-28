@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 
+import { bumpDataVersion } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 import { getAppHomeHref } from '@/lib/fortnight-calendar';
 import { safeCallbackPath } from '@/lib/safe-callback-url';
@@ -52,6 +53,7 @@ export function LoginForm({
         return;
       }
 
+      bumpDataVersion();
       if (callbackUrl) {
         window.location.assign(callbackUrl);
         return;

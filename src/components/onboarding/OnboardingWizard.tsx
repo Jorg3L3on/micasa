@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorBanner } from '@/components/error-banner';
 import { OnboardingSkipAction } from '@/components/onboarding/OnboardingSkipAction';
 import { summaryTitle } from '@/components/onboarding/steps/onboarding-summary';
+import { trackWrite } from '@/lib/api/data-version';
 import { cn } from '@/lib/utils';
 import StepWallets from '@/components/onboarding/steps/StepWallets';
 import StepIncomeTemplates from '@/components/onboarding/steps/StepIncomeTemplates';
@@ -137,11 +138,13 @@ function OnboardingWizardContent({ userName }: { userName: string }) {
         startDate: onboarding.startDate,
       };
 
-      const response = await fetch('/api/onboarding/complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const response = await trackWrite(() =>
+        fetch('/api/onboarding/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      );
 
       if (response.ok) {
         clearDraft();

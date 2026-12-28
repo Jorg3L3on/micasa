@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { getDataVersion } from '@/lib/api/data-version';
+import { useRegisterMonthlyPanelRefresh } from '@/components/monthly/monthly-panel-refresh';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -163,11 +165,16 @@ const PAGE_SIZE = 10;
 const DETAIL_REVEAL_CLASS =
   'animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none';
 function useExpenseGroupCache() {
-  const cacheRef = useRef(new Map<number, BudgetAllocationExpenseGroup[]>());
+  const cacheRef = useRef(
+    new Map<number, { version: string; groups: BudgetAllocationExpenseGroup[] }>(),
+  );
   const store = useCallback((periodId: number, groups: BudgetAllocationExpenseGroup[]) => {
-    cacheRef.current.set(periodId, groups);
+    cacheRef.current.set(periodId, { version: getDataVersion(), groups });
   }, []);
-  const read = useCallback((periodId: number) => cacheRef.current.get(periodId), []);
+  const read = useCallback((periodId: number) => {
+    const hit = cacheRef.current.get(periodId);
+    return hit?.version === getDataVersion() ? hit.groups : undefined;
+  }, []);
   return { store, read };
 }
 
@@ -573,6 +580,7 @@ export default function BudgetsPage() {
     () => loadData({ silent: true }),
     [loadData],
   );
+  useRegisterMonthlyPanelRefresh(handlePullRefresh);
 
   const templateMap = useMemo(
     () => new Map(templates.map((template) => [template.id, template])),

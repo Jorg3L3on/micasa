@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { ErrorBanner } from '@/components/error-banner';
+import { useRetryFailedScreen } from '@/hooks/use-retry-failed-screen';
 
 type AppErrorScreenProps = {
   error: Error & { digest?: string };
@@ -11,6 +12,8 @@ type AppErrorScreenProps = {
 
 /** Orion error for route boundaries. One banner, one retry. */
 export const AppErrorScreen = ({ error, reset }: AppErrorScreenProps) => {
+  const retry = useRetryFailedScreen(reset);
+
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -20,7 +23,7 @@ export const AppErrorScreen = ({ error, reset }: AppErrorScreenProps) => {
       <ErrorBanner>
         Algo salió mal. Los datos de esta pantalla no se mostraron para evitar una lectura incorrecta.
       </ErrorBanner>
-      <Button type="button" onClick={reset} className="h-11 rounded-xl">
+      <Button type="button" onClick={retry} className="h-11 rounded-xl">
         Reintentar
       </Button>
     </div>
