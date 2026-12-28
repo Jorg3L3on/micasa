@@ -4,11 +4,11 @@ import {
   applyWalletAmountDelta,
   getPaidExpenseWalletDelta,
 } from '@/lib/finance/wallet-accounting';
+import { STATEMENT_IMPORT_PROVIDER_LABELS } from '@/lib/finance/statement-import-providers';
 import { roundMoney } from '@/lib/finance/credit-card-msi-period-due';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import { setAuditLabel } from '@/lib/server/audit/audit-context';
 import { lockCardDebt } from './card-debt-lock';
-import { PROVIDER_LABELS } from './statement-import.service';
 
 export type RollbackStatementImportResult = {
   expensesRemoved: number;
@@ -41,7 +41,7 @@ export async function rollbackCreditCardStatementImport(input: {
     throw err;
   }
 
-  setAuditLabel(`Reversión de importación de estado de cuenta: ${PROVIDER_LABELS[importHeader.provider]}`);
+  setAuditLabel(`Reversión de importación de estado de cuenta: ${STATEMENT_IMPORT_PROVIDER_LABELS[importHeader.provider]}`);
   return prisma.$transaction(async (tx) => {
     await lockCardDebt(tx, creditCardWalletId);
     // Read under the lock: undoing an older import may just have changed it.

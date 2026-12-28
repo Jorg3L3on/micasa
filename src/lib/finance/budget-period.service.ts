@@ -25,6 +25,7 @@ import {
   canonicalizeCustomPeriod,
   calendarWeeksOverlappingRange,
   readWallClockYmd,
+  windowsSinceCreation,
 } from '@/lib/finance/budget-period-windows';
 import { DomainError } from '@/lib/finance/domain-error';
 import {
@@ -289,7 +290,7 @@ export async function generatePeriodsForMonth(
 ): Promise<{ total: number }> {
   const budgets = await prisma.budget.findMany({
     where: { ...ownerFilter, active: true, recurrent: true },
-    select: { id: true, frequency: true },
+    select: { id: true, frequency: true, created_at: true },
   });
 
   if (budgets.length === 0) return { total: 0 };
@@ -314,7 +315,10 @@ export async function generatePeriodsForMonth(
         budget.frequency as BudgetFrequency,
         windowSource,
       );
-      total += await insertPeriods(budget.id, windows);
+      total += await insertPeriods(
+        budget.id,
+        windowsSinceCreation(windows, budget.created_at),
+      );
     }
   }
 
@@ -360,7 +364,7 @@ async function reconcileBiweeklyCalendarAlignment(
 
   const budgets = await prisma.budget.findMany({
     where: { ...ownerFilter, active: true, frequency: 'BIWEEKLY' },
-    select: { id: true, start_date: true, end_date: true },
+    select: { id: true, start_date: true, end_date: true, created_at: true },
   });
   if (budgets.length === 0) return;
 
@@ -410,7 +414,10 @@ async function reconcileBiweeklyCalendarAlignment(
       });
     }
 
-    await insertPeriods(budget.id, expectedWindows);
+    await insertPeriods(
+      budget.id,
+      windowsSinceCreation(expectedWindows, budget.created_at),
+    );
 
     // Keep template window on the current calendar fortnight when it falls in this month.
     const today = todayCalendarDate();

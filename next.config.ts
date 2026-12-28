@@ -1,7 +1,6 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['@napi-rs/canvas', 'pdfjs-dist'],
   env: {
     // Versions the service worker URL so each deploy triggers the update prompt.
     NEXT_PUBLIC_APP_VERSION:

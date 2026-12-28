@@ -18,7 +18,8 @@ import type { ScheduledRowModel } from './scheduled-rows';
  *
  * An expense picks, per quincena, "No aplica", "Sin día fijo" or a valid day
  * (1ª 1-14, 2ª 15-30). "No aplica" on both means it does not repeat and it
- * lands under Sin programar. `isRecurring` and `applies*` are derived from the
+ * lands under Sin programar. A new expense starts in the 1ª with no fixed day
+ * (MIC-24). `isRecurring` and `applies*` are derived from the
  * two selects. An income repeats in at least one quincena.
  */
 
@@ -186,7 +187,7 @@ export const expenseFormDefaults = (row: ScheduledRowModel | null): ExpenseFormV
       categoryId: 0,
       amount: null,
       walletId: null,
-      first: NOT_APPLICABLE,
+      first: NO_FIXED_DAY,
       second: NOT_APPLICABLE,
       isSubscription: false,
       active: true,

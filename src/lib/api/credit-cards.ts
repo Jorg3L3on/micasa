@@ -10,8 +10,6 @@ import type {
   CreditCardScheduledPaymentsResponse,
   CreditCardInstallmentPlanItem,
   CreditCardInstallmentPlansResponse,
-  CreditCardStatementImportPreviewResponse,
-  MercadoPagoStatementImportResponse,
   InstallmentProjectionMonthItem,
 } from '@/types/catalog';
 import type { WalletFormValues } from '@/schemas/wallet.schema';
@@ -23,7 +21,6 @@ import {
   buildOwnerQuery,
   getClientApiBaseUrl,
   clientFetchFromApi,
-  clientFetchMultipartJson,
 } from '@/lib/api/client-fetch';
 
 export async function createCreditCard(
@@ -102,33 +99,6 @@ export async function listCreditCardStatementImports(
     context,
   );
 }
-
-export async function previewCreditCardStatement(
-  creditCardId: number,
-  formData: FormData,
-  context?: FinanceContextType,
-): Promise<CreditCardStatementImportPreviewResponse> {
-  return clientFetchMultipartJson<CreditCardStatementImportPreviewResponse>(
-    `/api/credit-cards/${creditCardId}/statement-imports/preview`,
-    formData,
-    context,
-  );
-}
-
-export async function uploadCreditCardStatement(
-  creditCardId: number,
-  formData: FormData,
-  context?: FinanceContextType,
-): Promise<MercadoPagoStatementImportResponse> {
-  return clientFetchMultipartJson<MercadoPagoStatementImportResponse>(
-    `/api/credit-cards/${creditCardId}/statement-imports`,
-    formData,
-    context,
-  );
-}
-
-/** @deprecated Use uploadCreditCardStatement */
-export const uploadMercadoPagoCreditCardStatement = uploadCreditCardStatement;
 
 export async function rollbackCreditCardStatementImport(
   creditCardId: number,

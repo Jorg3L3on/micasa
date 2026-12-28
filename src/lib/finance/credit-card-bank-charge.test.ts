@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { statementChargeDedupeWhere } from '@/lib/finance/card-bank-charge';
 
 /**
  * In-memory stand-in for the payment transaction. Wallet deltas are real
@@ -328,75 +327,5 @@ describe('declared bank charge on a card payment', () => {
     expect(named).toHaveLength(2);
     expect(named.map((row) => row.house_id)).toEqual(expect.arrayContaining([null, 9]));
     expect(wallet(HOUSE_CARD_ID).amount).toBe(0);
-  });
-});
-
-describe('statement import dedupe', () => {
-  const start = new Date('2026-10-05T00:00:00.000Z');
-  const end = new Date('2026-10-05T23:59:59.999Z');
-
-  const where = statementChargeDedupeWhere({
-    walletId: 7,
-    amount: 50,
-    description: 'Intereses',
-    start,
-    end,
-    excludeStatementImportId: 3,
-  });
-
-  const isDuplicateCandidate = (row: {
-    wallet_id: number;
-    amount: number;
-    description: string;
-    statement_import_id: number | null;
-    bankCharge: boolean;
-  }) => {
-    if (row.wallet_id !== where.wallet_id) return false;
-    if (row.amount !== Number(where.amount)) return false;
-    if (row.description !== where.description) return false;
-    if (where.bank_charge_payment != null && 'is' in where.bank_charge_payment) {
-      if (where.bank_charge_payment.is === null && row.bankCharge) return false;
-    }
-    const excluded =
-      where.NOT != null &&
-      typeof where.NOT === 'object' &&
-      'statement_import_id' in where.NOT
-        ? where.NOT.statement_import_id
-        : undefined;
-    if (excluded != null && row.statement_import_id === excluded) return false;
-    return true;
-  };
-
-  it('compares the amount as exact cents, never as a JS float', () => {
-    const amountFilter = (amount: number) =>
-      statementChargeDedupeWhere({ walletId: 7, amount, description: 'x', start, end }).amount;
-    expect(amountFilter(87.18)).toBe('87.18');
-    expect(amountFilter(87.18000000000001)).toBe('87.18');
-    expect(amountFilter(0.1 + 0.2)).toBe('0.30');
-    expect(amountFilter(1179.4)).toBe('1179.40');
-  });
-
-  it('ignores a bank_charge expense and still matches a real statement line', () => {
-    expect(where.bank_charge_payment).toEqual({ is: null });
-
-    const bankCharge = {
-      wallet_id: 7,
-      amount: 50,
-      description: 'Intereses',
-      statement_import_id: null,
-      bankCharge: true,
-    };
-    const statementLine = {
-      wallet_id: 7,
-      amount: 50,
-      description: 'Intereses',
-      statement_import_id: null,
-      bankCharge: false,
-    };
-    const sameFile = { ...statementLine, statement_import_id: 3 };
-
-    expect(isDuplicateCandidate(bankCharge)).toBe(false);
-    expect(isDuplicateCandidate(statementLine)).toBe(true);
-    expect(isDuplicateCandidate(sameFile)).toBe(false);
   });
 });

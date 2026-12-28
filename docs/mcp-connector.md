@@ -269,9 +269,9 @@ Estas reglas alinean las tools de lectura con Panel financiero y Liquidez:
 
 - Incluye **`purchase`**, **`payment`**, **`scheduled_payment`** (cuota programada suelta) e **`installment`** (cuota de plan MSI) cuya fecha cae en `from`/`to` o en el ciclo actual (`use_current_cycle`).
 
-### Import de estados de cuenta (fuera de MCP)
+### Estados de cuenta importados
 
-La UI importa PDF/CSV vía **multipart/form-data** (`POST /api/credit-cards/:id/statement-imports` y `/preview`). No hay API JSON limpia (URL, filas parseadas o asset id) reutilizable por agentes sin subir el archivo. **No hay tool MCP de import** — sigue en la app web. Si en el futuro se expone un endpoint JSON, se podrá añadir una tool.
+La app ya no importa estados de cuenta ni movimientos por archivo, y **no hay tool MCP de import**. Lo importado antes se sigue leyendo igual; descargar el PDF guardado o revertir una importación se hace en la página de la tarjeta.
 
 ## Límites de uso
 

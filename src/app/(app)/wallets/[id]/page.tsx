@@ -16,15 +16,12 @@ import { toast } from 'sonner';
 import {
   ArrowLeftRight,
   Diff,
-  Download,
   History,
   Pencil,
   SlidersHorizontal,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { AuditHistoryOverlay } from '@/components/audit/AuditHistoryOverlay';
-import WalletImportDialog from '@/components/wallets/WalletImportDialog';
 import WalletBalanceDialog from '@/components/wallets/WalletBalanceDialog';
 import WalletTransferDialog from '@/components/wallets/WalletTransferDialog';
 import WalletForm from '@/components/WalletForm';
@@ -74,7 +71,6 @@ import {
 } from '@/components/credit-cards/over-debt-reason';
 import type { CreditCardPaymentSubmitPayload } from '@/components/credit-cards/CreditCardPaymentDialog';
 import { periodObligationPrefillAmount } from '@/lib/finance/card-period-obligation';
-import { downloadWalletMovementsCsv } from '@/lib/finance/wallet-movements-csv';
 import {
   buildWalletPeriodAnalytics,
   estimateWalletRunwayDays,
@@ -163,7 +159,6 @@ export default function WalletDetailPage() {
     if (qFrom && qTo) return { from: qFrom, to: qTo };
     return currentMonthRange(todayCalendarDate());
   });
-  const [importOpen, setImportOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferWallets, setTransferWallets] = useState<
@@ -214,7 +209,7 @@ export default function WalletDetailPage() {
     router.replace(nextQs ? `${pathname}?${nextQs}` : pathname, { scroll: false });
   }, [activeTab, pathname, range.from, range.to, router, searchParams]);
 
-  const canImport = wallet?.type === 'CASH' || wallet?.type === 'DEBIT_CARD';
+  const isFundingWallet = wallet?.type === 'CASH' || wallet?.type === 'DEBIT_CARD';
   const isCreditWallet =
     wallet?.type === 'CREDIT_CARD' || wallet?.type === 'DEPARTMENT_STORE_CARD';
 
@@ -504,16 +499,6 @@ export default function WalletDetailPage() {
     [context, loadData],
   );
 
-  const handleExportCsv = useCallback(() => {
-    if (!wallet || !data) return;
-    try {
-      downloadWalletMovementsCsv(wallet, range, data.movements);
-      toast.success('CSV descargado');
-    } catch {
-      toast.error('No se pudo exportar el CSV');
-    }
-  }, [wallet, data, range]);
-
   const handleOpenExpense = useCallback(() => {
     setExpenseError(null);
     setIncomeError(null);
@@ -531,10 +516,6 @@ export default function WalletDetailPage() {
   const handleOpenEdit = useCallback(() => {
     setEditError(null);
     setEditOpen(true);
-  }, []);
-
-  const handleOpenImport = useCallback(() => {
-    setImportOpen(true);
   }, []);
 
   const handleEditWallet = useCallback(
@@ -601,7 +582,7 @@ export default function WalletDetailPage() {
   const overflowItems = useMemo((): ToolbarOverflowItem[] => {
     if (!wallet) return [];
     const items: ToolbarOverflowItem[] = [];
-    if (canImport) {
+    if (isFundingWallet) {
       items.push({
         key: 'transfer',
         label: 'Transferir',
@@ -623,21 +604,7 @@ export default function WalletDetailPage() {
         icon: <Pencil data-icon="inline-start" />,
       },
     );
-    if (canImport) {
-      items.push({
-        key: 'import',
-        label: 'Importar CSV',
-        onClick: handleOpenImport,
-        icon: <Upload data-icon="inline-start" />,
-      });
-    }
     items.push(
-      {
-        key: 'export',
-        label: 'Exportar CSV',
-        onClick: handleExportCsv,
-        icon: <Download data-icon="inline-start" />,
-      },
       {
         key: 'history',
         label: 'Historial',
@@ -655,18 +622,16 @@ export default function WalletDetailPage() {
     return items;
   }, [
     wallet,
-    canImport,
-    handleExportCsv,
+    isFundingWallet,
     handleOpenTransfer,
     handleOpenBalance,
     handleOpenEdit,
-    handleOpenImport,
     requestDelete,
   ]);
 
   useRegisterToolbarActions({
     primaryAction:
-      wallet && canImport
+      wallet && isFundingWallet
         ? {
             label: PAGE_CREATE_ACTION.walletMovement.label,
             onClick: handleOpenExpense,
@@ -792,7 +757,7 @@ export default function WalletDetailPage() {
                 <WalletMovementsFeed
                   movements={data.movements}
                   ownerQueryString={ownerQueryString}
-                  canRegister={canImport}
+                  canRegister={isFundingWallet}
                   onAddTransaction={handleOpenExpense}
                 />
               </TabsContent>
@@ -831,7 +796,7 @@ export default function WalletDetailPage() {
         </Tabs>
       )}
 
-      {canImport ? (
+      {isFundingWallet ? (
         <AddTransactionDialog
           open={transactionOpen}
           onOpenChange={(open) => {
@@ -850,16 +815,6 @@ export default function WalletDetailPage() {
           incomeError={incomeError}
         />
       ) : null}
-
-      {canImport && (
-        <WalletImportDialog
-          open={importOpen}
-          onOpenChange={setImportOpen}
-          walletId={walletId}
-          context={context}
-          onSuccess={loadData}
-        />
-      )}
 
       {wallet ? (
         <>

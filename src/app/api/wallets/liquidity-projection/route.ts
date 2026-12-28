@@ -5,7 +5,6 @@ import {
   getLiquidityPanel,
   getLiquidityProjection,
 } from '@/lib/finance/liquidity-projection.service';
-import { liquidityProjectionToCsv } from '@/lib/finance/liquidity-projection-csv';
 import { logFinanceEvent } from '@/lib/observability/finance-log';
 import {
   monthKeyToUntilDate,
@@ -28,8 +27,8 @@ const parseStressPercent = (value: string | null): number | undefined => {
 
 /**
  * GET …/api/wallets/liquidity-projection
- * Query: until, omitZero, format=json|csv, stressCyclePercent, includeUnpaid, includeTemplates,
- * view=panel (JSON only: the slim answer of the Análisis screen, see liquidity-panel-view.ts)
+ * Query: until, omitZero, stressCyclePercent, includeUnpaid, includeTemplates,
+ * view=panel (the slim answer of the Análisis screen, see liquidity-panel-view.ts)
  */
 export async function GET(request: NextRequest) {
   const started = Date.now();
@@ -38,7 +37,6 @@ export async function GET(request: NextRequest) {
       const { searchParams } = new URL(request.url);
       const untilParam = searchParams.get('until');
       const omitZeroParam = parseOptionalBool(searchParams.get('omitZero'));
-      const format = searchParams.get('format') ?? 'json';
       const stressCyclePercent = parseStressPercent(
         searchParams.get('stressCyclePercent'),
       );
@@ -70,7 +68,7 @@ export async function GET(request: NextRequest) {
         includeUnpaidExpenses: includeUnpaid ?? true,
         includeExpenseTemplates: includeTemplates ?? true,
       };
-      const wantsPanel = format !== 'csv' && searchParams.get('view') === 'panel';
+      const wantsPanel = searchParams.get('view') === 'panel';
       const { projection, panel } = wantsPanel
         ? await getLiquidityPanel(input)
         : { projection: await getLiquidityProjection(input), panel: null };
@@ -89,22 +87,9 @@ export async function GET(request: NextRequest) {
             (n, m) => n + m.obligations.length,
             0,
           ),
-          format,
         },
         request,
       );
-
-      if (format === 'csv') {
-        const csv = liquidityProjectionToCsv(projection);
-        const filename = `liquidez-${projection.as_of}-${projection.until}.csv`;
-        return new NextResponse(csv, {
-          status: 200,
-          headers: {
-            'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-          },
-        });
-      }
 
       return NextResponse.json(panel ?? projection, { status: 200 });
     });

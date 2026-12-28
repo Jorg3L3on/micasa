@@ -27,7 +27,7 @@ Runtime tokens live in `src/app/globals.css`. Dark is the default theme and the 
 | Role | Dark value | CSS / class |
 | --- | --- | --- |
 | Canvas | `#060914` | `--background` |
-| Surface / sidebar | `#090e1d` | `--secondary`, `--sidebar` |
+| Surface | `#090e1d` | `--secondary` |
 | Card (popovers, solid fallback) | `#0d1327` | `--card`, `--popover` |
 | Muted chip | `#12183a` | `--muted`, `--accent` |
 | Text | `#f7f8ff` | `--foreground` |
@@ -101,10 +101,11 @@ Import each one from its own file, for example `@/components/glass/GlassCard`.
 
 ### Navigation
 
+- The rail shows from 768px wide **and** 500px tall; anything smaller gets the dock, so a phone in landscape keeps it. In classes use the `rail:` and `dock:` variants (`globals.css`), in code `useIsDockLayout()` (`src/hooks/use-dock-layout.ts`); not `md:` for this.
 - **Desktop rail:** two floating glass pills: the destinations in the middle, theme and alerts at the bottom. Order: Panel financiero, Billeteras, Préstamos, Análisis, Operaciones. The active one is a solid `bg-primary` circle; names are in the tooltip and `aria-label`.
-- **Phone dock** (below `md`), five slots with visible labels: **Panel**, **Billeteras**, the center **+** (Agregar gasto o ingreso), **Análisis**, **Más**. The active slot is a glass pill.
-- **Más** holds what is not in the dock: Préstamos, Operaciones, Presupuestos, Cuenta, the context switcher, alerts and theme.
-- The **context switcher** (person or house) is at the left of the header on desktop. Its menu opens Cuenta, which is the way into Configuración.
+- **Phone dock**, five slots with visible labels: **Panel**, **Billeteras**, the center **+** (Agregar gasto o ingreso), **Análisis**, **Más**. The active slot is a glass pill.
+- **Más** is a bottom sheet (`src/components/more-sheet.tsx`) with what is not in the dock: the context switcher, Préstamos, Operaciones, Metas, Presupuestos, Configuración, alerts and theme.
+- The **context switcher** (person or house) is at the left of the header: a pill with the name on desktop, a round icon button on phones, where a page with a back button shows that instead. Its menu opens Cuenta, which on desktop is the way into Configuración.
 - Card detail pages keep Billeteras active. The quincena page is for deep links only and is not in the navigation.
 - The source is `src/components/nav-destinations.ts`.
 
@@ -147,7 +148,7 @@ All four use the same surfaces and blocks.
 - A list lives inside one card, with hairlines or `GlassInset` rows, not a card per row. Phones get rows, not a squeezed table.
 - Fold long lists with a full-width outline "Ver N más" / "Ver menos": about 8 lines in a detail, 12 rows in a table, 4 cards in a list. What the user changed goes first, then by size.
 - Selected row: soft primary tint. Row in the red: soft overdue tint.
-- `DataTable` inside a card passes `embedded`, so the card owns the edge. Totals row: `border-t-2 border-border/60`, amounts in `<Money size="row">`.
+- `DataTable` brings its own glass card and padding: do not wrap it in a `GlassCard`. Inside a card that already exists pass `embedded`, so that card owns the edge. Totals row: `border-t-2 border-border/60`, amounts in `<Money size="row">`.
 - A tap must show its result where the user is looking, or scroll to it.
 - **Charts** (colors, axis money and tooltip are in **Money, dates and status**): labels sit under their points and never overlap (thin them on phones). A bar or point that opens something is a real `button` with `aria-label` and an area a finger can hit. A tooltip closes on scroll. Estimates say "Estimado".
 - Quincena names inside a sentence add the year when they are in a past month or more than 11 months away ("2ª de abril de 2026"). Every other date follows **Money, dates and status**.
@@ -220,13 +221,15 @@ Open these components in the running app. Do not commit overlay screenshots.
 
 Same language on both surfaces:
 
-1. **Cancelar** — `Button variant="ghost"` + `text-primary-text`, absolute **left** in the header; `showCloseButton={false}` (no top-right **X**)
-2. **Title** — centered (`text-base font-semibold`); **no** icon beside the title
+1. **Cancelar** — `Button variant="ghost"` + `text-primary-text`, at the **left** of the header (`dismissLabel="Cerrar"` on read-only surfaces); `showCloseButton={false}` (no top-right **X**)
+2. **Title** — centered when it fits (`text-base font-semibold`); **no** icon beside the title
 3. **Description** — not visible; keep `DialogDescription` / `SheetDescription` as **`sr-only`** for accessibility
 4. **Primary** — one full-width submit (`OVERLAY_PRIMARY_BUTTON_CLASS`); no second Cancelar or Guardar
 5. **Body** — grouped bordered rows (below), single column on both breakpoints
 
 All of this is owned by `ResponsiveOverlay`. Do not re-implement the header.
+
+**Closing a sheet by dragging:** sheets have a handle above the header and close when dragged down from anywhere, as long as nothing under the finger can still scroll up (`src/hooks/use-sheet-drag-dismiss.ts`); a busy form does not close. Sliders are left out on their own; any other control that needs a vertical drag opts out with `data-no-sheet-drag` (as in `CategoryIconPicker`).
 
 ### Body anatomy (top to bottom)
 
@@ -255,7 +258,7 @@ Text inputs are at least 16px on phones, or iPhone Safari zooms the page. With t
 | Surface | Near-opaque glass with Panel's rim in both themes: `rounded-2xl` on the dialog, rounded top corners on the sheet. Owned by the kit, never set by a caller | `ResponsiveOverlay` |
 | Dialog | `max-w-md`, `p-5`, `gap-4` | `ResponsiveOverlay` |
 | Sheet | `side="bottom"`, `max-h` = `min(92dvh, 100dvh − safe-area-top − 0.75rem)` (header stays below the notch / Dynamic Island), body `p-4` + safe-area bottom only (the sheet covers the dock, so it reserves no room for it) | `ResponsiveOverlay` |
-| Header | `min-h-10`; Cancelar at least 44px tall on phones, `px-2 text-primary-text`; title `text-base font-semibold`, truncated before it reaches Cancelar | `ResponsiveOverlay` |
+| Header | `min-h-11` (`md:min-h-10`); Cancelar at least 44px tall on phones, `px-2 text-primary-text`; title `text-base font-semibold`, truncated before it reaches Cancelar | `ResponsiveOverlay` |
 | Grouped card | One inset with a hairline between rows; `rounded-xl` | `OVERLAY_GROUPED_CARD_CLASS` |
 | Row | `px-3 py-1.5`, `min-h-11`, `gap-3` | `GroupedRow` / `FormGroupedRow` |
 | Row label | `w-[5rem] text-sm font-medium` | `OVERLAY_GROUPED_LABEL_CLASS` |
@@ -334,9 +337,9 @@ Agent rule: `.cursor/rules/responsive-overlays.mdc`. Skill: `/responsive-overlay
   - Income rows use **income** the same way.
   - Overdue shares the destructive hue; it is its own token so Préstamos and the rest of the app match.
 - `Button` `default` is `bg-primary` in both themes (no hex override). `destructive` stays full `--destructive` with `--destructive-foreground` in dark — do not fade it to `/60`.
-- Hex in `className` only when no token exists. `#3a37fc` is `--primary`, dark `#060914` is `--background`, the light-mode status-bar strip is `--chrome-ink`, `#0d1327` is `--card` / `--popover`, `#090e1d` is `--secondary` / `--sidebar`. Marketing and login keep their own surfaces.
+- Hex in `className` only when no token exists. `#3a37fc` is `--primary`, dark `#060914` is `--background`, the light-mode status-bar strip is `--chrome-ink`, `#0d1327` is `--card` / `--popover`, `#090e1d` is `--secondary`. Marketing and login keep their own surfaces.
 - Tables: footer row `border-t-2 border-border/60 bg-muted/30`, totals in `<Money size="row">`.
-- Horizontal chips (wallets): `overflow-x-auto`, `shrink-0`, edge fades `from-background`.
+- Horizontal strips: `overflow-x-auto`, `shrink-0` items. Fade the ends with `overflowControls="fade"` (`SegmentedControl`) or a `mask-image`, never with a `from-background` gradient on top: the page behind is not a flat color.
 
 ---
 
@@ -409,11 +412,11 @@ Decisions about single pages. The rules above still apply.
 
 **Billeteras and detail faces:** `WalletFlowFace` (Billeteras) and the detail heroes (`WalletVisualHero`, `CreditCardVisualHero`) share `WalletFaceArt`: a soft highlight over a 22px `AnimatedGridPattern` of white lines and a few squares that fade in once and then stay still. In the cover flow only the front face plays that entrance; the others are drawn at rest. Reduced motion keeps the lines and drops the squares. Do not hand-roll a second face background.
 
-**Billeteras below `md`** is one cover flow of every wallet (the type shows under the name, so there is no type switcher), in the style of Arc's Cover flow (`src/lib/ui/wallet-cover-flow.ts`, `WalletCoverFlow`): the front face is flat and centered, neighbors turn toward the center and recede, the face art drifts inside its frame, and a soft shadow grounds the front card (no reflection); the selected card is remembered per session and restored when coming back from a detail. Drag or throw lands on the card the momentum reaches (a flick moves at least one card, the ends rubber-band); sideways trackpad scroll, arrow keys, Home/End and a click on a side card also move it. Cards size with `clamp(300px, 90cqw, 600px)`; side cards stay nearly opaque. Reduced motion jumps between cards with short fades and no turn or drift; the caption rises in from the direction of travel, and the metrics under the flow roll like Arc's metric card (`RollingNumber` digits turn to the new value, `RollingText` copy slides in from the travel side; reduced motion jumps the digits and fades the copy). Under it sit one row of three quick actions and an Últimos movimientos card (three rows with a round category-icon tile and a +/→ badge, name, category · date, signed amount; "Ver todos" at the top right of the card header; legend "Sin movimientos recientes" when empty). The list has no "x de y billeteras" footer. The quick actions are one row of three, each a short label with an icon above it: cash and debit get Movimiento (gasto or ingreso), Transferir and Ajustar saldo; credit and store cards get Compra, Pagar and Ajustar saldo. The list has no ⋯ menu: Editar and Eliminar live on the wallet and card detail pages. There is no dots slider and no metrics row: credit and store faces carry the same structure as the detail hero (name, `Corte x · Pago y`, Deuda total, Disponible, Límite, Utilización bar), where Disponible is the limit minus the balance minus what linked or card-paid loans still owe. Every card face and detail hero uses a 1.586:1 ratio, sized with container units. There are no hover, long-press or swipe-to-delete interactions.
+**Billeteras below `md`** is one cover flow of every wallet (the type shows under the name, so there is no type switcher), in the style of Arc's Cover flow (`src/lib/ui/wallet-cover-flow.ts`, `WalletCoverFlow`): the front face is flat and centered, neighbors turn toward the center and recede, the face art drifts inside its frame, and a soft shadow grounds the front card (no reflection); the selected card is remembered per session and restored when coming back from a detail. Drag or throw lands on the card the momentum reaches (a flick moves at least one card, the ends rubber-band); sideways trackpad scroll, arrow keys, Home/End and a click on a side card also move it. Cards size with `clamp(300px, 90cqw, 600px)`; side cards stay nearly opaque. Reduced motion moves between cards with a short slide and no turn or drift. Under it sit one row of three quick actions and an Últimos movimientos card (three rows with a round category-icon tile and a +/→ badge, name, category · date, signed amount; "Ver todos" at the top right of the card header; legend "Sin movimientos recientes" when empty). The list has no "x de y billeteras" footer. The quick actions are one row of three, each a short label with an icon above it: cash and debit get Movimiento (gasto or ingreso), Transferir and Ajustar saldo; credit and store cards get Compra, Pagar and Ajustar saldo. The list has no ⋯ menu: Editar lives on the wallet and card detail pages, Eliminar there and in the long-press preview. There is no dots slider and no metrics row: credit and store faces carry the same structure as the detail hero (name, `Corte x · Pago y`, Deuda total, Disponible, Límite, Utilización bar), where Disponible is the limit minus the balance minus what linked or card-paid loans still owe. Every card face and detail hero uses a 1.586:1 ratio, sized with container units. Holding the front card opens `WalletCardPreview`: the enlarged face with Abrir detalle, the same quick actions and Eliminar. There are no hover or swipe-to-delete interactions.
 
-**Billeteras attention (below `md`):** a wallet that needs attention shows its reason as a small pill on the top edge of its face, as on web: `text-status-pending` when due soon, `text-status-overdue` when negative or over limit. The flow shows one card at a time, so when a flagged wallet is not the front card, one quiet line under the flow ("1 billetera más requiere atención") jumps to the next one. There is no attention card.
+**Billeteras attention (below `md`):** a wallet that needs attention shows its reason as a small pill on the top edge of its face, as on web: `text-status-pending` when due soon or missing its payment day, `text-status-overdue` when negative or over limit. The flow shows one card at a time, so when a flagged wallet is not the front card, one quiet line under the flow ("1 billetera más requiere atención") jumps to the next one. There is no attention card.
 
-**Billeteras (card gallery, `md` and up):** the web page is only a grid of wallet faces (`WalletFlowFace`, 2 columns, 3 from `lg`, 4 from `xl`, `gap-6`, cash and debit first, then cards). There are no tabs, totals, captions under the faces, movements panel, action pills or create tile: the face already shows the name, type and amount, the header create button adds a wallet, and a face is a link to the wallet or card detail page (it prefetches on hover and focus). The grid has `p-1.5` so the focus ring (`ring-2 ring-primary` with an offset) of the outer cards never clips. A wallet that needs attention (due soon, over limit, negative) shows its reason as a small `text-status-pending` pill on the top edge of its face. Plan: `docs/plans/wallets-master-detail-web-plan.md`, revision 3. Faces stay solid; there is no summary strip or attention block on web.
+**Billeteras (card gallery, `md` and up):** the web page is only a grid of wallet faces (`WalletFlowFace`, 2 columns, 3 from `lg`, 4 from `xl`, `gap-6`, cash and debit first, then cards). There are no tabs, totals, captions under the faces, movements panel, action pills or create tile: the face already shows the name, type and amount, the header create button adds a wallet, and a face is a link to the wallet or card detail page (it prefetches on hover and focus). The grid has `p-1.5` so the focus ring (`ring-2 ring-primary` with an offset) of the outer cards never clips. A wallet that needs attention shows the same pill as on phones, on the top edge of its face. Plan: `docs/plans/wallets-master-detail-web-plan.md`, revision 3. Faces stay solid; there is no summary strip or attention block on web.
 
 ### Análisis
 
@@ -425,7 +428,7 @@ Glass cards like the rest of the app, quiet in content: no KPI tiles beyond a to
 
 ### Alertas
 
-**Alertas.** The bell sits in the desktop rail’s bottom pill. Below `md` it sits in the overflow sheet (Más). Opening it on a phone closes that sheet and shows a `ResponsiveOverlay` titled Alertas. From `md` it opens a menu to the right of the pill. Severity uses status tokens (`overdue`, `pending`, `info`). Empty and error use `PageState inCard`; loading uses skeletons.
+**Alertas.** The bell sits in the desktop rail’s bottom pill. Where the dock shows it is a row in Más; opening it closes that sheet and shows a `ResponsiveOverlay` titled Alertas. From the rail it opens a menu to the right of the pill. Severity uses status tokens (`overdue`, `pending`, `info`). Empty and error use `PageState inCard`; loading uses skeletons.
 
 ### Onboarding
 
@@ -470,7 +473,7 @@ The landing is **dark only**. Its root carries `dark` and `mc-root`, so it shows
 
 - **Tokens:** canvas `#060914`, card `#0d1327`, text `#f7f8ff`, secondary text `#c9cee0` / `#aab1c9`, primary `#3a37fc` with the violet ring `#911efe`. Story colours: first quincena `#8f9bff`, second quincena `#e08cff`, paycheck `#34d399`, payments `#ffc45c`, storm charges `#ff8fb0`.
 - **Fonts:** Manrope 800 for headlines, Geist for body, Geist Mono for eyebrows, day numbers and amounts. No landing-only typeface.
-- **Header:** floating glass pill, sticky 12px from the top: mark + MiCasa, section links (hidden under 900px), Iniciar sesión (hidden under 520px), Crear cuenta. The brand mark is `public/brand/mark.svg`, never redrawn.
+- **Header:** floating glass pill, sticky 12px from the top: mark + MiCasa, section links (hidden under 900px), Iniciar sesión (shortened to **Entrar** up to 520px), Crear cuenta. All three stay on one row down to 320px. The brand mark is `public/brand/mark.svg`, never redrawn.
 - **Hero:** a WebGL particle story in six scenes (El caos, El mes, El corte, El cobro, Los pagos, MiCasa) with a 2D label canvas on top. The headline, sublines and buttons are server-rendered HTML and paint first; the engine (`hero-engine.ts`, raw WebGL 1, no library) loads in its own chunk afterwards. From `md` up with motion allowed the hero pins and the scroll drives the scenes; below `md` it autoplays on a timer with a pause button. The camera follows the pointer and particles near it push away and brighten: pointer reaction is part of this page.
 - **Fallbacks:** with `prefers-reduced-motion` nothing moves by itself: the hero rests on scene 3 (El mes se parte en dos), reveals, the word band and transitions are off. Without WebGL, or after a lost context, the hero shows the still `public/landing/hero-still-{desktop,mobile}.webp`. Both keep every section usable.
 - **Calls to action:** pills. The primary one uses the app's primary fill and violet ring; the second is a ghost pill. One primary per view.

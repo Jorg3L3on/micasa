@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentMethodType } from '@/generated/prisma/client';
 import { parseCalendarDate } from '@/lib/calendar-dates';
 import { toStoredPaymentPlanWrite } from '@/lib/finance/card-payment-plan-scope';
@@ -176,6 +176,10 @@ describe('golden readers agree', () => {
     scheduledFindFirst.mockResolvedValue(null);
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   let caseOwnerId = 1;
 
   it.each(cases)('$id readers match the engine', async (golden) => {
@@ -185,6 +189,8 @@ describe('golden readers agree', () => {
     const cutoffDay = query.cutoffDay ?? 15;
     const dueDay = query.dueDay ?? 20;
     const asOf = parseCalendarDate(cycle.statementDueDate);
+    // The cases describe the live cycle; a past one never reads as missing.
+    vi.useFakeTimers({ toFake: ['Date'], now: asOf });
     const ownerCase = { user_id: caseOwnerId++, house_id: null } as const;
     const engine = getCardPeriodObligation({ ...query, paymentsApplied: golden.paymentsApplied });
 
