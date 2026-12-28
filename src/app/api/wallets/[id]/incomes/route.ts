@@ -92,6 +92,7 @@ export async function POST(
             source: data.source,
             received_at: parseCalendarDate(data.date),
             wallet_id: walletId,
+            wallet_credited: true,
             category_id: data.category_id,
             ...ownerData,
           },
