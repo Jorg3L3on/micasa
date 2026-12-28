@@ -53,6 +53,17 @@ async function findOwnedBudget(budgetId: number, ownerFilter: OwnerFilter) {
 
 type AdjustedAllocation = { wallet_id: number | null; category_id: number; amount: number };
 
+/** What Panel shows of a budget in a quincena, if anything. */
+async function findPanelBudget(
+  budgetId: number,
+  ownerFilter: OwnerFilter,
+  ref: CalendarFortnightRef,
+) {
+  const panel = await getMonthlyBudgetPanel(ownerFilter, ref.year, ref.month);
+  const scope = ref.period === 'FIRST' ? panel.first : panel.second;
+  return scope.budgets.find((budget) => budget.budgetId === budgetId);
+}
+
 /**
  * The categories a new total is split across. In the quincena in progress a week
  * or day that closed keeps the categories it had, and those count too.
@@ -69,9 +80,7 @@ async function loadQuincenaShares(
     amount: Number(a.amount),
   }));
   if (!isCurrent || (budget.frequency !== 'WEEKLY' && budget.frequency !== 'DAILY')) return shares;
-  const panel = await getMonthlyBudgetPanel(ownerFilter, ref.year, ref.month);
-  const scope = ref.period === 'FIRST' ? panel.first : panel.second;
-  const rows = scope.budgets.find((b) => b.budgetId === budget.id)?.categories ?? [];
+  const rows = (await findPanelBudget(budget.id, ownerFilter, ref))?.categories ?? [];
   if (rows.length === 0) return shares;
   return rows.map((row) => ({
     wallet_id: row.walletId,
@@ -95,8 +104,8 @@ export async function setBudgetFortnightAdjustment(
 
   const budget = await findOwnedBudget(budgetId, ownerFilter);
   const isCurrent = sameRef(ref, getCurrentCalendarFortnightRef(asOf));
-  // A deactivated recurrent budget still runs the quincena that covers today.
-  if (!budget.active && !(budget.recurrent && isCurrent)) {
+  // A paused budget can still have periods in the quincena in progress.
+  if (!budget.active && !(isCurrent && (await findPanelBudget(budgetId, ownerFilter, ref)))) {
     throw new DomainError(
       'BUDGET_INACTIVE',
       'El presupuesto está desactivado para esa quincena.',

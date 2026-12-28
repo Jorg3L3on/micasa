@@ -215,14 +215,16 @@ async function getMonthlyBudgetPanelImpl(
   const todayStart = startOfCalendarDay(todayYmd);
   const todayEnd = endOfCalendarDay(todayYmd);
 
-  // Active templates contribute all overlapping periods. Deactivated recurrent
-  // templates keep only the period that still covers today (current quincena).
+  // An active budget counts all its periods. A paused one (deleting a budget
+  // only pauses it) counts the ones that closed, as Historial shows them, and,
+  // if it repeats, the one in progress until it ends.
   const periods = await prisma.budgetPeriod.findMany({
     where: {
       start_date: { lte: monthEnd },
       end_date: { gte: monthStart },
       OR: [
         { budget: { ...ownerFilter, active: true } },
+        { budget: { ...ownerFilter, active: false }, end_date: { lt: todayStart } },
         {
           budget: { ...ownerFilter, active: false, recurrent: true },
           start_date: { lte: todayEnd },
