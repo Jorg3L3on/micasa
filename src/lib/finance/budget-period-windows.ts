@@ -119,8 +119,8 @@ export function windowsSinceCreation(
 export type BudgetScheduleChange = {
   /** Civil day of the change. */
   ymd: string;
-  before: { active?: boolean; recurrent?: boolean };
-  after: { active?: boolean; recurrent?: boolean };
+  before: { active?: boolean; recurrent?: boolean; frequency?: BudgetFrequency };
+  after: { active?: boolean; recurrent?: boolean; frequency?: BudgetFrequency };
   frequencyChanged: boolean;
   /** First day of the period the budget resumed at, when the change moved it. */
   startYmd: string | null;
@@ -166,28 +166,50 @@ export function windowsWhileRepeating(
   });
 }
 
+/** How a one-time budget was cancelled before the last day of a period. */
+export type BudgetCancellation = {
+  /** The day it was cancelled: the period ends there. */
+  ymd: string;
+  /** The budget's frequency that day. */
+  frequency: BudgetFrequency;
+  /** The day the budget came back as a repeating one, if it did. */
+  repeatsSince: string | null;
+};
+
 /**
- * The day a one-time budget was cancelled inside `period`, or null if the period
+ * How a one-time budget was cancelled inside `period`, or null if the period
  * ran to its end. A repeating budget is paused instead, and its period in
- * progress runs on. Resuming at or before the last day undoes it. `changes` go
- * from oldest to newest; `recurrent` is the budget's value today.
+ * progress runs on. Resuming at or before the last day undoes it. If the budget
+ * was made to repeat meanwhile, that is only so for a period the new frequency
+ * also has; any other one stays cancelled. `changes` go from oldest to newest;
+ * `budget` has the values of today.
  */
-export function cancelledOn(
+export function findCancellation(
   period: DateRange,
   changes: BudgetScheduleChange[],
-  recurrent: boolean,
-): string | null {
+  budget: { recurrent: boolean; frequency: BudgetFrequency },
+): BudgetCancellation | null {
   const end = readWallClockYmd(period.end_date);
   let repeats =
-    changes.find((c) => c.before.recurrent !== undefined)?.before.recurrent ?? recurrent;
-  let cancelled: string | null = null;
+    changes.find((c) => c.before.recurrent !== undefined)?.before.recurrent ?? budget.recurrent;
+  let frequency =
+    changes.find((c) => c.before.frequency !== undefined)?.before.frequency ?? budget.frequency;
+  let active = changes.find((c) => c.before.active !== undefined)?.before.active ?? true;
+  let cancelled: BudgetCancellation | null = null;
   for (const change of changes) {
     repeats = change.after.recurrent ?? repeats;
+    frequency = change.after.frequency ?? frequency;
+    active = change.after.active ?? active;
     if (change.after.active === false && !repeats && change.ymd <= end) {
-      cancelled ??= change.ymd;
-    } else if (change.after.active && (change.startYmd ?? change.ymd) <= end) {
+      cancelled ??= { ymd: change.ymd, frequency, repeatsSince: null };
+    } else if (
+      change.after.active &&
+      (change.startYmd ?? change.ymd) <= end &&
+      (!repeats || periodFitsFrequency(period, frequency))
+    ) {
       cancelled = null;
     }
+    if (cancelled && active && repeats) cancelled.repeatsSince ??= change.ymd;
   }
   return cancelled;
 }

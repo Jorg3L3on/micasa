@@ -15,6 +15,7 @@ describe.skipIf(!DB_URL)('closed periods of a paused budget (DB)', () => {
     budget: typeof import('@/lib/finance/budget.service')
     adjustments: typeof import('@/lib/finance/budget-adjustment.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    lists: typeof import('@/lib/finance/budget-period-list.service')
     history: typeof import('@/lib/finance/budget-history.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     report: typeof import('@/lib/finance/report-summary.service')
@@ -108,7 +109,11 @@ describe.skipIf(!DB_URL)('closed periods of a paused budget (DB)', () => {
     await dateLastPause(budget)
   }
   const pause = (budget: TestBudget) => setActive(budget, false)
-  const resume = (budget: TestBudget) => setActive(budget, true)
+  const resume = async (budget: TestBudget) => {
+    await setActive(budget, true)
+    // The service did this with the resume still dated on the real day.
+    await s.periods.refreshFuturePeriodSnapshots(budget.id)
+  }
 
   const openMonth = ({ owner }: TestBudget, month: number) =>
     s.panel.getMonthlyBudgetPanel(owner, 2026, month)
@@ -143,6 +148,7 @@ describe.skipIf(!DB_URL)('closed periods of a paused budget (DB)', () => {
       budget: await import('@/lib/finance/budget.service'),
       adjustments: await import('@/lib/finance/budget-adjustment.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      lists: await import('@/lib/finance/budget-period-list.service'),
       history: await import('@/lib/finance/budget-history.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       report: await import('@/lib/finance/report-summary.service'),
@@ -440,6 +446,115 @@ describe.skipIf(!DB_URL)('closed periods of a paused budget (DB)', () => {
         expect([first, second].map(Math.round)).toEqual([120, 60])
         expect(await historyTotals(budget, 9)).toEqual([180])
       }))
+
+    describe('and made to repeat later', () => {
+      /** «Editar presupuesto» on the cancelled row of Historial, then «Reactivar». */
+      const makeRepeat = async (budget: TestBudget, frequency: Frequency, amount = 700) => {
+        await s.budget.updateBudget(budget.id, budget.owner, {
+          name: 'Casa',
+          allocated_amount: amount,
+          frequency,
+          recurrent: true,
+          allocations: [{ wallet_id: null, category_id: budget.foodId, amount }],
+        })
+        await editAuditLog(
+          `UPDATE "AuditLog" SET occurred_at = $1::timestamp
+           WHERE entity_type = 'Budget' AND entity_id = $2
+             AND occurred_at > timezone('America/Mexico_City', now()) - interval '1 day'`,
+          [`${s.dates.todayCalendarDate()} 12:00:00`, String(budget.id)],
+        )
+      }
+      const active = (budget: TestBudget) => s.lists.listActivePeriods(budget.owner, new Date())
+      const saved = async (budget: TestBudget) => ({
+        panel: await openMonth(budget, 9),
+        balances: [await reportBalance(budget, 9, 'FIRST'), await reportBalance(budget, 9, 'SECOND')],
+        history: (await history(budget, 9)).map((period) => ({ ...period, active: null })),
+      })
+
+      it.each(['DAILY', 'WEEKLY', 'BIWEEKLY'] as const)(
+        '%s: a month that had closed stays as it was, before and after it comes back',
+        (frequency) =>
+          asActor(async () => {
+            const budget = await createBudget('CUSTOM')
+            goTo('2026-09-12')
+            await pause(budget)
+            goTo('2026-10-20')
+            const before = await saved(budget)
+            expect(before.panel.first).toMatchObject({ totalBudget: 50, spent: 50 })
+            expect(before.history).toMatchObject([{ cancelled: true, frequency: 'CUSTOM', recurrent: false }])
+
+            await makeRepeat(budget, frequency)
+            expect(await saved(budget)).toEqual(before)
+            await resume(budget)
+            expect(await saved(budget)).toEqual(before)
+            expect(await totals(budget, 10)).toEqual([0, expect.any(Number)])
+            expect((await totals(budget, 10))[1]).toBeGreaterThan(0)
+
+            // Later edits and pauses do not reach it either.
+            goTo('2026-11-05')
+            await makeRepeat(budget, frequency, 90)
+            await pause(budget)
+            expect(await saved(budget)).toEqual(before)
+          }),
+      )
+
+      it.each([
+        ['DAILY', '2026-09-17'],
+        ['WEEKLY', '2026-09-13'],
+        ['BIWEEKLY', '2026-09-15'],
+      ] as const)(
+        '%s: back before its old last day, the closed quincena and Historial stay and it starts over',
+        (frequency, start) =>
+          asActor(async () => {
+            const budget = await createBudget('CUSTOM')
+            await spend(budget, '2026-09-16', 40)
+            goTo('2026-09-17')
+            await pause(budget)
+            const before = await saved(budget)
+            expect(before.panel.first.totalBudget).toBeCloseTo(FIRST_SHARE)
+
+            await makeRepeat(budget, frequency, 1400)
+            expect(await active(budget)).toEqual([])
+            expect(await saved(budget)).toEqual(before)
+            await resume(budget)
+
+            const expectKept = async () => {
+              const after = await saved(budget)
+              expect(after.panel.first).toEqual(before.panel.first)
+              expect(after.balances[0]).toBe(before.balances[0])
+              expect(after.history.filter((period) => period.cancelled)).toEqual(before.history)
+              // Nothing spent counts twice.
+              expect(after.panel.second.spent).toBe(40)
+            }
+            await expectKept()
+            expect((await active(budget)).map((p) => [p.start_date.slice(0, 10), p.allocated_amount])).toEqual([
+              [start, 1400],
+            ])
+
+            // Same-day edit of the amount, and later on.
+            await makeRepeat(budget, frequency, 2800)
+            await expectKept()
+            goTo('2026-09-19')
+            await makeRepeat(budget, frequency, 1400)
+            await expectKept()
+          }),
+      )
+
+      it('a quincena cancelled and back in the same quincena counts whole, with the new amount', () =>
+        asActor(async () => {
+          const budget = await createBudget('BIWEEKLY')
+          await testPool().query(`UPDATE "Budget" SET recurrent = false WHERE id = $1`, [budget.id])
+          await forgetChanges(budget)
+          goTo('2026-09-10')
+          await pause(budget)
+          expect(await totals(budget, 9)).toEqual([50, 0])
+          await makeRepeat(budget, 'BIWEEKLY', 900)
+          expect(await totals(budget, 9)).toEqual([50, 0])
+          await resume(budget)
+          expect(await totals(budget, 9)).toEqual([900, 900])
+          expect((await active(budget)).map((period) => period.allocated_amount)).toEqual([900])
+        }))
+    })
 
     it('without a known day (before the audit log) it stays out until its last day, as before', () =>
       asActor(async () => {

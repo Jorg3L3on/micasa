@@ -14,6 +14,7 @@ describe.skipIf(!DB_URL)('periods of a new budget (DB)', () => {
     runWithAuditActor: typeof import('@/lib/server/audit/audit-context').runWithAuditActor
     budget: typeof import('@/lib/finance/budget.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    lists: typeof import('@/lib/finance/budget-period-list.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     windows: typeof import('@/lib/finance/budget-period-windows')
     dates: typeof import('@/lib/calendar-dates')
@@ -75,7 +76,7 @@ describe.skipIf(!DB_URL)('periods of a new budget (DB)', () => {
   }
 
   const openEverything = async (owner: { user_id: number; house_id: null }) => {
-    await s.periods.listActivePeriods(owner, new Date())
+    await s.lists.listActivePeriods(owner, new Date())
     for (const [year, month] of MONTHS) await s.panel.getMonthlyBudgetPanel(owner, year, month)
   }
 
@@ -109,6 +110,7 @@ describe.skipIf(!DB_URL)('periods of a new budget (DB)', () => {
       runWithAuditActor: (await import('@/lib/server/audit/audit-context')).runWithAuditActor,
       budget: await import('@/lib/finance/budget.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      lists: await import('@/lib/finance/budget-period-list.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       windows: await import('@/lib/finance/budget-period-windows'),
       dates: await import('@/lib/calendar-dates'),
@@ -251,7 +253,7 @@ describe.skipIf(!DB_URL)('periods of a new budget (DB)', () => {
       asActor(async () => {
         const { budgetId, owner } = await createOn('2026-09-05', frequency)
         goTo('2026-10-31')
-        const active = await s.periods.listActivePeriods(owner, new Date())
+        const active = await s.lists.listActivePeriods(owner, new Date())
         expect(active.map((p) => p.budget_id)).toEqual([budgetId])
       }),
   )
@@ -334,7 +336,7 @@ describe.skipIf(!DB_URL)('periods of a new budget (DB)', () => {
       const { budgetId, owner } = await createOn('2026-10-20', 'DAILY')
       await openEverything(owner)
       goTo('2026-10-25')
-      const [today] = await s.periods.listActivePeriods(owner, new Date())
+      const [today] = await s.lists.listActivePeriods(owner, new Date())
       expect(today).toMatchObject({ budget_id: budgetId, allocated_amount: 700 })
       const snapshots = await s.prisma.budgetPeriodSnapshot.findMany({
         where: { budget_period: { budget_id: budgetId } },

@@ -30,6 +30,7 @@ vi.mock('@/lib/prisma', () => ({
     fortnight: {
       findFirst: mocks.fortnightFindFirst,
     },
+    auditLog: { findMany: async () => [] },
   },
 }));
 

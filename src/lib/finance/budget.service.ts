@@ -448,8 +448,9 @@ export async function setBudgetActive(
     );
   }
 
-  // A one-time budget edited while cancelled kept its old amounts until now.
-  if (!budget.recurrent) await refreshFuturePeriodSnapshots(budgetId);
+  // A one-time budget edited while cancelled kept its old amounts until now,
+  // also when that edit made it repeat.
+  await refreshFuturePeriodSnapshots(budgetId);
 
   return updatedActive;
 }

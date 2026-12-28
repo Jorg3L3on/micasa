@@ -220,8 +220,11 @@ export type BudgetPeriodItem = {
   template_amount?: number;
   /** One-time budget cancelled early: `end_date` is that day. */
   cancelled?: boolean;
-  /** One-quincena adjustment (MIC-I19) that changed this period's amount. */
-  adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null } | null;
+  /**
+   * One-quincena adjustment (MIC-I19) that changed this period's amount.
+   * `this_quincena`: it is for the quincena in progress, so it can be removed.
+   */
+  adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null; this_quincena: boolean } | null;
   spent_amount: number;
   remaining_amount: number;
   active: boolean;

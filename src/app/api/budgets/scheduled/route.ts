@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
-import { listScheduledPeriods } from '@/lib/finance/budget-period.service';
+import { listScheduledPeriods } from '@/lib/finance/budget-period-list.service';
 
 export async function GET(request: NextRequest) {
   try {
