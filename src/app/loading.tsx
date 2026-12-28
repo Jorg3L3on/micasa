@@ -12,13 +12,13 @@ import { BrandLoader } from '@/components/brand/BrandLoader';
  *
  * `/` is the public landing. The proxy marks that request so this fallback
  * stays empty and the page is the first paint. App routes keep the splash.
- * A new account in onboarding has no panel yet, so its line says so.
+ * A new account in onboarding has no panel yet, so its line stays neutral.
  */
 export default async function RootLoading() {
   const pathname = (await headers()).get('x-micasa-pathname');
   if (pathname === '/') return null;
   const message = pathname === '/onboarding'
-    ? 'Preparando tus primeros pasos…'
+    ? 'Un momento…'
     : 'Cargando tu panel…';
 
   return (

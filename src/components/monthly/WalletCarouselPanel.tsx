@@ -542,7 +542,7 @@ export const WalletCarouselPanel = ({
       setPaymentError(null);
       await createCreditCardPayment(
         dialogWallet.id,
-        { mode: 'wallet', ...data, create_fortnight_expense: true },
+        { mode: 'wallet', ...data },
         context,
       );
       toast.success('Pago registrado');

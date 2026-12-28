@@ -420,7 +420,6 @@ export default function WalletDetailPage() {
           walletId,
           {
             ...data,
-            create_fortnight_expense: true,
             fortnight_id: paymentFortnightId,
           },
           context,

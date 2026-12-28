@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
 
       if (ownerType !== 'house') {
         return NextResponse.json(
-          { error: 'House context required' },
+          { error: 'Primero elige una casa' },
           { status: 400 },
         );
       }
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching house users:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch house users' },
+      { error: 'No se pudieron cargar los miembros' },
       { status: 500 },
     );
   }
@@ -64,14 +64,14 @@ export async function POST(request: NextRequest) {
 
       if (ownerType !== 'house') {
         return NextResponse.json(
-          { error: 'House context required' },
+          { error: 'Primero elige una casa' },
           { status: 400 },
         );
       }
 
       if (role !== 'owner') {
         return NextResponse.json(
-          { error: 'Only the house owner can add users' },
+          { error: 'Solo el dueño de la casa puede agregar miembros' },
           { status: 403 },
         );
       }
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
 
       if (!user) {
         return NextResponse.json(
-          { error: 'User with this email does not exist' },
+          { error: 'No hay ninguna cuenta con ese correo' },
           { status: 400 },
         );
       }
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
 
       if (existingMembership) {
         return NextResponse.json(
-          { error: 'User already belongs to this house' },
+          { error: 'Esa persona ya es parte de esta casa' },
           { status: 409 },
         );
       }
@@ -116,13 +116,13 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Escribe un correo válido', details: error.issues },
         { status: 400 },
       );
     }
     console.error('Error adding house user:', error);
     return NextResponse.json(
-      { error: 'Failed to add house user' },
+      { error: 'No se pudo agregar al miembro' },
       { status: 500 },
     );
   }

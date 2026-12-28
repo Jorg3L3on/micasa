@@ -212,14 +212,16 @@ export default function WalletForm({
       : 'Editar meta'
     : mode === 'create'
       ? 'Agregar billetera'
-      : 'Editar billetera';
+      : isCreditType
+        ? 'Editar tarjeta'
+        : 'Editar billetera';
   const dialogDescription = isGoalType
     ? mode === 'create'
       ? 'Define nombre, monto objetivo y fecha límite.'
       : 'Actualiza los datos de esta meta.'
     : mode === 'create'
       ? 'Define nombre, tipo y saldo inicial.'
-      : 'Actualiza los datos de esta billetera.';
+      : `Actualiza los datos de esta ${isCreditType ? 'tarjeta' : 'billetera'}.`;
 
   const submitLabel = isSubmitting
     ? mode === 'create'

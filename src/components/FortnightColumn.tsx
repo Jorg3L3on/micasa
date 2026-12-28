@@ -512,7 +512,6 @@ export default function FortnightColumn({
           plannerPaymentCard.walletId,
           {
             ...data,
-            create_fortnight_expense: true,
             fortnight_id: fortnightId,
           },
           context,
