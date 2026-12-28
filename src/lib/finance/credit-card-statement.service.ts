@@ -43,13 +43,13 @@ import {
 } from '@/lib/finance/card-statement-obligation';
 import {
   cuotasForStatement,
+  latestRegisteredCuotas,
   loadDatedCuotas,
   loadRegisteredInstallments,
   NO_STATEMENT_CUOTAS,
   visibleDueDateWithCuotas,
   type StatementCuotas,
 } from '@/lib/finance/card-statement-cuotas';
-import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
   EXPENSE_EFFECTIVE_AT_SQL,
   expenseEffectiveDate,
@@ -69,6 +69,7 @@ import {
   isCalendarFortnightNext,
 } from '@/lib/fortnight-calendar';
 import type { DuePaymentItem } from '@/types/catalog';
+import type { SettledCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
 import { loadLoanOutstandingByWallet } from '@/lib/finance/wallet-loan-outstanding';
 
 export {
@@ -106,6 +107,14 @@ const addMonths = (date: Date, months: number, targetDay: number) => {
   const month = normalizedMonth + 1;
   return createCalendarDate(year, month, clampDayToMonth(year, month, targetDay));
 };
+
+async function loadSettledStatement(
+  creditCardId: number,
+  ownerFilter: OwnerFilter,
+  today: Date,
+): Promise<SettledCardStatement | null> {
+  return (await getCreditCardStatementByOwner(creditCardId, ownerFilter, today)).settled_statement;
+}
 
 export async function getCreditCardStatementByOwner(
   creditCardId: number,
@@ -304,10 +313,9 @@ export async function getCreditCardStatementByOwner(
     );
 
   /** Cuotas con pagos aún pendientes (cuota actual estrictamente menor al total). */
-  const installmentActivePurchases = purchases
+  const installmentActivePurchases = latestRegisteredCuotas(purchases)
     .filter(
       (e) =>
-        isCreditInstallmentExpense(e) &&
         e.credit_installment_current != null &&
         e.credit_installment_total != null &&
         e.credit_installment_current < e.credit_installment_total,
@@ -411,6 +419,22 @@ export async function getCreditCardStatementByOwner(
   });
   const loanOutstanding =
     (await loadLoanOutstandingByWallet(ownerFilter)).get(card.id) ?? 0;
+  // Cuotas looks ahead from today, so it needs today's statement whatever cycle is shown.
+  const today = new Date();
+  const todayStatementEnd = resolveCreditCardStatementWindow(
+    today,
+    card.cutoff_day,
+    card.due_day,
+  ).statementEnd;
+  const settledStatement: SettledCardStatement | null =
+    formatCalendarDate(todayStatementEnd) !== formatCalendarDate(window.statementEnd)
+      ? await loadSettledStatement(creditCardId, ownerFilter, today)
+      : periodObligation.amount === 0
+        ? {
+            statement_end: formatCalendarDate(window.statementEnd),
+            cycle_end: formatCalendarDate(window.currentCycleEnd),
+          }
+        : null;
   const nextDuePayment =
     periodObligation.confidence === 'missing'
       ? 0
@@ -460,6 +484,7 @@ export async function getCreditCardStatementByOwner(
     imported_statement_total: importedTotalDue,
     next_due_payment: nextDuePayment,
     period_obligation: periodObligation,
+    settled_statement: settledStatement,
     declared_zero: declaredZero,
     minimum_payment: importedMinimumPayment,
     current_cycle_purchases: currentCyclePurchasesTotal,

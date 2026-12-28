@@ -21,7 +21,7 @@ import {
   defaultLiquidityUntilFromAsOf,
   getLiquidityProjection,
 } from '@/lib/finance/liquidity-projection.service';
-import { listLoanPaymentsForPlannerMonth } from '@/lib/finance/loan.service';
+import { listLoanPaymentsDueInPlannerMonth } from '@/lib/finance/loan.service';
 import { groupDuePaymentsByLender } from '@/lib/finance/lender-payment-window';
 import {
   getCalendarFortnightRefForYmd,
@@ -322,7 +322,7 @@ export async function listUpcomingCommitmentsForMonth(
   const [cardDue, planPayments, loanPayments] = await Promise.all([
     getDuePaymentsForPlannerMonth(ownerFilter, year, month),
     listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
-    listLoanPaymentsForPlannerMonth(ownerFilter, year, month),
+    listLoanPaymentsDueInPlannerMonth(ownerFilter, year, month),
   ]);
 
   const msiByWalletDate = sumMsiByWalletDate(planPayments);

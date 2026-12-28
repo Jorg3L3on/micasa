@@ -66,6 +66,10 @@ const calendarDaySql = (column: Prisma.Sql) =>
 const INCOME_NAME = Prisma.sql`coalesce(i.source,
   (SELECT n.name FROM "IncomeTemplate" n WHERE n.id = i.income_template_id), 'Ingreso')`;
 
+/** An income received from a template without its own category shows the template's. */
+const INCOME_CATEGORY_ID = Prisma.sql`coalesce(i.category_id,
+  (SELECT n.category_id FROM "IncomeTemplate" n WHERE n.id = i.income_template_id))`;
+
 const EXPENSE_METHOD = Prisma.sql`coalesce(nullif(ew.name, ''), 'Efectivo')`;
 const INCOME_METHOD = Prisma.sql`coalesce(iw.name, tw.name, 'Sin billetera')`;
 const EXPENSE_METHOD_JOIN = Prisma.sql`LEFT JOIN "Wallet" ew ON ew.id = e.wallet_id`;
@@ -154,17 +158,22 @@ const matchingRowsSql = (owner: OwnerFilter, query: TransactionsPageQuery) => {
        WHERE ${Prisma.join(filters, ' AND ')}`);
   }
 
-  // Incomes show no category, so a category filter leaves them out.
-  if (query.type !== 'expense' && !query.category) {
+  if (query.type !== 'expense') {
+    const joins: Prisma.Sql[] = [];
     const filters = [incomeWhere(owner, query)];
     if (needle) filters.push(containsSql(INCOME_NAME, needle));
+    if (query.category) {
+      joins.push(Prisma.sql`JOIN "Category" c ON c.id = ${INCOME_CATEGORY_ID}`);
+      filters.push(Prisma.sql`c.name = ${query.category}`);
+    }
     if (query.paymentMethod) {
+      joins.push(INCOME_METHOD_JOIN);
       filters.push(Prisma.sql`${INCOME_METHOD} = ${query.paymentMethod}`);
     }
     sources.push(Prisma.sql`
       SELECT 1 AS tx_kind, i.id AS tx_id, ${calendarDaySql(Prisma.sql`i.received_at`)} AS tx_day, i.received_at AS tx_at,
              ${sortKeySql(query.sort, INCOME_NAME, Prisma.sql`i.amount`)} AS tx_key
-        FROM "Income" i ${query.paymentMethod ? INCOME_METHOD_JOIN : Prisma.empty}
+        FROM "Income" i ${joins.length > 0 ? Prisma.join(joins, ' ') : Prisma.empty}
        WHERE ${Prisma.join(filters, ' AND ')}`);
   }
 
@@ -203,8 +212,6 @@ const queryTransactions = async (
   whole = false,
 ): Promise<TransactionsPage> => {
   const sources = matchingRowsSql(owner, query);
-  if (sources.length === 0) return { rows: [], total: 0 };
-
   // The total comes from the same statement, so it always matches the rows. The
   // LEFT JOIN keeps it when the offset is past the end.
   const rows = await prisma.$queryRaw<PageSqlRow[]>`
@@ -219,10 +226,10 @@ const queryTransactions = async (
       FROM (SELECT count(*)::int AS total FROM tx) t
       LEFT JOIN page ON true
       LEFT JOIN "Expense" e ON page.tx_kind = 0 AND e.id = page.tx_id
-      LEFT JOIN "Category" c ON c.id = e.category_id
       ${EXPENSE_METHOD_JOIN}
       LEFT JOIN "Income" i ON page.tx_kind = 1 AND i.id = page.tx_id
       ${INCOME_METHOD_JOIN}
+      LEFT JOIN "Category" c ON c.id = coalesce(e.category_id, i.category_id, it.category_id)
       LEFT JOIN "Transfer" et ON et.user_expense_id = e.id
       LEFT JOIN "Transfer" itr ON itr.house_income_id = i.id
      ORDER BY ${orderSql(query)}`;
@@ -275,10 +282,12 @@ export const listTransactionFilterOptions = async (
   }
   if (scope.type !== 'expense') {
     sources.push(Prisma.sql`
-      SELECT NULL AS category, NULL AS icon, ${INCOME_METHOD} AS payment_method, NULL::timestamp AS last_at
-        FROM (SELECT DISTINCT i.wallet_id, i.income_template_id
-                FROM "Income" i WHERE ${incomeWhere(owner, scope)}) i
-        ${INCOME_METHOD_JOIN}`);
+      SELECT c.name AS category, c.icon, ${INCOME_METHOD} AS payment_method, i.last_at
+        FROM (SELECT i.wallet_id, i.income_template_id, i.category_id, max(i.received_at) AS last_at
+                FROM "Income" i WHERE ${incomeWhere(owner, scope)}
+               GROUP BY i.wallet_id, i.income_template_id, i.category_id) i
+        ${INCOME_METHOD_JOIN}
+        LEFT JOIN "Category" c ON c.id = coalesce(i.category_id, it.category_id)`);
   }
 
   const rows = await prisma.$queryRaw<OptionSqlRow[]>`

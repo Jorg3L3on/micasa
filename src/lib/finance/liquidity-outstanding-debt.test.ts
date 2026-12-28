@@ -75,4 +75,52 @@ describe('buildMonthOutstandingSnapshot', () => {
     expect(snapshot.debt_items.some((item) => item.kind === 'loan')).toBe(true);
     expect(snapshot.debt_items.some((item) => item.kind === 'card')).toBe(true);
   });
+
+  const december = {
+    monthKey: '2026-12',
+    todayYmd: '2026-12-28',
+    wallets: [
+      { id: 1, name: 'Visa', type: 'CREDIT_CARD', amount: 5000 },
+      { id: 2, name: 'Tienda', type: 'DEPARTMENT_STORE_CARD', amount: 0 },
+    ],
+    movementsByWalletId: new Map(),
+    loanPayments: [
+      {
+        loan_id: 3,
+        loan_name: 'Moto',
+        lender: 'Banco',
+        payment_source: 'WALLET',
+        amount: 700,
+        due_date: new Date(Date.UTC(2026, 11, 5)),
+        paid_at: new Date(Date.UTC(2026, 11, 5, 18)),
+        status: 'PAID',
+      },
+    ],
+    cardPaymentsByMonth: new Map([['2026-12', new Map([[1, 100], [2, 250]])]]),
+    loanPaymentsByMonth: new Map([['2026-12', new Map([[3, 700]])]]),
+  };
+
+  it('adds what is still due this month to what was already paid', () => {
+    const snapshot = buildMonthOutstandingSnapshot({
+      ...december,
+      pendingCards: new Map([[1, { amount: 660, due_date: '2026-12-21' }]]),
+    });
+    expect(snapshot.payments_due_total).toBe(1710);
+    expect(snapshot.debt_items.find((item) => item.title === 'Visa')).toMatchObject({
+      payment_amount: 760,
+      due_date: '2026-12-21',
+    });
+  });
+
+  it('keeps a debt paid off this month in the payments, with nothing owed', () => {
+    const { debt_items, payments_due_total, outstanding_debt_total } =
+      buildMonthOutstandingSnapshot(december);
+    expect(debt_items.map((item) => [item.title, item.amount, item.payment_amount])).toEqual([
+      ['Visa', 5000, 100],
+      ['Moto', 0, 700],
+      ['Tienda', 0, 250],
+    ]);
+    expect(payments_due_total).toBe(1050);
+    expect(outstanding_debt_total).toBe(5000);
+  });
 });

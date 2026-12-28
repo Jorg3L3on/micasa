@@ -46,6 +46,7 @@ import {
   InsufficientWalletExpenseNotice,
 } from '@/components/expenses/insufficient-wallet-expense';
 import { cn, formatCurrency } from '@/lib/utils';
+import { walletOptionAmount } from '@/lib/ui/wallet-option-amount';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import {
   AURA_TAB_INDICATOR_CLASS,
@@ -454,7 +455,7 @@ export default function AddTransactionDialog({
                                     iconClassName="h-5 w-5 rounded-md"
                                   />
                                   <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                                    {formatCurrency(pm.amount ?? 0)}
+                                    {walletOptionAmount(pm)}
                                   </span>
                                 </span>
                               </SelectItem>

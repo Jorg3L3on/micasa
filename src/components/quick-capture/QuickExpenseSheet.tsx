@@ -24,6 +24,7 @@ import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { paidExpenseExceedsWalletBalance } from '@/lib/finance/expense-wallet-balance';
 import { InsufficientWalletExpenseDialog } from '@/components/expenses/insufficient-wallet-expense';
 import { formatCurrency } from '@/lib/utils';
+import { walletOptionAmount } from '@/lib/ui/wallet-option-amount';
 import { CategoryGroupedSelect } from '@/components/categories/CategoryGroupedSelect';
 import { WalletIdentity } from '@/components/wallets/WalletIdentity';
 import {
@@ -274,7 +275,7 @@ export function QuickExpenseSheet({
                                   iconClassName="h-5 w-5 rounded-md"
                                 />
                                 <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                                  {formatCurrency(pm.amount ?? 0)}
+                                  {walletOptionAmount(pm)}
                                 </span>
                               </span>
                             </SelectItem>

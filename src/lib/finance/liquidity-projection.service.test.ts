@@ -32,6 +32,12 @@ const {
   findManyCreditCardPaymentPlan: vi.fn(),
 }));
 
+// What the cards still ask for this month has its own database test.
+vi.mock('@/lib/finance/credit-card-statement.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/finance/credit-card-statement.service')>()),
+  getDuePaymentsForPlannerMonth: vi.fn(async () => ({ first: [], second: [] })),
+}));
+
 vi.mock('@/lib/finance/wallet-movements', () => ({
   listWalletMovements: vi.fn().mockResolvedValue([]),
 }));

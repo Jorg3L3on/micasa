@@ -5,6 +5,7 @@ export const updateAccountSchema = z
   .object({
     name: z
       .string()
+      .trim()
       .min(1, 'El nombre es requerido')
       .max(255, 'El nombre es muy largo')
       .optional(),

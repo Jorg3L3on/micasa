@@ -39,7 +39,7 @@ export const monthSchema = z.number().int().min(1).max(12, 'El mes debe estar en
 export const yearSchema = z.number().int().min(2020).max(2030, 'El año debe estar entre 2020 y 2030');
 
 // Common name/string validators
-export const requiredStringSchema = z.string().min(1, 'El nombre es requerido');
+export const requiredStringSchema = z.string().trim().min(1, 'El nombre es requerido');
 export const optionalStringSchema = z.string().optional();
 
 // Common boolean validators

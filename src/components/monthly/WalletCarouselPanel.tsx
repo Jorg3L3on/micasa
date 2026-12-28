@@ -70,6 +70,7 @@ import {
   type WalletCarouselQuickAction,
   type WalletCarouselType,
 } from '@/lib/ui/wallet-carousel';
+import { walletDetailHref } from '@/lib/ui/wallet-detail-href';
 import { isWalletCardTap, type WalletCardPress } from '@/lib/ui/wallet-card-tap';
 import {
   applyWalletStripOrder,
@@ -600,7 +601,7 @@ export const WalletCarouselPanel = ({
                   className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
                 >
                   <Link
-                    href={`/wallets/${activeWallet.id}`}
+                    href={walletDetailHref(activeWallet, `?${buildOwnerQuery(context)}`)}
                     aria-label={`Ver detalle de ${activeWallet.name}`}
                   >
                     <ReceiptText className="h-4 w-4" aria-hidden />

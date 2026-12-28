@@ -24,6 +24,7 @@ import { todayCalendarDate } from '@/lib/calendar-dates';
 import {
   buildUpcomingCreditCardPaymentSources,
   buildUpcomingCreditCardPaymentsChart,
+  type SettledCardStatement,
   type UpcomingPaymentSourceRow,
   type UpcomingPaymentsChartPoint,
 } from '@/lib/finance/credit-card-upcoming-payments-chart';
@@ -169,7 +170,9 @@ const SourceRow = ({
 type Props = {
   paymentHistory: CreditCardPaymentListItem[];
   installmentActivePurchases: CreditCardStatementPurchaseItem[];
-  statementEnd: string;
+  cutoffDay: number;
+  dueDay: number;
+  settledStatement?: SettledCardStatement | null;
   scheduledPayments?: CreditCardScheduledPaymentItem[];
   installmentPlans?: CreditCardInstallmentPlanItem[];
   ownerQueryString?: string;
@@ -182,7 +185,9 @@ type Props = {
 export const CreditCardPaymentsChart = ({
   paymentHistory,
   installmentActivePurchases,
-  statementEnd,
+  cutoffDay,
+  dueDay,
+  settledStatement,
   scheduledPayments = [],
   installmentPlans = [],
   ownerQueryString = '',
@@ -202,7 +207,9 @@ export const CreditCardPaymentsChart = ({
     () => ({
       paymentHistory,
       installmentActivePurchases,
-      statementEnd,
+      cutoffDay,
+      dueDay,
+      settledStatement,
       scheduledPayments,
       installmentPlans,
       fromMonthKey,
@@ -210,7 +217,9 @@ export const CreditCardPaymentsChart = ({
     [
       paymentHistory,
       installmentActivePurchases,
-      statementEnd,
+      cutoffDay,
+      dueDay,
+      settledStatement,
       scheduledPayments,
       installmentPlans,
       fromMonthKey,
