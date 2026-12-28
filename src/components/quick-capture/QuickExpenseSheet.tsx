@@ -20,6 +20,7 @@ import {
 } from '@/schemas/transaction.schema';
 import { formatMonthInPhrase, todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
+import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { paidExpenseExceedsWalletBalance } from '@/lib/finance/expense-wallet-balance';
 import { InsufficientWalletExpenseDialog } from '@/components/expenses/insufficient-wallet-expense';
 import { formatCurrency } from '@/lib/utils';
@@ -85,7 +86,7 @@ export function QuickExpenseSheet({
     categories,
     wallets: expenseWallets,
     withoutWallets,
-  } = useQuickCatalogs(open, '/api/categories');
+  } = useQuickCatalogs(open, '/api/categories', { includeCards: true });
 
   const form = useForm<QuickExpenseFormValues>({
     resolver: zodResolver(quickExpenseSchema) as never,
@@ -120,6 +121,7 @@ export function QuickExpenseSheet({
     () => expenseWallets.find((pm) => pm.id === Number(selectedWalletId)),
     [expenseWallets, selectedWalletId],
   );
+  const isCardSelected = isCreditOrStoreCardWalletType(selectedWallet?.type);
   const fundingBalance = Number(selectedWallet?.amount ?? 0);
   const exceedsFundingBalance =
     Boolean(applyWalletDelta) &&
@@ -323,9 +325,13 @@ export function QuickExpenseSheet({
               <ToggleField
                 layout="row"
                 className="px-3"
-                label="Descontar de la billetera"
+                label={isCardSelected ? 'Sumar a la deuda de la tarjeta' : 'Descontar de la billetera'}
                 helper={
-                  exceedsFundingBalance && selectedWallet
+                  isCardSelected
+                    ? applyWalletDelta
+                      ? 'Se sumará a lo que debes en la tarjeta. Apaga esto si la deuda ya incluye la compra.'
+                      : 'La deuda ya está al día: solo se registra el gasto.'
+                    : exceedsFundingBalance && selectedWallet
                     ? `${selectedWallet.name} tiene ${formatCurrency(fundingBalance)}. El gasto supera el saldo, así que se registra sin descontarlo.`
                     : applyWalletDelta
                     ? 'Se restará del saldo. Apaga esto si el saldo ya incluye el pago.'
