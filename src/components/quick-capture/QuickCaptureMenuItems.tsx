@@ -1,9 +1,10 @@
 'use client';
 
-import { ArrowDownCircle, ArrowUpCircle, type LucideIcon } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, House, type LucideIcon } from 'lucide-react';
 import { useOptionalQuickCapture } from '@/components/quick-capture/QuickCaptureHost';
 import { GLASS_MENU_ICON_PILL_CLASS, GLASS_MENU_ITEM_CLASS } from '@/components/toolbar-glass';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { useAppShell } from '@/context/app-shell-context';
 
 const QuickCaptureMenuItem = ({
   icon: Icon,
@@ -27,9 +28,10 @@ const QuickCaptureMenuItem = ({
   </DropdownMenuItem>
 );
 
-/** Gasto or Ingreso: the same menu under the dock "+" and the header "+". */
+/** Gasto, Ingreso and, with a house, a transfer to it: the same menu under the dock "+" and the header "+". */
 export const QuickCaptureMenuItems = () => {
   const quickCapture = useOptionalQuickCapture();
+  const { houses } = useAppShell();
   return (
     <>
       <QuickCaptureMenuItem
@@ -44,6 +46,14 @@ export const QuickCaptureMenuItems = () => {
         hint="Una sola vez"
         onSelect={() => quickCapture?.openIncome()}
       />
+      {houses.length > 0 ? (
+        <QuickCaptureMenuItem
+          icon={House}
+          title="Transferencia a la casa"
+          hint="De tu billetera a la casa"
+          onSelect={() => quickCapture?.openHouseTransfer()}
+        />
+      ) : null}
     </>
   );
 };

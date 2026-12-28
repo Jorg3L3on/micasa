@@ -10,6 +10,29 @@ const transferNoteSchema = z.string().trim().max(500, 'La nota es demasiado larg
 
 const walletIdSchema = z.number().int().positive('Elige una billetera');
 
+/**
+ * POST /api/transfers. The quincenas come from `date`, or by id from older clients.
+ * `submission_id` names one filled-in form: sent twice, it still makes one transfer.
+ */
+export const createHouseTransferSchema = z
+  .object({
+    amount: transferAmountSchema,
+    user_id: z.number().int().positive(),
+    house_id: z.number().int().positive(),
+    user_wallet_id: walletIdSchema.nullish(),
+    house_wallet_id: walletIdSchema.nullish(),
+    date: dateStringSchema.optional(),
+    user_fortnight_id: z.number().int().positive().optional(),
+    house_fortnight_id: z.number().int().positive().optional(),
+    note: transferNoteSchema.optional(),
+    submission_id: z.uuid().optional(),
+  })
+  .refine(
+    (data) =>
+      data.date != null || (data.user_fortnight_id != null && data.house_fortnight_id != null),
+    { path: ['date'], message: 'Indica la fecha de la transferencia' },
+  );
+
 /** What the person saw when they decided: another state on the server refuses the change. */
 export const transferVersionSchema = z.string().min(1).max(100);
 
@@ -37,5 +60,6 @@ export const houseTransferFormSchema = z.object({
   houseWalletId: walletIdSchema.nullable(),
 });
 
+export type CreateHouseTransferPayload = z.input<typeof createHouseTransferSchema>;
 export type CorrectHouseTransferPayload = z.infer<typeof correctHouseTransferSchema>;
 export type HouseTransferFormValues = z.infer<typeof houseTransferFormSchema>;

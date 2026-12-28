@@ -1,22 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import type { Prisma } from '@/generated/prisma/client';
 import { TransferType } from '@/generated/prisma/client';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
-import { DomainError } from '@/lib/finance/domain-error';
 import { transferUserToHouse } from '@/lib/finance/house-transfer.service';
-
-const createTransferSchema = z.object({
-  amount: z.number().positive(),
-  user_id: z.number().int().positive(),
-  house_id: z.number().int().positive(),
-  user_wallet_id: z.number().int().positive().optional().nullable(),
-  house_wallet_id: z.number().int().positive().optional().nullable(),
-  user_fortnight_id: z.number().int().positive(),
-  house_fortnight_id: z.number().int().positive(),
-  note: z.string().optional(),
-});
+import { houseTransferErrorResponse } from '@/lib/server/house-transfer-response';
+import { createHouseTransferSchema } from '@/schemas/house-transfer.schema';
 
 export async function GET(request: NextRequest) {
   try {
@@ -89,7 +78,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching transfers:', error);
     return NextResponse.json(
-      { error: 'No se pudieron cargar las transferencias' },
+      { error: 'Failed to fetch transfers' },
       { status: 500 },
     );
   }
@@ -99,7 +88,7 @@ export async function POST(request: NextRequest) {
   try {
     return await withOwnerContext(request, async (context) => {
       const body = await request.json();
-      const data = createTransferSchema.parse(body);
+      const data = createHouseTransferSchema.parse(body);
 
       const transfer = await transferUserToHouse(context, {
         userId: data.user_id,
@@ -107,9 +96,11 @@ export async function POST(request: NextRequest) {
         amount: data.amount,
         userWalletId: data.user_wallet_id ?? null,
         houseWalletId: data.house_wallet_id ?? null,
+        date: data.date,
         userFortnightId: data.user_fortnight_id,
         houseFortnightId: data.house_fortnight_id,
-        note: data.note ?? null,
+        note: data.note || null,
+        submissionId: data.submission_id,
       });
 
       const result = {
@@ -127,20 +118,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result, { status: 201 });
     });
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: 'Error de validación', details: error.issues },
-        { status: 400 },
-      );
-    }
-    if (error instanceof DomainError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-
-    console.error('Error creating transfer:', error);
-    return NextResponse.json(
-      { error: 'No se pudo crear la transferencia' },
-      { status: 500 },
-    );
+    return houseTransferErrorResponse(error, 'No se pudo guardar la transferencia.');
   }
 }

@@ -1,12 +1,24 @@
 'use client';
 
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import type { CorrectHouseTransferPayload } from '@/schemas/house-transfer.schema';
+import type {
+  CorrectHouseTransferPayload,
+  CreateHouseTransferPayload,
+} from '@/schemas/house-transfer.schema';
 import type { FinanceContextType } from '@/types/finance-context';
 import type { HouseTransferDetailDto } from '@/types/house-transfer';
 
 export async function getHouseTransfer(id: number, context?: FinanceContextType) {
   return clientFetchFromApi<HouseTransferDetailDto>(`/api/transfers/${id}`, undefined, context);
+}
+
+/** Always from the personal side, whatever context is on screen. */
+export async function createHouseTransfer(data: CreateHouseTransferPayload) {
+  return clientFetchFromApi<{ id: number }>(
+    '/api/transfers',
+    { method: 'POST', body: JSON.stringify(data) },
+    { type: 'user', id: data.user_id },
+  );
 }
 
 export async function correctHouseTransfer(
