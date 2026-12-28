@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { DomainError } from '@/lib/finance/domain-error';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import {
   createTransactionSchema,
@@ -493,6 +494,9 @@ export async function DELETE(request: NextRequest) {
         { error: 'Transaction not found' },
         { status: 404 },
       );
+    }
+    if (error instanceof DomainError && error.code === 'EXPENSE_TRANSFER_LOCKED') {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     if (
       error &&

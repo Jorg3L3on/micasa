@@ -86,6 +86,8 @@ It is intentionally high-level so it stays in sync with the existing architectur
     - Expenses generated from transfers cannot have their paid status or core fields changed via generic endpoints.
 - **Changes** (`house-transfer-changes.service.ts`, `/api/transfers/[id]`):
   - `correctHouseTransfer` moves amount, date and note on the `Transfer`, the expense and the income, and both wallets by the difference.
+  - It can also change either wallet, to another cash or debit wallet of the same owner: the old one gets back what it held for the transfer and the new one takes the whole amount, in the same transaction. A side with no recorded wallet stays that way unless a wallet is chosen, and then moves in full once.
+  - Cash and debit wallets may end below zero, as when the transfer is made. The form and the Claude tools (`update_house_transfer`, `undo_house_transfer`) say so.
   - `undoHouseTransfer` deletes the three rows and returns the money only where it moved: the personal wallet if it was charged, the house wallet if the income is received (`isIncomeReceived`, which covers old rows with `wallet_credited: false`).
   - `receiveHouseTransfer` credits a house wallet once when the transfer was saved without one.
   - Each one locks `Transfer` -> `Income` -> `Wallet`s and re-reads before writing. Correct and undo also need the `version` the person saw (`409` if it changed) and the member who made the transfer.

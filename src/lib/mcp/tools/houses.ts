@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { FortnightPeriod } from '@/generated/prisma/client';
+import prisma from '@/lib/prisma';
 import { listHouseMembersByHouse, listUserHouses } from '@/lib/house/house.service';
 import { transferUserToHouse } from '@/lib/finance/house-transfer.service';
 import { findFortnightByCalendarPeriod } from '@/features/monthly/server/monthly.queries';
 import {
   filterAllowedHouses,
   isPersonalContextAllowed,
-  assertOwnerOnAllowList,
 } from '@/lib/server/agent-allowed-contexts';
-import { AgentAuthError } from '@/lib/server/resolve-agent-context';
 import { defineOwnerTool, defineUserTool } from '@/lib/mcp/define-tool';
 import { McpToolError } from '@/lib/mcp/errors';
+import { assertBothSidesAllowed, negativeBalanceWarning } from '@/lib/mcp/house-transfer-access';
 import { month, pagination, period, year } from '@/lib/mcp/schemas';
 import { out, paginate } from '@/lib/mcp/shapes';
 import { resolveWalletRef } from '@/lib/mcp/resolvers';
@@ -73,7 +73,7 @@ export function registerHouseTools(server: McpServer) {
     name: 'transfer_to_house',
     title: 'Aportar a la casa (USER_TO_HOUSE)',
     description:
-      'Transfiere dinero de tu cuenta personal a una casa compartida: crea un gasto personal y un ingreso en la casa. owner_type/owner_id puede ser tu contexto personal o la casa destino. No es transfer entre billeteras (usa transfer).',
+      'Transfiere dinero de tu cuenta personal a una casa compartida: crea un gasto personal y un ingreso en la casa. owner_type/owner_id puede ser tu contexto personal o la casa destino. La billetera personal puede quedar en negativo; la respuesta lo avisa en warning. No es transfer entre billeteras (usa transfer).',
     scope: 'write',
     annotations: { destructiveHint: false, idempotentHint: false },
     input: {
@@ -94,16 +94,7 @@ export function registerHouseTools(server: McpServer) {
       const houseId = args.house_id;
       const userId = agent.userId;
 
-      // The connection's allow-list must cover both sides: USER_TO_HOUSE
-      // always posts a personal expense and a house income.
-      if (!isPersonalContextAllowed(userId, agent.allowedContexts)) {
-        throw new AgentAuthError(
-          'Esta conexión no tiene autorizada tu cuenta personal; no puede aportar a la casa',
-          403,
-        );
-      }
-      assertOwnerOnAllowList(agent.allowedContexts, 'user', userId);
-      assertOwnerOnAllowList(agent.allowedContexts, 'house', houseId);
+      assertBothSidesAllowed(agent, houseId);
 
       let userFortnightId = args.user_fortnight_id;
       let houseFortnightId = args.house_fortnight_id;
@@ -185,6 +176,14 @@ export function registerHouseTools(server: McpServer) {
         note: args.note ?? null,
       });
 
+      const paidFrom =
+        userWalletId != null
+          ? await prisma.wallet.findUnique({
+              where: { id: userWalletId },
+              select: { name: true, amount: true },
+            })
+          : null;
+
       return {
         transfer_id: transfer.id,
         amount: Number(transfer.amount),
@@ -193,6 +192,10 @@ export function registerHouseTools(server: McpServer) {
         user_expense_id: transfer.user_expense_id,
         house_income_id: transfer.house_income_id,
         created_at: transfer.created_at,
+        ...(paidFrom ? { from_balance: Number(paidFrom.amount) } : {}),
+        ...negativeBalanceWarning([
+          paidFrom && { name: paidFrom.name, balance: Number(paidFrom.amount) },
+        ]),
       };
     },
   });

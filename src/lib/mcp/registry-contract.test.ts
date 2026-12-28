@@ -24,9 +24,9 @@ import { connectInMemoryMcp, type ListedTool } from '@/lib/mcp/testing/in-memory
 import { stampedAuthInfo } from '@/lib/mcp/behavior/harness';
 
 /** Tools that delete data or overwrite balances: confirm + destructiveHint. */
-const CONFIRM_TOOLS = ['adjust_balance', 'delete', 'regenerate_from_templates'];
+const CONFIRM_TOOLS = ['adjust_balance', 'delete', 'regenerate_from_templates', 'undo_house_transfer'];
 
-// Building the registry is the expensive part (41 zod schemas), so one server
+// Building the registry is the expensive part (43 zod schemas), so one server
 // serves the whole file. Tools hold no per-connection state.
 let client: Awaited<ReturnType<typeof connectInMemoryMcp>>;
 let tools: ListedTool[] = [];
