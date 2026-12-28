@@ -175,7 +175,12 @@ export async function createMonthFortnightsForOwner(
   };
 }
 
-/** Same logic as POST /api/fortnights/[id]/regenerate-from-templates. */
+/**
+ * "Regenerar desde plantillas", for the route and the MCP tool: adds the
+ * scheduled expenses and incomes the quincena is missing. Rows already there
+ * are never deleted or edited (a paid one has moved its wallet), so no balance
+ * changes and repeating it adds nothing.
+ */
 export async function regenerateFortnightFromTemplatesForOwner(
   fortnightId: number,
   ownerFilter: OwnerFilter,
@@ -188,22 +193,6 @@ export async function regenerateFortnightFromTemplatesForOwner(
   if (!fortnight) {
     throw new DomainError('FORTNIGHT_NOT_FOUND', 'Quincena no encontrada');
   }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.expense.deleteMany({
-      where: {
-        fortnight_id: fortnightId,
-        expense_template_id: { not: null },
-      },
-    });
-
-    await tx.income.deleteMany({
-      where: {
-        fortnight_id: fortnightId,
-        income_template_id: { not: null },
-      },
-    });
-  });
 
   const expenseResult = await expandExpenseTemplatesForFortnight(
     fortnightId,

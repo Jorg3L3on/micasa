@@ -192,7 +192,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `upsert_budget` | Crea o actualiza presupuesto | Sin `budget_id` siempre crea (requiere `name` y `amount`); con `budget_id` actualiza: `name`/`amount` opcionales y `allocations[]` reemplaza las asignaciones. La suma debe igualar `amount`. |
 | `create_template` / `update_template` | Plantillas | `kind: expense\|income`. Billetera opcional en ambas (en ingresos, solo efectivo/débito). |
 | `create_month` | Crear mes / expandir plantillas | Idempotente. |
-| `regenerate_from_templates` | Regenerar quincena desde plantillas | `fortnight_id` o calendario. `confirm: true`. |
+| `regenerate_from_templates` | Agrega a la quincena los movimientos de plantillas que falten | `fortnight_id` o calendario. `confirm: true`. No borra ni modifica los existentes. |
 | `add_card_payment` | Pago de tarjeta | `mode`: `external` (default) o `wallet` (descuenta billetera MiCasa). Si el monto supera la deuda, `bank_charge.reason`: `INTEREST`, `LATE_FEE` u `OTHER`. |
 | `upsert_installment_plan` | Crea (sin `plan_id`) o actualiza un plan MSI | Al actualizar, `paid_installments` es obligatorio. |
 | `create_scheduled_payment` | Cuota programada suelta en calendario de tarjeta | |
