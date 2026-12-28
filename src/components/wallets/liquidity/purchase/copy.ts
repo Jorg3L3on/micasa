@@ -80,6 +80,7 @@ export const PURCHASE_COPY = {
   colCompra: 'Esta compra',
   colQueda: 'Te queda',
   colSin: 'Sin la compra',
+  saldoCuentas: 'En tus cuentas al cerrar (con lo que ya tienes hoy)',
   seeLess: 'Ver menos',
   detailIncome: 'Entra',
   detailOut: 'Ya tienes que pagar',

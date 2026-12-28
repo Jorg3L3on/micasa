@@ -274,6 +274,9 @@ export const loadSimulationBaseline = async (
     flows: baseline,
     created_keys: [...createdKeys],
     card_consumption: consumption,
+    opening_balance: cents(
+      wallets.reduce((sum, w) => (w.isCard ? sum : sum + (w.balance ?? 0)), 0),
+    ),
   };
 };
 

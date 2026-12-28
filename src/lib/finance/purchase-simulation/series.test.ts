@@ -131,3 +131,44 @@ describe('verdictFacts', () => {
   });
 });
 
+
+describe('saldo de las cuentas', () => {
+  const flows = (): BaselineFlow[] => [
+    { date: '2026-11-14', amount: 1000, kind: 'income', name: 'Sueldo', walletName: 'Débito', estimated: false },
+    { date: '2026-11-20', amount: 1500, kind: 'expense', name: 'Renta', walletName: 'Débito', estimated: false },
+    { date: '2026-11-28', amount: 1000, kind: 'income', name: 'Sueldo', walletName: 'Débito', estimated: false },
+  ];
+  const build = (openingBalance?: number) =>
+    buildQuincenaSeries({
+      todayYmd: TODAY,
+      untilYmd: '2026-11-30',
+      baseline: flows(),
+      purchase: [],
+      createdKeys: new Set(),
+      openingBalance,
+    });
+
+  it('carries the opening balance from one quincena to the next', () => {
+    const [first, second] = build(800);
+    expect(first.saldo).toBe(800 + 1000 - 0);
+    expect(second.saldoSin).toBe(first.saldoSin! + second.sinCompra);
+  });
+
+  it('leaves saldo empty without an opening balance', () => {
+    expect(build().every((r) => r.saldo === null)).toBe(true);
+  });
+
+  it('turns a quincena rojo only when the money in the accounts runs out', () => {
+    // The quincena alone is negative (−1500) but the carried balance covers it.
+    const withCash = buildQuincenaSeries({
+      todayYmd: TODAY,
+      untilYmd: '2026-11-30',
+      baseline: [{ date: '2026-11-20', amount: 1500, kind: 'expense', name: 'Renta', walletName: 'Débito', estimated: false }],
+      purchase: [],
+      createdKeys: new Set(),
+      openingBalance: 5000,
+    });
+    expect(verdictFacts(withCash, 0).redKeys).toEqual([]);
+    expect(verdictFacts(build(-700), 0).redKeys.length).toBeGreaterThan(0);
+  });
+});

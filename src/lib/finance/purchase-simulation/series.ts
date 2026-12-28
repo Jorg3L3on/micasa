@@ -58,6 +58,10 @@ export type QuincenaRow = {
   sinCompra: number;
   /** entra − comprometido − compra. */
   queda: number;
+  /** Money in the accounts at the end of the quincena without the purchase; null when the opening balance is unknown. */
+  saldoSin: number | null;
+  /** Same, with the purchase. */
+  saldo: number | null;
   incomes: FlowLine[];
   outflows: FlowLine[];
   purchase: FlowLine[];
@@ -149,6 +153,8 @@ export type BuildSeriesInput = {
   purchase: FlowLine[];
   /** Keys (quincenaKey) of quincenas that have a Fortnight row. */
   createdKeys: Set<string>;
+  /** Cash in the accounts today (efectivo y débito). When given, each quincena carries the running saldo. */
+  openingBalance?: number | null;
 };
 
 export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
@@ -170,6 +176,8 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
       compra: 0,
       sinCompra: 0,
       queda: 0,
+      saldoSin: null,
+      saldo: null,
       incomes: [],
       outflows: [],
       purchase: [],
@@ -211,6 +219,8 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
   }
 
   const out: QuincenaRow[] = [];
+  let runSin = input.openingBalance ?? null;
+  let runCon = input.openingBalance ?? null;
   for (const ref of refs) {
     const row = rows.get(quincenaKey(ref))!;
     row.entra = cents(row.entra);
@@ -218,6 +228,12 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
     row.compra = cents(row.compra);
     row.sinCompra = cents(row.entra - row.comprometido);
     row.queda = cents(row.sinCompra - row.compra);
+    if (runSin != null && runCon != null) {
+      runSin = cents(runSin + row.sinCompra);
+      runCon = cents(runCon + row.queda);
+      row.saldoSin = runSin;
+      row.saldo = runCon;
+    }
     row.outflows.sort((a, b) => b.amount - a.amount);
     row.incomes.sort((a, b) => b.amount - a.amount);
     row.purchase.sort((a, b) => a.date.localeCompare(b.date));
@@ -227,7 +243,10 @@ export function buildQuincenaSeries(input: BuildSeriesInput): QuincenaRow[] {
 }
 
 export function verdictFacts(rows: QuincenaRow[], overLimitBy: number): VerdictFacts {
-  const red = rows.filter((r) => r.queda < 0);
+  // With the opening balance a quincena is rojo when the money in the accounts runs out.
+  const short = (r: QuincenaRow) => (r.saldo != null ? r.saldo < 0 : r.queda < 0);
+  const shortSin = (r: QuincenaRow) => (r.saldoSin != null ? r.saldoSin < 0 : r.sinCompra < 0);
+  const red = rows.filter(short);
   let tight = rows[0];
   let baselineTightest = rows[0].sinCompra;
   for (const r of rows) {
@@ -240,8 +259,8 @@ export function verdictFacts(rows: QuincenaRow[], overLimitBy: number): VerdictF
     level,
     quincenas: rows.length,
     redKeys: red.map((r) => r.key),
-    newRedKeys: red.filter((r) => r.sinCompra >= 0).map((r) => r.key),
-    baselineRedCount: rows.filter((r) => r.sinCompra < 0).length,
+    newRedKeys: red.filter((r) => !shortSin(r)).map((r) => r.key),
+    baselineRedCount: rows.filter(shortSin).length,
     tightestKey: tight.key,
     tightestQueda: tight.queda,
     tightestSinCompra: tight.sinCompra,

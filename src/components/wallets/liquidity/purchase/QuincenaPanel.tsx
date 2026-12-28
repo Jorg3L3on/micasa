@@ -198,9 +198,11 @@ const LineRow = ({ name, meta, amount, tone }: { name: string; meta: string; amo
 
 const QuincenaDetail = ({ row, showBase, inset = true }: { row: QuincenaRow; showBase: boolean; inset?: boolean }) => {
   const [showAllLines, setShowAllLines] = useState(false);
+  const red = row.saldo != null ? row.saldo < 0 : row.queda < 0;
+  const redSin = row.saldoSin != null ? row.saldoSin < 0 : row.sinCompra < 0;
   const status =
-    row.queda < 0
-      ? row.sinCompra >= 0 ? 'queda en rojo por la compra' : 'ya estaba en rojo sin la compra'
+    red
+      ? !redSin ? 'queda en rojo por la compra' : 'ya estaba en rojo sin la compra'
       : row.compra > 0 ? 'la compra cabe aquí' : 'esta compra no tiene pagos aquí';
   return (
     <div className={cn(inset && PANEL_INSET_CLASS, 'p-3')}>
@@ -216,6 +218,12 @@ const QuincenaDetail = ({ row, showBase, inset = true }: { row: QuincenaRow; sho
           <p className="text-caption text-muted-foreground">{row.queda < 0 ? 'Te faltarían' : 'Te quedarían'}</p>
           <p className={cn('text-2xl font-bold tabular-nums', row.queda < 0 ? 'text-status-overdue' : 'text-status-success')}>{formatMoney(Math.abs(row.queda))}</p>
           {showBase ? <p className="text-caption text-muted-foreground">{C.colSin}: {keepSign(formatMoney(row.sinCompra))}</p> : null}
+          {row.saldo != null ? (
+            <p className={cn('mt-1 text-caption', row.saldo < 0 ? 'text-status-overdue' : 'text-muted-foreground')}>
+              {C.saldoCuentas}: {keepSign(formatMoney(row.saldo))}
+              {showBase && row.saldoSin != null ? ` · ${C.colSin.toLowerCase()} ${keepSign(formatMoney(row.saldoSin))}` : ''}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
