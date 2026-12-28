@@ -469,6 +469,8 @@ export const collectMsiProjectionData = async (
         amount: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        payment_date: true,
+        created_at: true,
         installments_settled_at: true,
       },
     });

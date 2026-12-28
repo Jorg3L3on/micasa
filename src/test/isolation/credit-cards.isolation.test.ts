@@ -19,6 +19,9 @@ const {
   listCreditCardPaymentsByOwner,
   findFirstWallet,
   findManyImports,
+  findFirstOwned,
+  findManyOwned,
+  writeOwned,
   authMock,
 } = vi.hoisted(() => ({
   getOwnerContext: vi.fn(),
@@ -28,6 +31,9 @@ const {
   listCreditCardPaymentsByOwner: vi.fn(),
   findFirstWallet: vi.fn(),
   findManyImports: vi.fn(),
+  findFirstOwned: vi.fn(),
+  findManyOwned: vi.fn(),
+  writeOwned: vi.fn(),
   authMock: vi.fn(),
 }));
 
@@ -43,6 +49,9 @@ vi.mock('@/lib/prisma', () => ({
   default: {
     wallet: { findFirst: findFirstWallet },
     creditCardStatementImport: { findMany: findManyImports },
+    expense: { findFirst: findFirstOwned, findMany: findManyOwned, update: writeOwned },
+    creditCardInstallmentPlan: { findFirst: findFirstOwned, findMany: findManyOwned },
+    $transaction: writeOwned,
   },
 }));
 
@@ -60,6 +69,9 @@ vi.mock('@/lib/finance/credit-card.service', async (importOriginal) => {
 
 import { DELETE, GET, PATCH } from '@/app/api/credit-cards/[id]/route';
 import { GET as getPayments } from '@/app/api/credit-cards/[id]/payments/route';
+import { DELETE as undoPlan } from '@/app/api/credit-cards/[id]/installment-plans/[planId]/settle/route';
+import { DELETE as undoPurchase } from '@/app/api/credit-cards/[id]/purchase/[expenseId]/settle/route';
+import { GET as getSettled } from '@/app/api/credit-cards/[id]/settled-installments/route';
 import { GET as getStatementImports } from '@/app/api/credit-cards/[id]/statement-imports/route';
 
 const notFoundError = () => {
@@ -217,5 +229,35 @@ describe('isolation: credit cards', () => {
 
     expect(response.status).toBe(404);
     expect(findManyImports).not.toHaveBeenCalled();
+  });
+
+  it('undo of a settled purchase or plan → 404 for User A, and writes nothing', async () => {
+    const id = String(RESOURCE_ID);
+    findFirstOwned.mockResolvedValue(null);
+    const request = () => requestFor(`/api/credit-cards/${id}/settle`, { method: 'DELETE' }) as never;
+    const responses = [
+      await undoPurchase(request(), { params: Promise.resolve({ id, expenseId: id }) }),
+      await undoPlan(request(), { params: Promise.resolve({ id, planId: id }) }),
+    ];
+
+    expect(responses.map((response) => response.status)).toEqual([404, 404]);
+    for (const [args] of findFirstOwned.mock.calls) {
+      expect(args.where).toMatchObject(ownerFilterB);
+    }
+    expect(writeOwned).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/credit-cards/[id]/settled-installments only reads the owner', async () => {
+    findManyOwned.mockResolvedValue([]);
+    const response = await getSettled(
+      requestFor(`/api/credit-cards/${RESOURCE_ID}/settled-installments`) as never,
+      { params: paramsOf(RESOURCE_ID) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(findManyOwned).toHaveBeenCalledTimes(2);
+    for (const [args] of findManyOwned.mock.calls) {
+      expect(args.where).toMatchObject(ownerFilterB);
+    }
   });
 });

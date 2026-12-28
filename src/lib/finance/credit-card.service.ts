@@ -365,6 +365,32 @@ export async function settleInstallmentPurchase(
   });
 }
 
+/** Undo of {@link settleInstallmentPurchase}: its cuotas are asked for again. */
+export async function undoSettleInstallmentPurchase(
+  creditCardId: number,
+  ownerFilter: OwnerFilter,
+  expenseId: number,
+) {
+  const expense = await prisma.expense.findFirst({
+    where: {
+      id: expenseId,
+      ...ownerFilter,
+      wallet_id: creditCardId,
+      wallet: creditCardWalletWhere,
+      installments_settled_at: { not: null },
+    },
+    select: { id: true },
+  });
+  if (!expense) {
+    throw new DomainError('P2025', 'Compra a meses no encontrada');
+  }
+  return prisma.expense.update({
+    where: { id: expense.id },
+    data: { installments_settled_at: null },
+    select: { id: true, installments_settled_at: true },
+  });
+}
+
 type BankChargeInput = { reason: CardBankChargeReason } | null;
 
 /**
