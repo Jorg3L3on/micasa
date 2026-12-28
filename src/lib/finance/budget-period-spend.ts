@@ -1,6 +1,6 @@
 import type { Prisma } from '@/generated/prisma/client';
 import type { PrismaClient } from '@/generated/prisma/client';
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import { calendarDayRange, formatCalendarDate, isInDateRange } from '@/lib/calendar-dates';
 import { whereExcludeCreditInstallments } from '@/lib/finance/expense-planning-scope';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
@@ -105,7 +105,7 @@ export function buildBudgetSpendExpenseWhere(
       categoryIds.length === 1
         ? categoryIds[0]
         : { in: categoryIds },
-    payment_date: { gte: window.start_date, lte: window.end_date },
+    payment_date: calendarDayRange(window.start_date, window.end_date),
     ...whereExcludeCreditInstallments(),
   };
 }
@@ -155,7 +155,7 @@ export async function computePeriodSpendByAllocations(
       is_paid: true,
       ...(matchAnyWallet ? {} : { wallet_id: { in: walletIds } }),
       category_id: { in: allCategoryIds },
-      payment_date: { gte: window.start_date, lte: window.end_date },
+      payment_date: calendarDayRange(window.start_date, window.end_date),
       ...whereExcludeCreditInstallments(),
     },
     _sum: { amount: true },
@@ -262,7 +262,7 @@ export async function computePeriodSpendsByAllocations(
       is_paid: true,
       ...(matchAnyWallet ? {} : { wallet_id: { in: walletIds } }),
       category_id: { in: allCategoryIds },
-      payment_date: { gte: start, lte: end },
+      payment_date: calendarDayRange(start, end),
       ...whereExcludeCreditInstallments(),
     },
     _sum: { amount: true },
@@ -270,11 +270,10 @@ export async function computePeriodSpendsByAllocations(
 
   return requests.map(({ allocations, window }) => {
     if (allocations.length === 0) return { total_spent: 0, by_allocation: [] };
+    const days = calendarDayRange(window.start_date, window.end_date);
     const rows = grouped.filter(
       (row) =>
-        row.payment_date != null &&
-        row.payment_date >= window.start_date &&
-        row.payment_date <= window.end_date,
+        row.payment_date != null && isInDateRange(row.payment_date, days),
     );
     return spendFromGroupedRows(allocations, rollupMap, rows);
   });
