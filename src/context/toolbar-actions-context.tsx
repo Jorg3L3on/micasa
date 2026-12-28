@@ -23,6 +23,8 @@ export type ToolbarFiltersConfig = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activeCount?: number;
+  /** Shows "Limpiar" in the panel header while filters are active. */
+  onClear?: () => void;
 };
 
 export type ToolbarPrimaryAction = {

@@ -65,6 +65,10 @@ type ResponsiveOverlayProps = {
   contentClassName?: string;
   /** Header dismiss copy; read-only surfaces pass `Cerrar`. */
   dismissLabel?: string;
+  /** Icon-size control at the right of the header ("…" menu). */
+  headerAction?: ReactNode;
+  /** Hides the header row; the title stays for screen readers. */
+  hideHeader?: boolean;
 };
 
 /**
@@ -89,6 +93,8 @@ export const ResponsiveOverlay = ({
   busy = false,
   contentClassName,
   dismissLabel = 'Cancelar',
+  headerAction,
+  hideHeader = false,
 }: ResponsiveOverlayProps) => {
   const isMobile = useIsMobile();
   const nestedSelectOpenRef = useRef(false);
@@ -137,19 +143,35 @@ export const ResponsiveOverlay = ({
     </Button>
   );
 
-  const dialogHeader = (
+  const headerEnd = headerAction ? (
+    <div className="absolute right-0 flex items-center">{headerAction}</div>
+  ) : null;
+
+  const dialogHeader = hideHeader ? (
+    <div className="sr-only">
+      <DialogTitle>{title}</DialogTitle>
+      <DialogDescription>{description}</DialogDescription>
+    </div>
+  ) : (
     <div className="relative flex min-h-10 items-center justify-center">
       {cancelButton}
       <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
       <DialogDescription className="sr-only">{description}</DialogDescription>
+      {headerEnd}
     </div>
   );
 
-  const sheetHeader = (
+  const sheetHeader = hideHeader ? (
+    <div className="sr-only">
+      <SheetTitle>{title}</SheetTitle>
+      <SheetDescription>{description}</SheetDescription>
+    </div>
+  ) : (
     <div className="relative flex min-h-10 items-center justify-center">
       {cancelButton}
       <SheetTitle className="text-base font-semibold">{title}</SheetTitle>
       <SheetDescription className="sr-only">{description}</SheetDescription>
+      {headerEnd}
     </div>
   );
 
@@ -179,7 +201,11 @@ export const ResponsiveOverlay = ({
           onFocusOutside={preventDismissWhileSelectOpen}
           onInteractOutside={preventDismissWhileSelectOpen}
         >
-          <div className="border-b border-border/50 px-4 py-3">{sheetHeader}</div>
+          {hideHeader ? (
+            sheetHeader
+          ) : (
+            <div className="border-b border-border/50 px-4 py-3">{sheetHeader}</div>
+          )}
           <div
             className={cn(
               'flex-1 overflow-y-auto overscroll-y-contain p-4',

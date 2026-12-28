@@ -77,7 +77,11 @@ export const formatCurrencyDraft = (value: unknown): string => {
 export const formatGroupedDraft = (value: unknown): string => {
   const num = Number(value);
   if (!Number.isFinite(num) || num === 0) return '';
-  return num.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+  const rounded = Math.round(num * 100) / 100;
+  return rounded.toLocaleString('es-MX', {
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
 };
 
 export const CurrencyInput = React.forwardRef<
