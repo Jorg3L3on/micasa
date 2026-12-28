@@ -252,8 +252,6 @@ type DuePaymentStripProps = {
   statement: CreditCardStatementResponse;
   daysUntilDue: number;
   onCapture?: () => void;
-  /** Way out when the cut has no figure and there is no fortnight to capture it on. */
-  onImport?: () => void;
   onClearDeclaration?: () => void;
 };
 
@@ -294,7 +292,6 @@ export const CreditCardDuePaymentStrip = ({
   statement,
   daysUntilDue,
   onCapture,
-  onImport,
   onClearDeclaration,
 }: DuePaymentStripProps) => {
   const isMissingCorte = statement.period_obligation?.confidence === 'missing';
@@ -302,9 +299,7 @@ export const CreditCardDuePaymentStrip = ({
   const action = isMissingCorte
     ? onCapture
       ? { label: 'Capturar', onClick: onCapture }
-      : onImport
-        ? { label: 'Importar estado de cuenta', onClick: onImport }
-        : null
+      : null
     : statement.declared_zero === true && onClearDeclaration
       ? { label: 'Quitar declaración', onClick: onClearDeclaration }
       : null;

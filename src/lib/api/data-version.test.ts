@@ -142,7 +142,6 @@ describe('writes', () => {
 
   it.each([
     ['clientFetchFromApi', (m: Awaited<ReturnType<typeof load>>) => write(m)],
-    ['clientFetchMultipartJson', (m: Awaited<ReturnType<typeof load>>) => m.clientFetchMultipartJson('/api/x', new FormData(), house)],
     ['trackWrite around a raw fetch', (m: Awaited<ReturnType<typeof load>>) => m.trackWrite(() => fetch('/api/y', { method: 'POST' }))],
   ])('%s: nothing read before or during it is reused', async (_name, run) => {
     const m = await load();

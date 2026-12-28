@@ -5,14 +5,9 @@ import type { LiquidityDebtBreakdown } from '@/types/catalog';
 import type { LiquidityPanelResponse } from '@/lib/finance/liquidity-panel-view';
 import {
   buildOwnerQuery,
-  getClientApiBaseUrl,
   clientFetchFromApi,
   clientReadFromApi,
 } from '@/lib/api/client-fetch';
-import {
-  NETWORK_ERROR_MESSAGE,
-  isBrowserNetworkError,
-} from '@/lib/user-facing-error';
 
 export type FetchLiquidityProjectionParams = {
   until?: string;
@@ -85,55 +80,3 @@ export async function fetchLiquidityPanel(
     options,
   );
 }
-
-export const downloadLiquidityProjectionCsv = async (
-  params: FetchLiquidityProjectionParams,
-  context?: FinanceContextType,
-): Promise<void> => {
-  const search = new URLSearchParams();
-  appendLiquiditySearchParams(search, params);
-  search.set('format', 'csv');
-  const ownerParams = buildOwnerQuery(context);
-  ownerParams.forEach((v, k) => {
-    search.set(k, v);
-  });
-  const qs = search.toString();
-  const path = `/api/wallets/liquidity-projection?${qs}`;
-  const baseUrl = getClientApiBaseUrl();
-  let res: Response;
-  try {
-    res = await fetch(`${baseUrl}${path}`, { credentials: 'include' });
-  } catch (error) {
-    if (isBrowserNetworkError(error)) {
-      throw new Error(NETWORK_ERROR_MESSAGE);
-    }
-    throw error;
-  }
-  if (!res.ok) {
-    let message = 'No se pudo descargar el CSV';
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) {
-        message = isBrowserNetworkError(new Error(body.error))
-          ? NETWORK_ERROR_MESSAGE
-          : body.error;
-      }
-    } catch {
-      /* ignore */
-    }
-    throw new Error(message);
-  }
-  const blob = await res.blob();
-  const disposition = res.headers.get('Content-Disposition');
-  const match = disposition?.match(/filename="([^"]+)"/);
-  const filename = match?.[1] ?? 'liquidez.csv';
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-};

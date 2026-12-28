@@ -199,7 +199,7 @@ Cuando miras una quincena que no es la de hoy, el panel marca lo que toca pagar.
 - **Toca pagar.** En una quincena que no es la de hoy, el panel señala lo que sigue.
 - **Casa compartida.** Cada recurso es de una persona o de una casa. En la casa los roles son `OWNER`, `ADMIN` y `MEMBER`.
 - **PWA.** Manifiesto instalable (`src/app/manifest.ts`), iconos y, en producción, service worker (`public/sw.js`). Atajos para Agregar gasto o Agregar ingreso.
-- **Estado de cuenta.** En la tarjeta (`/credit-cards/[id]`), Más → Estado de cuenta abre Importar estado de cuenta. Subes el PDF, revisas los movimientos y confirmas. No hay conexión al banco: el archivo lo traes tú.
+- **Tarjetas.** En la tarjeta (`/credit-cards/[id]`) ves el ciclo, el corte y lo que toca pagar. No hay conexión al banco ni importación de archivos: las compras y los pagos los registras tú. Los estados de cuenta importados antes siguen en la tarjeta, donde puedes descargar el PDF guardado o revertir la importación.
 
 La app sola basta para planear la quincena. Un agente es opcional y entra al mismo registro desde Configuración → Conexiones (`/settings/connections`, `POST /api/mcp`). Detalle en [`docs/mcp-connector.md`](docs/mcp-connector.md).
 
@@ -305,7 +305,7 @@ Lo que puede moverse: ticker de montos en héroes, pestañas con indicador, pull
 src/app/            # páginas y route handlers
 src/components/     # UI
 src/lib/finance/    # dominio: gastos, tarjetas, préstamos, liquidez
-src/lib/server/     # contexto de dueño e importación de estados
+src/lib/server/     # contexto de dueño y reversión de estados importados
 src/schemas/        # Zod por recurso
 prisma/             # schema, migraciones, seed
 ```
@@ -365,4 +365,4 @@ MIT. Ver [`LICENSE`](./LICENSE).
 
 [Live demo](https://micasa-three.vercel.app) · [Design system](./DESIGN.md) · [Changelog](./CHANGELOG.md)
 
-The screenshots above are the fictional house **Hogar** (desktop and mobile, dark and light). Sections follow the glossary: Panel, Billeteras, Análisis (Proyección / Deudas / Simular compra), Préstamos, Metas, and Operaciones. A record in Operaciones is a movimiento. Also included: “toca pagar” on a fortnight that is not today, shared houses, and an installable PWA. On a card, Más → Estado de cuenta opens Importar estado de cuenta: upload a PDF, review the movimientos, and confirm. There is no bank connection. The app on its own is enough. An agent is optional and, from Configuración → Conexiones (`/settings/connections`), reads the same records. Setup, stack, and license are in the Spanish sections above.
+The screenshots above are the fictional house **Hogar** (desktop and mobile, dark and light). Sections follow the glossary: Panel, Billeteras, Análisis (Proyección / Deudas / Simular compra), Préstamos, Metas, and Operaciones. A record in Operaciones is a movimiento. Also included: “toca pagar” on a fortnight that is not today, shared houses, and an installable PWA. There is no bank connection and no file import: you record purchases and payments yourself. The app on its own is enough. An agent is optional and, from Configuración → Conexiones (`/settings/connections`), reads the same records. Setup, stack, and license are in the Spanish sections above.

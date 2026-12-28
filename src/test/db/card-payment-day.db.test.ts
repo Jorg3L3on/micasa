@@ -1,26 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DB_URL, closeTestPool } from './db-test-utils'
 
-// Only the PDF text layer is replaced: the real parser and import run.
-vi.mock('@/lib/server/credit-card-statement/parse-ca-departamental-statement', async (original) => ({
-  ...(await original<object>()),
-  extractCaDepartamentalStatementText: async (buffer: Buffer) => buffer.toString('utf8'),
-}))
-
-const STATEMENT = [
-  'TARJETA C&A BRADESCARD',
-  'Fecha de Corte: 10/MAR/26',
-  'Fecha Límite de Pago: 03/ABR/26',
-  'PERÍODO: 11/FEB/26 - 10/MAR/26',
-  'TARJETA TITULAR NO. 1234567890123456',
-  '20/02 COMPRA ROPA $ 1,200.10',
-  '01/03 PAGO RECIBIDO $ 100.00',
-  'TOTAL:',
-].join('\n')
-
 /**
- * An import stores a payment at 00:00 of its day and a payment made by hand at
+ * An import stored a payment at 00:00 of its day and a payment made by hand at
  * 06:00. Both must show the day they were made: the 1st, not the last day of the
  * month before.
  */
@@ -34,9 +17,7 @@ describe.skipIf(!DB_URL)('the day of a card payment (DB)', () => {
     prisma = (await import('@/lib/prisma')).default
     cards = await import('@/lib/finance/credit-card.service')
     const { runWithAuditActor } = await import('@/lib/server/audit/audit-context')
-    const { importStatementPdf } = await import(
-      '@/lib/server/credit-card-statement/statement-import.service'
-    )
+    const { writeStatementImport } = await import('./statement-import-fixture')
     const { startOfCalendarDay } = await import('@/lib/calendar-dates')
 
     await runWithAuditActor({ source: 'SYSTEM', label: 'test' }, async () => {
@@ -49,25 +30,20 @@ describe.skipIf(!DB_URL)('the day of a card payment (DB)', () => {
           data: { name: 'C&A', type: 'CREDIT_CARD', amount: 600, credit_limit: 90000, cutoff_day: 10, due_day: 3, user_id: user.id },
         })
       ).id
-      await importStatementPdf('CA_DEPARTAMENTAL', {
-        buffer: Buffer.from(STATEMENT),
-        fileName: 'estado.pdf',
-        mimeType: 'application/pdf',
-        storeFile: false,
-        creditCardWalletId: cardId,
-        ownerType: 'user',
-        ownerId: user.id,
-        ownerFilter: owner,
-        categoryId: null,
-        skipDuplicates: false,
-        createdByUserId: user.id,
+      await writeStatementImport({
+        userId: user.id,
+        cardId,
+        lines: [
+          { day: '2026-02-20', text: 'COMPRA ROPA', amount: 1200.1 },
+          { day: '2026-03-01', text: 'PAGO RECIBIDO', amount: 100, kind: 'payment' },
+        ],
       })
       await cards.createCreditCardPayment(cardId, owner, {
         mode: 'external',
         amount: 50,
         paid_at: '2026-03-01',
       })
-      // What the import writes for an MSI line due on the 1st.
+      // What the import wrote for an MSI line due on the 1st.
       await prisma.creditCardScheduledPayment.create({
         data: { credit_card_wallet_id: cardId, user_id: user.id, amount: 75, due_date: startOfCalendarDay('2026-03-01') },
       })

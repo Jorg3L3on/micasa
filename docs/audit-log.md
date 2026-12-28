@@ -32,9 +32,8 @@ Outside production an audited write with no actor throws `AuditActorMissingError
 in production it is written as missing-actor and logs `audit.actor_missing`.
 
 Batches: rows of one request share `batch_id`; `setAuditLabel()` names the batch
-(statement import, rollback, onboarding, create-month, regenerate-from-templates).
-The wallet CSV import writes one `Wallet` row per file, with the balance before and
-after the whole file; every expense and income it creates still has its own row.
+(statement import rollback, onboarding, create-month, regenerate-from-templates).
+Statement and wallet CSV imports no longer exist; the rows they wrote stay in the log.
 
 ## Adding or changing a model
 
@@ -47,7 +46,7 @@ after the whole file; every expense and income it creates still has its own row.
   list, a mutating route opens no actor scope, `$executeRaw` runs outside a
   transaction, or the actor setting is set at session level.
 - `npm run test:db` (DATABASE_URL must be a local Postgres) checks that the installed
-  triggers equal the generated list, plus the trigger, layer, import and read tests.
+  triggers equal the generated list, plus the trigger, layer, import rollback and read tests.
 
 Data migrations that change audited tables should begin with
 `SELECT set_config('micasa.audit_actor', '{"v":1,"source":"SYSTEM","label":"migration"}', true);`

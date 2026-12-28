@@ -54,7 +54,7 @@ Isolation is application-layer only (`getOwnerContext` + `ownerFilter` / equival
 | `/api/credit-cards/[id]/payments/[paymentId]` | DELETE | yes | ownerFilter | ok | |
 | `/api/credit-cards/[id]/purchase` | POST | yes | ownerFilter | ok | |
 | `/api/credit-cards/[id]/statement` | GET | yes | ownerFilter | ok | |
-| `/api/credit-cards/[id]/statement-imports` | GET, POST | yes | ownerFilter | ok | |
+| `/api/credit-cards/[id]/statement-imports` | GET | yes | ownerFilter | ok | |
 | `/api/credit-cards/[id]/statement-imports/[importId]` | DELETE | yes | ownerFilter | ok | |
 | `/api/credit-cards/[id]/statement-imports/[importId]/file` | GET | yes | ownerFilter | ok | |
 | `/api/credit-cards/installment-projection` | GET | yes | ownerFilter | ok | |
@@ -90,7 +90,6 @@ Isolation is application-layer only (`getOwnerContext` + `ownerFilter` / equival
 | `/api/transfers` | GET, POST | yes | ownerFilter | ok | |
 | `/api/wallets` | GET, POST, PUT, DELETE, PATCH | yes | `*ForOwner` | ok | |
 | `/api/wallets/[id]` | GET | yes | findFirst + ownerFilter | ok | |
-| `/api/wallets/[id]/import` | POST | yes | ownerFilter | ok | |
 | `/api/wallets/[id]/incomes` | POST | yes | ownerFilter | ok | |
 | `/api/wallets/[id]/movements` | GET | yes | ownerFilter | ok | |
 | `/api/wallets/due-payments` | GET | yes | ownerFilter | ok | |
