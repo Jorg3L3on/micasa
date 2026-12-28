@@ -469,6 +469,7 @@ export const collectMsiProjectionData = async (
         amount: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        installments_settled_at: true,
       },
     });
     const purchases = Array.isArray(purchasesRaw) ? purchasesRaw : [];

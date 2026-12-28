@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
               description: true,
               credit_installment_current: true,
               credit_installment_total: true,
+              installments_settled_at: true,
             },
           });
 

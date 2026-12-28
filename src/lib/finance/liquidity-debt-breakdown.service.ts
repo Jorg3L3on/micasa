@@ -75,6 +75,7 @@ export const getLiquidityDebtBreakdown = async (
         created_at: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        installments_settled_at: true,
       },
     }),
     prisma.creditCardInstallmentPlan.findMany({

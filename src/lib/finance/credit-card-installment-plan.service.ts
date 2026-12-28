@@ -4,6 +4,7 @@ import { ownerMonthKey, requestMemo } from '@/lib/server/request-memo';
 import { PaymentMethodType, type Prisma } from '@/generated/prisma/client';
 import {
   formatCalendarDate,
+  parseCalendarDate,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
@@ -438,14 +439,18 @@ export async function updateInstallmentPlan(
         payments: {
           create: generated.map((payment) => {
             const previous = existingBySequence.get(payment.sequence);
+            // Its statement still counts it, so an edit does not move it.
+            const settled =
+              payment.status === 'PAID' && previous?.settled_at ? previous : null;
             return {
               sequence: payment.sequence,
-              due_date: payment.dueDate,
-              amount: payment.amount,
+              due_date: settled?.due_date ?? payment.dueDate,
+              amount: settled?.amount ?? payment.amount,
               status: payment.status,
               ...(payment.status === 'PAID'
                 ? {
                     paid_at: previous?.paid_at ?? new Date(),
+                    settled_at: previous?.settled_at ?? null,
                     ...(previous?.credit_card_payment_id != null
                       ? {
                           credit_card_payment_id:
@@ -507,6 +512,7 @@ export async function deleteInstallmentPlan(
 
 /**
  * A plan paid off early: every pending cuota is paid and the plan is complete.
+ * Past statements keep the ones that were theirs (`settled_at`).
  * The card's debt does not change here; the payment that covered it lowers it.
  */
 export async function settleInstallmentPlan(
@@ -525,7 +531,11 @@ export async function settleInstallmentPlan(
   const plan = await prisma.$transaction(async (tx) => {
     await tx.creditCardInstallmentPlanPayment.updateMany({
       where: { plan_id: planId, status: 'SCHEDULED' },
-      data: { status: 'PAID', paid_at: new Date() },
+      data: {
+        status: 'PAID',
+        paid_at: new Date(),
+        settled_at: parseCalendarDate(todayCalendarDate()),
+      },
     });
     return tx.creditCardInstallmentPlan.update({
       where: { id: planId },

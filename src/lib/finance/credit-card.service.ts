@@ -2,6 +2,8 @@ import {
   coerceToCalendarDate,
   coerceToCalendarDayStart,
   formatCalendarDate,
+  parseCalendarDate,
+  todayCalendarDate,
   wallClockDay,
 } from '@/lib/calendar-dates';
 import {
@@ -330,9 +332,9 @@ export async function createCreditCardPurchase(
 }
 
 /**
- * A purchase a meses paid off early: its last registered cuota becomes the last
- * one ("n of n"), so no reader asks for the rest. The card's debt does not
- * change: it never held the cuotas that were not charged.
+ * A purchase a meses paid off early: from today's statement on, no reader asks for
+ * its cuotas. Past statements keep theirs. The card's debt does not change: it
+ * never held the cuotas that were not charged.
  */
 export async function settleInstallmentPurchase(
   creditCardId: number,
@@ -348,15 +350,18 @@ export async function settleInstallmentPurchase(
       credit_installment_current: { not: null },
       credit_installment_total: { not: null },
     },
-    select: { id: true, credit_installment_total: true },
+    select: { id: true, installments_settled_at: true },
   });
   if (!expense) {
     throw new DomainError('P2025', 'Compra a meses no encontrada');
   }
   return prisma.expense.update({
     where: { id: expense.id },
-    data: { credit_installment_current: expense.credit_installment_total },
-    select: { id: true, credit_installment_current: true, credit_installment_total: true },
+    data: {
+      installments_settled_at:
+        expense.installments_settled_at ?? parseCalendarDate(todayCalendarDate()),
+    },
+    select: { id: true, installments_settled_at: true },
   });
 }
 

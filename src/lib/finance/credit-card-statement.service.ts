@@ -204,6 +204,7 @@ export async function getCreditCardStatementByOwner(
         created_at: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        installments_settled_at: true,
         category: { select: { name: true, icon: true } },
         fortnight: {
           select: { id: true, year: true, month: true, period: true },

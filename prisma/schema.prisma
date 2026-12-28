@@ -558,6 +558,8 @@ model Expense {
   /// Cuotas en meses (installment): cuota actual y total (ej. 11 de 15). Null = no aplica.
   credit_installment_current Int?
   credit_installment_total   Int?
+  /// Civil day the purchase a meses was marked as paid off. Statements already past that day keep their cuotas; later ones ask for none.
+  installments_settled_at    DateTime?
 
   house_id            Int?
   fortnight_id        Int
@@ -893,6 +895,8 @@ model CreditCardInstallmentPlanPayment {
   amount                 Decimal                                @db.Decimal(10, 2)
   status                 CreditCardInstallmentPlanPaymentStatus @default(SCHEDULED)
   paid_at                DateTime?
+  /// Civil day the plan was marked as paid off with this cuota pending. No card payment covered it: statements already past that day keep it.
+  settled_at             DateTime?
   credit_card_payment_id Int?                                   @unique
   created_at             DateTime                               @default(dbgenerated("timezone('America/Mexico_City'::text, now())")) @db.Timestamp(3)
   updated_at             DateTime                               @default(dbgenerated("timezone('America/Mexico_City'::text, now())")) @db.Timestamp(3)
