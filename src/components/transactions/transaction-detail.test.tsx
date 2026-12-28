@@ -13,12 +13,14 @@ const mocks = vi.hoisted(() => ({
   editIncome: vi.fn(),
   deleteIncome: vi.fn(),
   wallets: vi.fn(),
+  transfer: vi.fn(),
 }));
 vi.mock('@/lib/api/incomes', () => ({
   getIncomeDetail: mocks.income,
   editIncome: mocks.editIncome,
   deleteIncome: mocks.deleteIncome,
 }));
+vi.mock('@/lib/api/house-transfers', () => ({ getHouseTransfer: mocks.transfer }));
 vi.mock('@/lib/api/wallets', () => ({ getPaymentMethodOptions: mocks.wallets }));
 vi.mock('@/lib/api/client-fetch', () => ({
   clientFetchFromApi: vi.fn(async () => [{ id: 5, name: 'Sueldo', kind: 'INCOME' }]),
@@ -44,6 +46,7 @@ const row: TransactionsPageRow = {
   paymentMethod: 'Efectivo',
   type: 'expense',
   movesWallet: true,
+  transferId: null,
 };
 
 const onChanged = vi.fn();
@@ -75,7 +78,7 @@ describe('TransactionDetail', () => {
     const bbva = { id: 3, name: 'BBVA', type: 'DEBIT_CARD', amount: 1500, provider_icon_key: null };
     const detail = {
       id: 7, name: 'Nómina', amount: 500, date: '2026-12-18', categoryId: 5,
-      wallet: bbva, credited: true, lockedReason: null,
+      wallet: bbva, credited: true, lockedReason: null, transferId: null,
     };
     beforeEach(() => {
       vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -139,6 +142,18 @@ describe('TransactionDetail', () => {
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Eliminar' }).disabled).toBe(true);
     });
 
+    it.each(['Editar', 'Eliminar'])('%s on a locked transfer income leads to the transfer', async (action) => {
+      mocks.income.mockResolvedValue({ ...detail, lockedReason: 'Viene de una transferencia.', transferId: 4 });
+      mocks.transfer.mockRejectedValue(new Error('Transferencia cargada.'));
+      render(<Harness value={incomeRow} />);
+      press(action);
+      await ready('Ver la transferencia');
+      press('Ver la transferencia');
+      expect(await screen.findByText('Transferencia cargada.')).toBeTruthy();
+      expect(mocks.transfer).toHaveBeenCalledWith(4, mocks.context.context);
+      expect(mocks.deleteIncome).not.toHaveBeenCalled();
+    });
+
     it('saves only the fields that changed', async () => {
       mocks.editIncome.mockResolvedValue(undefined);
       render(<Harness value={incomeRow} />);
@@ -152,6 +167,13 @@ describe('TransactionDetail', () => {
       await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
       expect(mocks.editIncome).toHaveBeenCalledWith(7, { source: 'Aguinaldo' }, mocks.context.context);
     });
+  });
+
+  it('half of a house transfer opens the transfer, not the expense', async () => {
+    mocks.transfer.mockRejectedValue(new Error('Transferencia cargada.'));
+    render(<Harness value={{ ...row, transferId: 4 }} />);
+    expect(await screen.findByText('Transferencia cargada.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).toBeNull();
   });
 
   it('asks before deleting an expense, then reloads the list', async () => {

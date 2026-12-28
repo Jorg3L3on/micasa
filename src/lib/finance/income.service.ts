@@ -26,7 +26,7 @@ export const INCOME_OVERRIDE_LOCKED_MESSAGE =
   'Este monto es el ajuste manual de la quincena. Cámbialo en el Panel, en Modificar ingresos.';
 
 export const INCOME_TRANSFER_LOCKED_MESSAGE =
-  'Este ingreso viene de una transferencia de un miembro a la casa. No se puede modificar ni eliminar por separado.';
+  'Este ingreso viene de una transferencia de un miembro a la casa. No se puede modificar ni eliminar por separado: quien la hizo puede corregirla o deshacerla completa en Operaciones.';
 
 const INCOME_CHANGED_MESSAGE =
   'El ingreso cambió mientras lo tenías abierto. Vuelve a abrirlo e intenta de nuevo.';
@@ -245,6 +245,18 @@ export async function updateIncomeForOwner(input: UpdateIncomeForOwnerInput) {
   assertIncomeFundingWallet(walletForIncome);
 
   const updated = await prisma.$transaction(async (tx) => {
+    // Before the wallets, and only if the row is as it was read: two receipts at once credit one time.
+    const saved = await orChanged(
+      tx.income.update({
+        where: asRead(income),
+        data: {
+          amount: newAmount,
+          wallet_id: newWalletId,
+          wallet_credited: true,
+        },
+      }),
+    );
+
     if (!wasCredited && newWalletId != null) {
       await applyWalletAmountDelta(tx, newWalletId, newAmount);
     } else if (wasCredited && oldWalletId != null && newWalletId != null) {
@@ -263,14 +275,7 @@ export async function updateIncomeForOwner(input: UpdateIncomeForOwnerInput) {
       }
     }
 
-    return tx.income.update({
-      where: { id: input.id },
-      data: {
-        amount: newAmount,
-        wallet_id: newWalletId,
-        wallet_credited: true,
-      },
-    });
+    return saved;
   });
 
   const wallet = await prisma.wallet.findUnique({
@@ -311,7 +316,7 @@ const isCredited = (income: { wallet_credited: boolean | null; wallet_id: number
  * The write only matches the row as it was read. Two edits at once would
  * otherwise both move the wallet from the same starting amount.
  */
-const asRead = (income: {
+export const asRead = (income: {
   id: number;
   amount: Prisma.Decimal;
   wallet_id: number | null;
@@ -323,7 +328,7 @@ const asRead = (income: {
   wallet_credited: income.wallet_credited,
 });
 
-const orChanged = async <T>(write: Promise<T>): Promise<T> => {
+export const orChanged = async <T>(write: Promise<T>): Promise<T> => {
   try {
     return await write;
   } catch (error) {
@@ -364,6 +369,7 @@ export async function getIncomeDetailForOwner(
     wallet: income.wallet ? { ...income.wallet, amount: Number(income.wallet.amount) } : null,
     credited: isCredited(income),
     lockedReason: incomeLockReason(income),
+    transferId: income.transferAsHouse?.id ?? null,
   };
 }
 

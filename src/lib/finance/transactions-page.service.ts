@@ -172,6 +172,7 @@ const matchingRowsSql = (owner: OwnerFilter, query: TransactionsPageQuery) => {
 };
 
 type PageSqlRow = {
+  transfer_id: number | null;
   moves_wallet: boolean;
   total: number;
   kind: number | null;
@@ -212,6 +213,7 @@ const queryTransactions = async (
     SELECT t.total, page.tx_kind AS kind, page.tx_id AS id, to_char(page.tx_day, 'YYYY-MM-DD') AS date,
            CASE WHEN page.tx_kind = 0 THEN e.description ELSE ${INCOME_NAME} END AS description, coalesce(e.amount, i.amount) AS amount,
            coalesce(e.wallet_debited AND e.wallet_id IS NOT NULL, false) AS moves_wallet,
+           coalesce(et.id, itr.id) AS transfer_id,
            c.name AS category, c.icon AS category_icon,
            CASE WHEN page.tx_kind = 0 THEN ${EXPENSE_METHOD} ELSE ${INCOME_METHOD} END AS payment_method
       FROM (SELECT count(*)::int AS total FROM tx) t
@@ -221,6 +223,8 @@ const queryTransactions = async (
       ${EXPENSE_METHOD_JOIN}
       LEFT JOIN "Income" i ON page.tx_kind = 1 AND i.id = page.tx_id
       ${INCOME_METHOD_JOIN}
+      LEFT JOIN "Transfer" et ON et.user_expense_id = e.id
+      LEFT JOIN "Transfer" itr ON itr.house_income_id = i.id
      ORDER BY ${orderSql(query)}`;
 
   return {
@@ -237,6 +241,7 @@ const queryTransactions = async (
         paymentMethod: row.payment_method,
         type: row.kind === 0 ? 'expense' : 'income',
         movesWallet: row.moves_wallet,
+        transferId: row.transfer_id,
       })),
   };
 };

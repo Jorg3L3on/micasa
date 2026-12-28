@@ -14,6 +14,7 @@ import {
 } from '@/lib/finance/category.service';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import {
+  asRead,
   assertIncomeFundingWallet,
   assertTransferIncomeKept,
   deleteIncomeForOwner,
@@ -21,6 +22,7 @@ import {
   IncomeServiceError,
   isIncomeReceived,
   LINKED_TRANSFER,
+  orChanged,
   resolveIncomeWalletId,
 } from '@/lib/finance/income.service';
 
@@ -221,6 +223,19 @@ export async function PUT(request: NextRequest) {
       assertIncomeFundingWallet(fundingWallet);
 
       const updated = await prisma.$transaction(async (tx) => {
+        // Before the wallets, and only if the row is as it was read: two receipts at once credit one time.
+        const saved = await orChanged(
+          tx.income.update({
+            where: asRead(income),
+            data: {
+              amount: newAmount,
+              wallet_id: newWalletId,
+              wallet_credited: true,
+              category_id: nextCategoryId,
+            },
+          }),
+        );
+
         if (!wasCredited && newWalletId != null) {
           await applyWalletAmountDelta(tx, newWalletId, newAmount);
         } else if (wasCredited && oldWalletId != null && newWalletId != null) {
@@ -237,15 +252,7 @@ export async function PUT(request: NextRequest) {
           }
         }
 
-        return tx.income.update({
-          where: { id },
-          data: {
-            amount: newAmount,
-            wallet_id: newWalletId,
-            wallet_credited: true,
-            category_id: nextCategoryId,
-          },
-        });
+        return saved;
       });
 
       return NextResponse.json(serializeIncome(updated), { status: 200 });

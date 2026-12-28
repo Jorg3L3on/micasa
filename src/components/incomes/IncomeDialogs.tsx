@@ -15,6 +15,7 @@ import {
   OverlayHint,
 } from '@/components/overlay/overlay-form';
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
+import { HouseTransferDialogs } from '@/components/transfers/HouseTransferDialogs';
 import { Button } from '@/components/ui/button';
 import { Form, FormField } from '@/components/ui/form';
 import { useFinanceContext } from '@/context/finance-context';
@@ -93,6 +94,9 @@ export const IncomeDialogs = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** The transfer behind a locked income, once the person asks to see it. */
+  const [shownTransferId, setShownTransferId] = useState<number | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
   const form = useForm<EditIncomeFormValues>({
     resolver: zodResolver(editIncomeFormSchema),
     defaultValues: { name: '', amount: 0, date: '', walletId: 0, categoryId: 0 },
@@ -148,7 +152,14 @@ export const IncomeDialogs = ({
 
   const income = loaded?.income ?? null;
   const locked = income?.lockedReason ?? null;
+  const transferId = income?.transferId ?? null;
   const isSaving = form.formState.isSubmitting;
+
+  const showTransfer = () => {
+    setShownTransferId(transferId);
+    setTransferOpen(true);
+    onStepChange(null);
+  };
 
   const goTo = (next: IncomeDialogStep | null) => {
     setError(null);
@@ -247,9 +258,9 @@ export const IncomeDialogs = ({
                 <Button
                   type="button"
                   className={OVERLAY_PRIMARY_BUTTON_CLASS}
-                  onClick={() => goTo(null)}
+                  onClick={transferId != null ? showTransfer : () => goTo(null)}
                 >
-                  Entendido
+                  {transferId != null ? 'Ver la transferencia' : 'Entendido'}
                 </Button>
               ) : (
                 <>
@@ -286,7 +297,7 @@ export const IncomeDialogs = ({
         onOpenChange={(open) => {
           if (!open) goTo(null);
         }}
-        onConfirm={loadError ? retry : handleDelete}
+        onConfirm={loadError ? retry : transferId != null ? showTransfer : handleDelete}
         title="Eliminar ingreso"
         description={
           locked ??
@@ -298,11 +309,22 @@ export const IncomeDialogs = ({
         }
         itemName={income ? `${income.name} · ${formatCurrency(income.amount)}` : undefined}
         error={error ?? loadError}
-        confirmLabel={loadError ? 'Reintentar' : 'Eliminar'}
+        confirmLabel={
+          loadError ? 'Reintentar' : transferId != null ? 'Ver la transferencia' : 'Eliminar'
+        }
         loadingLabel={loadError ? 'Cargando…' : undefined}
-        tone={loadError ? 'default' : 'destructive'}
-        confirmDisabled={locked != null || (income == null && loadError == null)}
+        tone={loadError || transferId != null ? 'default' : 'destructive'}
+        confirmDisabled={(locked != null && transferId == null) || (income == null && loadError == null)}
       />
+
+      {shownTransferId != null ? (
+        <HouseTransferDialogs
+          transferId={shownTransferId}
+          open={step == null && transferOpen}
+          onClose={() => setTransferOpen(false)}
+          onChanged={onChanged}
+        />
+      ) : null}
     </>
   );
 };

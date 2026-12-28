@@ -17,6 +17,8 @@ export type TransactionsPageRow = Pick<
   type: 'income' | 'expense';
   /** Deleting this expense gives its amount back to its wallet. */
   movesWallet: boolean;
+  /** Set on both halves of a member-to-house transfer: they are corrected and undone together. */
+  transferId: number | null;
 };
 
 export type TransactionsPage = {
