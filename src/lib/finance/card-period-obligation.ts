@@ -421,6 +421,28 @@ const statementSource = (
 ): boolean =>
   source === 'import' || source === 'ledger' || source === 'projection';
 
+/**
+ * Obligation inputs for a statement figure that is already net of payments.
+ * With dated cuotas the resolver subtracts the payments itself, so they go back
+ * in here, and the saved minimum does not replace a known figure.
+ */
+export const statementFigureInput = (input: {
+  source: CardObligationAmountSource | undefined;
+  /** Net of `paymentsApplied`. */
+  payoff: number | null;
+  paymentsApplied: number;
+}): Pick<
+  ResolveCardPeriodObligationInput,
+  'statementPayoff' | 'scheduledAmount' | 'minimumPayment'
+> =>
+  input.source === 'scheduled_calendar'
+    ? {
+        statementPayoff: null,
+        scheduledAmount: (input.payoff ?? 0) + input.paymentsApplied,
+        minimumPayment: null,
+      }
+    : { statementPayoff: input.payoff };
+
 /** Read model used by planner rows, liquidity, and MCP. */
 export const dueItemToPeriodObligation = (
   item: DueItemObligationSource,
@@ -430,9 +452,9 @@ export const dueItemToPeriodObligation = (
   const fortnightPaid = item.paymentsAppliedToFortnight ?? 0;
   const paymentsApplied = Math.max(statementPaid, fortnightPaid);
   const knownStatement = statementSource(source);
-  const statementPayoff =
+  const payoff =
     source === 'scheduled_calendar'
-      ? null
+      ? (item.nextDuePayment ?? 0)
       : item.statementPayoff !== undefined
         ? item.statementPayoff
         : knownStatement
@@ -442,17 +464,14 @@ export const dueItemToPeriodObligation = (
   return resolveCardPeriodObligation({
     outstandingBalance: item.outstandingBalance ?? 0,
     dueInPeriod: true,
-    statementPayoff,
+    minimumPayment: item.minimumPayment ?? null,
+    ...statementFigureInput({ source, payoff, paymentsApplied: statementPaid }),
     statementIsEstimate:
       source === 'ledger' ||
       source === 'projection' ||
       item.isEstimate === true,
-    minimumPayment:
-      source === 'scheduled_calendar' ? null : (item.minimumPayment ?? null),
     msiInstallmentDue:
       source === 'scheduled_calendar' ? null : (item.msiInstallmentDue ?? null),
-    scheduledAmount:
-      source === 'scheduled_calendar' ? (item.nextDuePayment ?? 0) : null,
     plannedOverride: item.plannedPayment ?? null,
     explicitZero: item.declaredZero === true,
     hasStatementImport:

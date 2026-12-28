@@ -317,8 +317,12 @@ export type DuePaymentItem = {
   /** Pagos registrados en esta quincena (via gasto vinculado). */
   paymentsAppliedToFortnight?: number;
   statementDueDate: string;
-  /** Fecha de vencimiento del corte (desde servidor). */
+  /** Fecha a mostrar: la del corte, o la de su primera cuota con fecha. */
   visibleDueDate?: string;
+  /** Día de la primera cuota pendiente del corte, si no es posterior a sus cargos. */
+  cuotaDueDate?: string;
+  /** Cuotas de planes MSI de este corte aún pendientes. Ya van en el monto. */
+  installmentPlanDue?: number;
   /** Monto objetivo de la quincena (plan o pago del corte). */
   targetAmount?: number;
   /** Deuda total de la tarjeta (utilización). No es el pago del corte. */
@@ -414,6 +418,12 @@ export type LiquidityProjectionObligationItem = {
   last_statement_balance: number;
   payments_applied_to_statement: number;
   next_due_payment: number;
+  /** Part of `next_due_payment` that is cuotas, not registered charges. */
+  cuotas_due?: number;
+  /** Part of `cuotas_due` that also has its own debt track (MSI purchases and plans). */
+  tracked_cuotas_due?: number;
+  /** Pending installment plan cuotas of the statement, inside its amount. */
+  plan_cuotas_due?: number;
   /** Issuer minimum. Statement minimum wins; else the persisted capture. Null if neither. */
   minimum_payment?: number | null;
   /** Annual APR as a fraction. Null when the card has no stored rate. */
@@ -653,6 +663,10 @@ export type CreditCardStatementResponse = {
   current_cycle_end: string;
   outstanding_balance: number;
   last_statement_balance: number;
+  /** Cuotas MSI de este corte que nadie registró como gasto. */
+  projected_installments_total?: number;
+  /** Cuotas del calendario y de planes MSI de este corte, antes de pagos. */
+  dated_installments_total?: number;
   imported_statement_total: number | null;
   payments_since_last_cutoff: number;
   payments_applied_to_statement: number;

@@ -127,7 +127,9 @@ export const loadSimulationBaseline = async (
       const amount = o.next_due_payment;
       if (o.source === 'credit_card_statement') {
         const list = statementByCard.get(o.wallet_id) ?? [];
-        list.push({ date, amount });
+        // Usual spending is the charges; a cycle with only cuotas still gets it.
+        const charges = amount - (o.cuotas_due ?? 0);
+        if (charges > 0) list.push({ date, amount: charges });
         statementByCard.set(o.wallet_id, list);
         projected.push({ date, amount, kind: 'card', name: `Pago ${o.wallet_name}`, walletName: o.wallet_name, estimated: true });
       } else if (o.source === 'loan_payment') {

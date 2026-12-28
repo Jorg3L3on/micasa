@@ -227,7 +227,7 @@ export const toLiquidityPanel = (
               due_date: milestone.due_date,
               wallet_id: obligation.wallet_id,
               wallet_name: obligation.wallet_name,
-              amount: obligation.next_due_payment,
+              amount: obligation.next_due_payment - (obligation.tracked_cuotas_due ?? 0),
             })),
         ),
       tracks: projection.projection_tracks

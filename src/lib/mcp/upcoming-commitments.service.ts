@@ -86,15 +86,20 @@ const sumMsiByWalletDate = (
   return totals;
 };
 
+/** Day of the row, inside its month: 30 jun is already the first quincena of july. */
+const commitmentDate = (payment: DuePaymentItem, monthPrefix: string): string =>
+  payment.visibleDueDate?.startsWith(monthPrefix)
+    ? payment.visibleDueDate
+    : payment.statementDueDate;
+
 const leftoverRevolvingFromCardDue = (
   payment: DuePaymentItem,
   msiOnDate: number,
 ): number =>
   splitAggregatedDueAndInstallment({
     aggregatedDue: getEffectiveCardPaymentAmount(payment),
-    installmentDue: msiOnDate,
-    aggregatedExcludesInstallment:
-      payment.obligationAmountSource === 'scheduled_calendar',
+    // The statement's own plan cuotas, whatever their day; each has its row.
+    installmentDue: payment.installmentPlanDue ?? msiOnDate,
   }).revolvingLeftover;
 
 const monthsInRange = (
@@ -184,7 +189,7 @@ const collectPlannerSuppressedRevolvingKeysForMonth = async (
   const suppressed = new Set<string>();
 
   for (const payment of [...cardDue.first, ...cardDue.second]) {
-    const date = payment.visibleDueDate ?? payment.statementDueDate;
+    const date = commitmentDate(payment, monthPrefix);
     if (!date.startsWith(monthPrefix)) continue;
 
     const msiOnDate =
@@ -192,6 +197,10 @@ const collectPlannerSuppressedRevolvingKeysForMonth = async (
     const leftover = leftoverRevolvingFromCardDue(payment, msiOnDate);
     if (!isUnpaidCardPlannerRow(payment) || leftover <= 0) {
       suppressed.add(cardDueKey(payment.walletId, date));
+    }
+    // Shown on a cuota's day: the projection has the same statement on its due date.
+    if (date !== payment.statementDueDate) {
+      suppressed.add(cardDueKey(payment.walletId, payment.statementDueDate));
     }
   }
 
@@ -253,7 +262,7 @@ const collectProjectedRevolvingFromLiquidity = async (
       const msiOnDate = msiByWalletDate.get(key) ?? 0;
       const leftover = splitAggregatedDueAndInstallment({
         aggregatedDue: obligation.next_due_payment,
-        installmentDue: msiOnDate,
+        installmentDue: obligation.plan_cuotas_due ?? msiOnDate,
       }).revolvingLeftover;
       if (leftover <= 0) continue;
 
@@ -332,7 +341,7 @@ export async function listUpcomingCommitmentsForMonth(
   }
 
   for (const payment of [...cardDue.first, ...cardDue.second]) {
-    const date = payment.visibleDueDate ?? payment.statementDueDate;
+    const date = commitmentDate(payment, monthPrefix);
     if (!date.startsWith(monthPrefix)) continue;
 
     const obligation =
