@@ -398,7 +398,7 @@ export default function FortnightColumn({
       const createdExpenses = result.expensesCreated.count;
       const createdIncomes = result.incomeCreated.count;
       if (createdExpenses === 0 && createdIncomes === 0) {
-        toast('Regeneración completada: no se encontraron plantillas aplicables.', {
+        toast('No hay movimientos de plantillas por agregar.', {
           id: loadingToastId,
         });
       } else {

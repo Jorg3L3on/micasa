@@ -34,7 +34,7 @@ export function registerFortnightTools(server: McpServer) {
     name: 'regenerate_from_templates',
     title: 'Regenerar quincena desde plantillas',
     description:
-      'Elimina los gastos e ingresos generados por plantillas en la quincena y los vuelve a expandir, como Regenerar en Panel financiero. Requiere confirm: true.',
+      'Agrega a la quincena los gastos e ingresos de plantillas que falten, como Regenerar en Panel financiero. No borra ni modifica movimientos existentes. Requiere confirm: true.',
     scope: 'write',
     annotations: { destructiveHint: true, idempotentHint: true },
     confirm: true,
