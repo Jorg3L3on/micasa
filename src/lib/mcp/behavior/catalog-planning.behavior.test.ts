@@ -105,6 +105,11 @@ const db = vi.hoisted(() => {
       for (const item of data) rows[table].push({ ...item, id: nextId[table]++ } as Row);
       return { count: data.length };
     },
+    createManyAndReturn: async ({ data }: { data: Record<string, unknown>[] }) => {
+      const created = data.map((item) => ({ ...item, id: nextId[table]++ }) as Row);
+      rows[table].push(...created);
+      return created.map((row) => ({ ...row }));
+    },
     update: async ({ where, data, include }: Args) => {
       const found = rows[table].find((r) => matches(r, where));
       if (!found) throw new Error(`${table} not found`);
@@ -126,10 +131,13 @@ const db = vi.hoisted(() => {
   const client: Record<string, unknown> = {
     houseMember: { findFirst: async () => null },
     agentConnectionAllowedContext: { findMany: async () => [] },
+    auditLog: { findMany: async () => [] },
+    budgetPeriodSnapshot: { createManyAndReturn: async () => [] },
+    budgetPeriodSnapshotAllocation: { createMany: async () => ({ count: 0 }) },
   };
   for (const table of TABLES) client[table] = model(table);
   client.$transaction = async (fn: (tx: unknown) => unknown) => fn(client);
-  client.$queryRaw = async () => []; // row lock on the fortnight
+  client.$queryRaw = async () => []; // row locks
 
   const reset = () => {
     for (const table of TABLES) {
