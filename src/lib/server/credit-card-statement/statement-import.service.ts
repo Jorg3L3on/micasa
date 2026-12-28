@@ -634,8 +634,8 @@ async function runImport(
       });
 
       const delta = getPaidExpenseWalletDelta(walletSnapshot.type, mov.amount);
-      rowsDelta += delta;
       if (commitOptions.adjust_wallet_debt) {
+        rowsDelta += delta;
         walletDeltaAccumulated += delta;
         runningWalletAmount += delta;
       }

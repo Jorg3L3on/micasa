@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { OwnerFilter } from '@/lib/server/get-owner-context'
 import type { StatementImportCommitOptions } from '@/lib/server/credit-card-statement/statement-import.service'
 import { DB_URL, closeTestPool } from './db-test-utils'
 
@@ -30,6 +31,7 @@ describe.skipIf(!DB_URL)('undoing a statement import puts the debt back (DB)', (
   let prisma: typeof import('@/lib/prisma').default
   let audit: typeof import('@/lib/server/audit/audit-context')
   let service: typeof import('@/lib/server/credit-card-statement/statement-import.service')
+  let expenses: typeof import('@/lib/finance/expense.service')
   let rollback: typeof import('@/lib/server/credit-card-statement/rollback-statement-import.service')
 
   const asSystem = <T>(fn: () => Promise<T>) =>
@@ -81,6 +83,7 @@ describe.skipIf(!DB_URL)('undoing a statement import puts the debt back (DB)', (
     prisma = (await import('@/lib/prisma')).default
     audit = await import('@/lib/server/audit/audit-context')
     service = await import('@/lib/server/credit-card-statement/statement-import.service')
+    expenses = await import('@/lib/finance/expense.service')
     rollback = await import('@/lib/server/credit-card-statement/rollback-statement-import.service')
   })
   afterAll(closeTestPool)
@@ -105,6 +108,49 @@ describe.skipIf(!DB_URL)('undoing a statement import puts the debt back (DB)', (
     const card = await newCard()
     const id = await importText(card, statement(WITH_PAYMENT, '1,208.30'), { adjust_wallet_debt: false })
     expect(await debt(card)).toBe('600.00')
+    await undo(card, id)
+    expect(await debt(card)).toBe('600.00')
+  })
+
+  describe('a purchase of an import that did not adjust the debt, changed by hand before the undo', () => {
+    const changes = {
+      deleted: (id: number, ownerFilter: OwnerFilter) => expenses.deleteExpense({ id, ownerFilter }),
+      'marked unpaid': (id: number, ownerFilter: OwnerFilter) =>
+        expenses.toggleExpensePaid({ id, paid: false, ownerFilter }),
+      'lowered to 1000.00': (id: number, ownerFilter: OwnerFilter) =>
+        expenses.updateExpense({ id, amount: 1000, ownerFilter }),
+    }
+    it.each(Object.entries(changes))('%s: the debt never moves', async (_label, change) => {
+      const card = await newCard()
+      const id = await importText(card, statement(MARCH, '1,208.30'), { adjust_wallet_debt: false })
+      const clothes = await prisma.expense.findFirstOrThrow({ where: { statement_import_id: id, amount: '1200.10' } })
+      await asSystem<unknown>(() => change(clothes.id, { user_id: card.userId, house_id: null }))
+      expect(await debt(card)).toBe('600.00')
+      await undo(card, id)
+      expect(await debt(card)).toBe('600.00')
+    })
+
+    it('paid again with discount: the undo takes back only that purchase', async () => {
+      const card = await newCard()
+      const ownerFilter = { user_id: card.userId, house_id: null }
+      const id = await importText(card, statement(MARCH, '1,208.30'), { adjust_wallet_debt: false })
+      const clothes = await prisma.expense.findFirstOrThrow({ where: { statement_import_id: id, amount: '1200.10' } })
+      await asSystem(() => expenses.toggleExpensePaid({ id: clothes.id, paid: false, ownerFilter }))
+      await asSystem(() => expenses.toggleExpensePaid({ id: clothes.id, paid: true, ownerFilter }))
+      expect(await debt(card)).toBe('1800.10')
+      await undo(card, id)
+      expect(await debt(card)).toBe('600.00')
+    })
+  })
+
+  // Before `wallet_debited` those rows counted as discounted and the adjustment cancelled them.
+  it('leaves the debt alone when undoing an unadjusted import made before wallet_debited', async () => {
+    const card = await newCard()
+    const id = await importText(card, statement(MARCH, '1,208.30'), { adjust_wallet_debt: false })
+    await asSystem(async () => {
+      await prisma.expense.updateMany({ where: { statement_import_id: id }, data: { wallet_debited: true } })
+      await prisma.creditCardStatementImport.update({ where: { id }, data: { debt_adjustment: -1208.3 } })
+    })
     await undo(card, id)
     expect(await debt(card)).toBe('600.00')
   })
