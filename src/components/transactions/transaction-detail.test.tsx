@@ -30,6 +30,7 @@ const row: TransactionsPageRow = {
   categoryIcon: null,
   paymentMethod: 'Efectivo',
   type: 'expense',
+  movesWallet: true,
 };
 
 const onChanged = vi.fn();
@@ -73,6 +74,17 @@ describe('TransactionDetail', () => {
     press('Eliminar');
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(mocks.remove).toHaveBeenCalledWith(7, mocks.context.context);
+  });
+
+  it('says the balance changes only when deleting really moves it', async () => {
+    render(<Harness value={row} />);
+    press('Eliminar');
+    expect(await screen.findAllByText(/el saldo de su billetera se ajusta/)).not.toHaveLength(0);
+    cleanup();
+    render(<Harness value={{ ...row, movesWallet: false }} />);
+    press('Eliminar');
+    expect(await screen.findAllByText(/ningún saldo cambia/)).not.toHaveLength(0);
+    expect(screen.queryByText(/se ajusta/)).toBeNull();
   });
 
   it('keeps the confirm open with the reason when the server refuses', async () => {

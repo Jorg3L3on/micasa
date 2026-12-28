@@ -6,6 +6,7 @@ import {
   formatCalendarDate,
   isInDateRange,
   parseCalendarDate,
+  wallClockDay,
   wallClockDayRange,
 } from '@/lib/calendar-dates';
 import prisma from '@/lib/prisma';
@@ -476,7 +477,7 @@ export async function getCreditCardStatementByOwner(
     payment_history: payments.map((payment) => ({
       id: payment.id,
       amount: Number(payment.amount),
-      paid_at: toDateOnlyString(payment.paid_at),
+      paid_at: wallClockDay(payment.paid_at),
       note: payment.note ?? null,
       source_wallet_id: payment.source_wallet_id,
       source_wallet_name: payment.source_wallet?.name ?? 'Ya pagado',

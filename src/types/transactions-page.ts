@@ -12,7 +12,12 @@ export const TRANSACTIONS_WHOLE_MAX = 500;
 export type TransactionsPageRow = Pick<
   TransactionRow,
   'id' | 'date' | 'description' | 'category' | 'categoryIcon' | 'paymentMethod'
-> & { amount: number; type: 'income' | 'expense' };
+> & {
+  amount: number;
+  type: 'income' | 'expense';
+  /** Deleting this expense gives its amount back to its wallet. */
+  movesWallet: boolean;
+};
 
 export type TransactionsPage = {
   rows: TransactionsPageRow[];

@@ -2,6 +2,7 @@ import {
   coerceToCalendarDate,
   coerceToCalendarDayStart,
   formatCalendarDate,
+  wallClockDay,
 } from '@/lib/calendar-dates';
 import {
   CardBankChargeReason,
@@ -627,7 +628,7 @@ export async function createCreditCardPayment(
     // Settle the scheduled row / MSI cuota this payment covers in the same
     // transaction: a failed match rolls the payment back instead of leaving a
     // committed payment reported as an error.
-    const paidAtYmd = formatCalendarDate(payment.paid_at);
+    const paidAtYmd = wallClockDay(payment.paid_at);
     await coverScheduledPaymentForCardPayment(
       tx,
       creditCardWallet.id,
@@ -787,7 +788,7 @@ export async function listCreditCardPaymentsByOwner(
   return payments.map((payment) => ({
     id: payment.id,
     amount: Number(payment.amount),
-    paid_at: formatCalendarDate(payment.paid_at),
+    paid_at: wallClockDay(payment.paid_at),
     note: payment.note ?? null,
     source_wallet_id: payment.source_wallet_id,
     source_wallet_name: payment.source_wallet?.name ?? 'Ya pagado',

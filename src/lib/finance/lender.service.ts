@@ -718,6 +718,7 @@ export async function undoLenderPaymentForOwner(
           wallet_id: true,
           amount: true,
           is_paid: true,
+          wallet_debited: true,
           wallet: { select: { type: true } },
         },
       },
@@ -737,6 +738,7 @@ export async function undoLenderPaymentForOwner(
       );
       if (
         existing.expense.is_paid &&
+        existing.expense.wallet_debited !== false &&
         existing.expense.wallet_id != null &&
         existing.expense.wallet != null
       ) {

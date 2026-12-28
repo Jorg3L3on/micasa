@@ -4,6 +4,7 @@ import {
   parseCalendarDate,
   parseDateOnly,
   startOfCalendarDay,
+  wallClockDay,
 } from '@/lib/calendar-dates';
 import { formatLoanDueYmd } from '@/lib/finance/loan-schedule';
 import { toStoredPaymentPlanWrite } from '@/lib/finance/card-payment-plan-scope';
@@ -1071,7 +1072,7 @@ const computeLiquidityProjection = async (
         const scheduledForCycle = scheduledCardPayments.find(
           (payment) =>
             payment.credit_card_wallet_id === id &&
-            toUtcDateOnlyString(payment.due_date) === dueStr,
+            wallClockDay(payment.due_date) === dueStr,
         );
         const scheduledAmount =
           scheduledForCycle == null ? null : Number(scheduledForCycle.amount);

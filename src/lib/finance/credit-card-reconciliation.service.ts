@@ -11,7 +11,7 @@ import {
   type CardReconciliationRepairAction,
 } from '@/lib/finance/credit-card-reconciliation';
 import { isCreditWalletType } from '@/lib/finance/wallet-accounting';
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import { wallClockDay } from '@/lib/calendar-dates';
 
 const creditCardWalletTypes: PaymentMethodType[] = [
   PaymentMethodType.CREDIT_CARD,
@@ -208,7 +208,7 @@ export async function getCreditCardReconciliationReport(
     walletId: payment.credit_card_wallet_id,
     walletName: payment.credit_card_wallet.name,
     amount: Number(payment.amount),
-    paidAt: formatCalendarDate(payment.paid_at),
+    paidAt: wallClockDay(payment.paid_at),
     expenseId: payment.expense_id,
     expenseAmount:
       payment.expense != null ? Number(payment.expense.amount) : null,

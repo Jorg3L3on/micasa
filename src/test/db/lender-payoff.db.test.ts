@@ -120,6 +120,22 @@ describe.skipIf(!DB_URL)('lender payoff (DB)', () => {
       expect(await snapshot()).toEqual(before)
     }))
 
+  it('undo returns no money when the expense was paid again without the discount', () =>
+    asActor(async () => {
+      const { toggleExpensePaid } = await import('@/lib/finance/expense.service')
+      const before = await snapshot()
+      const result = await service.payoffLenderForOwner(lenderId, owner, {
+        mode: 'WALLET', paidAt: '2030-02-01', sourceWalletId: walletId, loans: [{ loanId: fridge, amount: 300 }],
+      })
+      const { id } = await prisma.expense.findFirstOrThrow({ where: owner })
+      await toggleExpensePaid({ id, paid: false, ownerFilter: owner })
+      await toggleExpensePaid({ id, paid: true, ownerFilter: owner, applyWalletDelta: false })
+      expect((await snapshot()).wallet).toBe('5000')
+
+      await service.undoLenderPaymentForOwner(lenderId, result.payment.id, owner)
+      expect(await snapshot()).toEqual(before)
+    }))
+
   it('keeps the amount of each loan when several close together', () =>
     asActor(async () => {
       const before = await snapshot()

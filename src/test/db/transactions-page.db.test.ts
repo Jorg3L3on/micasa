@@ -60,6 +60,7 @@ describe.skipIf(!DB_URL)('transactions page (DB)', () => {
             description: TEXTS[i % TEXTS.length]!,
             amount: ((i * 37) % 500) + 0.25,
             is_paid: i % 11 !== 0,
+            wallet_debited: i % 5 !== 0,
             payment_date: i % 4 === 0 ? null : at(i),
             created_at: at(i % 7),
             category_id: [a, b, null][i % 3],
@@ -143,6 +144,19 @@ describe.skipIf(!DB_URL)('transactions page (DB)', () => {
       expect(expected.length).toBeGreaterThan(0)
       sameRows(await allPages({ paymentMethod }), expected)
     }
+  })
+
+  it('marks the rows whose delete gives money back to a wallet', async () => {
+    const prisma = (await import('@/lib/prisma')).default
+    const debited = await prisma.expense.findMany({
+      where: { ...owner, is_paid: true, wallet_debited: true, wallet_id: { not: null } },
+      select: { id: true },
+    })
+    const rows = await allPages({})
+    const marked = rows.filter((row) => row.movesWallet)
+    expect(marked.every((row) => row.type === 'expense')).toBe(true)
+    expect(marked.map((row) => row.id).sort()).toEqual(debited.map((row) => row.id).sort())
+    expect(marked.length).toBeLessThan(rows.filter((row) => row.type === 'expense').length)
   })
 
   it('sorts numbers inside text as numbers, and money as money', async () => {

@@ -4,7 +4,7 @@
  */
 
 import type { Prisma } from '@/generated/prisma/client';
-import { formatCalendarDate, wallClockDayRange } from '@/lib/calendar-dates';
+import { wallClockDay, wallClockDayRange } from '@/lib/calendar-dates';
 import prisma from '@/lib/prisma';
 import { parseFortnightPeriod } from '@/lib/finance/report-helpers';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
@@ -132,7 +132,7 @@ export const mapCreditCardPaymentToTransactionRow = (
   payment: CardPaymentPlanningRow,
 ) => ({
   id: payment.id,
-  date: formatCalendarDate(payment.paid_at),
+  date: wallClockDay(payment.paid_at),
   description: formatCardPaymentDescription(
     payment.credit_card_wallet.name,
     payment.note,
