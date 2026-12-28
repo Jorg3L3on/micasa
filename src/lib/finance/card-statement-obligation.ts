@@ -244,7 +244,8 @@ const resolvePreviousOrSameCutoff = (asOf: Date, cutoffDay: number) => {
     clampDayToMonth(asOfYear, asOfMonth, cutoffDay),
   );
 
-  if (asOf >= currentMonthCutoff) {
+  // By civil day: a purchase stored at 06:00 UTC on the cutoff is on the cutoff.
+  if (formatCalendarDate(asOf) >= formatCalendarDate(currentMonthCutoff)) {
     return currentMonthCutoff;
   }
 

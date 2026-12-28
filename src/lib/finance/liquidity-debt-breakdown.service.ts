@@ -1,4 +1,4 @@
-import { formatCalendarDate } from '@/lib/calendar-dates';
+import { calendarDayRange, formatCalendarDate, isInDateRange } from '@/lib/calendar-dates';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/credit-card-statement.service';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
@@ -28,9 +28,6 @@ const toMoney = (value: unknown): number => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
 };
-
-const isWithinRange = (value: Date, start: Date, end: Date): boolean =>
-  value.getTime() >= start.getTime() && value.getTime() <= end.getTime();
 
 /**
  * One batched read of card plazos/resto and loan cuotas. Does not fetch
@@ -158,10 +155,11 @@ export const getLiquidityDebtBreakdown = async (
         wallet.cutoff_day,
         wallet.due_day,
       );
+      const cycleDays = calendarDayRange(window.currentCycleStart, window.currentCycleEnd);
       cycle = walletExpenses.flatMap((expense) => {
         if (isCreditInstallmentExpense(expense)) return [];
         const effectiveDate = expense.payment_date ?? expense.created_at;
-        if (!isWithinRange(effectiveDate, window.currentCycleStart, window.currentCycleEnd)) {
+        if (!isInDateRange(effectiveDate, cycleDays)) {
           return [];
         }
         return [

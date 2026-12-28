@@ -234,6 +234,31 @@ export function endOfCalendarDay(ymd: string): Date {
   return zonedLocalTimeToUtc(ymd, 23, 59, 59, 999);
 }
 
+/** Inclusive instants for a Prisma or SQL filter, or {@link isInDateRange}. */
+export type InclusiveDateRange = { gte: Date; lte: Date };
+
+/**
+ * Whole civil days `start`..`end` in Mexico City, whatever hour the bounds
+ * carry. Use it to compare `payment_date` with a card cycle: rows are stored at
+ * 06:00 or 12:00 UTC of their day, and cycle bounds at 12:00 UTC.
+ */
+export const calendarDayRange = (start: Date, end: Date): InclusiveDateRange => ({
+  gte: startOfCalendarDay(formatCalendarDate(start)),
+  lte: endOfCalendarDay(formatCalendarDate(end)),
+});
+
+/**
+ * Same days for columns written through `toDatabaseTimestamp` (`paid_at`):
+ * their UTC parts are the Mexico City wall clock, so the day runs 00:00–23:59 UTC.
+ */
+export const wallClockDayRange = (start: Date, end: Date): InclusiveDateRange => ({
+  gte: parseDateOnly(formatCalendarDate(start)),
+  lte: new Date(parseDateOnly(formatCalendarDate(end)).getTime() + 86_400_000 - 1),
+});
+
+export const isInDateRange = (value: Date, range: InclusiveDateRange): boolean =>
+  value.getTime() >= range.gte.getTime() && value.getTime() <= range.lte.getTime();
+
 const formatWithDisplayFormatter = (
   dateString: string | Date,
   formatter: Intl.DateTimeFormat,
