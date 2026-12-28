@@ -450,15 +450,139 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
     await purchase(card, '2026-04-20', 90, [1, 6])
     await purchase(card, '2026-05-20', 90, [2, 6])
     expect(await asked(card, 'after', 6)).toEqual(both(90))
-    expect((await page(card, 'after', 6)).settled_statement).toBeNull()
+    expect((await page(card, 'after', 6)).paid_statement).toBeNull()
     await pay(card, '2026-06-18', 90)
-    const settled = { statement_end: '2026-06-05', cycle_end: '2026-07-05' }
+    const settled = { statement_end: '2026-06-05', cycle_end: '2026-07-05', remaining: 0 }
     for (const month of [5, 6, 8]) {
       const shown = await page(card, 'after', month)
-      expect(shown.settled_statement).toEqual(settled)
+      expect(shown.paid_statement).toEqual(settled)
       // Cuotas 1 and 2 are one purchase: only the latest one counts what is left.
       expect(shown.installment_active_purchases.map((row) => row.credit_installment_current)).toEqual([2])
     }
+  })
+
+  it('a partial payment lowers the cuotas of the Cuotas tab', async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-04-20', 90, [1, 6])
+    await pay(card, '2026-06-18', 30)
+    expect(await asked(card, 'after', 6)).toEqual(both(60))
+    const shown = await page(card, 'after', 6)
+    expect(shown.paid_statement).toEqual({ statement_end: '2026-06-05', cycle_end: '2026-07-05', remaining: 60 })
+    const { sumUpcomingMsi } = await import('@/lib/finance/credit-card-upcoming-payments-chart')
+    expect(
+      sumUpcomingMsi({
+        installmentActivePurchases: shown.installment_active_purchases,
+        cutoffDay: shown.cutoff_day,
+        dueDay: shown.due_day,
+        paidStatement: shown.paid_statement,
+        scheduledPayments: [],
+        installmentPlans: [],
+        fromMonthKey: '2026-06',
+      }),
+    ).toBe(60 + 4 * 90)
+  })
+
+  it("Claude's commitments lower a plan cuota that was paid in part, or declared $0", async () => {
+    const card = await newCard('after')
+    await purchase(card, '2026-05-20', 100)
+    await installmentPlan(card, '2026-06-20', 60)
+    const listed = async () => {
+      const { items, period_total } = await commitments.listUpcomingCommitments({
+        ownerFilter: owner,
+        year: 2026,
+        month: 6,
+      })
+      expect(both(period_total)).toEqual(await asked(card, 'after', 6))
+      return items.map((item) => [item.type, item.amount])
+    }
+    expect(await listed()).toEqual([['msi', 60], ['revolving', 100]])
+    await pay(card, '2026-06-18', 70)
+    expect(await listed()).toEqual([['msi', 60], ['revolving', 30]])
+    await pay(card, '2026-06-19', 50)
+    expect(await listed()).toEqual([['msi', 40]])
+    await pay(card, '2026-06-19', 40)
+    expect(await listed()).toEqual([])
+  })
+
+  it("Claude's commitments show a late loan once, on its own date, only when the range has today", async () => {
+    await asSystem(async () => {
+      for (const [payment_source, days] of [
+        ['WALLET', ['2026-04-25', '2026-05-25', '2026-06-16', '2026-06-25']],
+        ['PAYROLL_DEDUCTION', ['2026-05-26']],
+      ] as const) {
+        await prisma.loan.create({
+          data: {
+            ...owner,
+            name: payment_source,
+            lender: 'Banco',
+            principal_amount: 400,
+            payment_amount: 100,
+            payment_count: days.length,
+            frequency: 'MONTHLY',
+            type: 'PERSONAL',
+            payment_source,
+            start_date: parseCalendarDate(days[0]!),
+            payments: {
+              create: days.map((day, index) => ({ sequence: index + 1, due_date: parseCalendarDate(day), amount: 100 })),
+            },
+          },
+        })
+      }
+    })
+    const listed = async (from: string, to: string, period?: 'FIRST' | 'SECOND') =>
+      (await commitments.listUpcomingCommitments({ ownerFilter: owner, from, to, period })).items.map((item) =>
+        item.overdue ? `${item.date} vencido` : item.date,
+      )
+    const late = ['2026-04-25 vencido', '2026-05-25 vencido', '2026-06-16 vencido']
+    expect(await listed('2026-06-01', '2026-06-30')).toEqual([...late, '2026-06-25'])
+    expect(await listed('2026-06-20', '2026-06-22')).toEqual(late)
+    expect(await listed('2026-04-01', '2026-06-30')).toEqual([...late.slice(0, 2), '2026-05-26', late[2], '2026-06-25'])
+    expect(await listed('2026-06-01', '2026-06-30', 'FIRST')).toEqual([])
+    expect(await listed('2026-06-01', '2026-06-30', 'SECOND')).toEqual([...late, '2026-06-25'])
+    expect(await listed('2026-05-01', '2026-05-31')).toEqual(['2026-05-26'])
+  })
+
+  describe('paid off early', () => {
+    const debt = async (card: number) =>
+      Number((await prisma.wallet.findUniqueOrThrow({ where: { id: card } })).amount)
+
+    it('a purchase a meses stops being asked for, everywhere, and the debt stays', async () => {
+      const { settleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
+      const { getLiquidityDebtBreakdown } = await import('@/lib/finance/liquidity-debt-breakdown.service')
+      const card = await newCard('after')
+      await purchase(card, '2026-04-20', 90, [1, 6], 'Pantalla 1 de 6')
+      const last = await purchase(card, '2026-05-20', 90, [2, 6], 'Pantalla 2 de 6')
+      expect(await asked(card, 'after', 7)).toEqual(both(90))
+      await asSystem(() => settleInstallmentPurchase(card, owner, last.id))
+      // The cuota that was charged is still owed; the next ones are not.
+      expect(await asked(card, 'after', 6)).toEqual(both(90))
+      expect((await asked(card, 'after', 7)).panel).toBe(0)
+      expect((await page(card, 'after', 6)).installment_active_purchases).toEqual([])
+      const { milestones } = await project('2026-09-30')
+      expect(milestones.map((row) => row.due_date)).toEqual(['2026-06-20'])
+      expect(JSON.stringify(await getLiquidityDebtBreakdown(owner))).not.toContain('Pantalla')
+      expect(await debt(card)).toBe(5000)
+    })
+
+    it('a plan stops being asked for and the debt stays', async () => {
+      const { settleInstallmentPlan } = await import('@/lib/finance/credit-card-installment-plan.service')
+      const card = await newCard('after')
+      const plan = await installmentPlan(card, '2026-07-20', 60)
+      expect(await asked(card, 'after', 7)).toEqual(both(60))
+      const settled = await asSystem(() => settleInstallmentPlan(plan.id, card, owner))
+      expect(settled).toMatchObject({ status: 'COMPLETED', remainingBalance: 0 })
+      expect((await asked(card, 'after', 7)).panel).toBe(0)
+      expect(await debt(card)).toBe(5000)
+    })
+
+    it('someone else cannot mark it', async () => {
+      const { settleInstallmentPurchase } = await import('@/lib/finance/credit-card.service')
+      const card = await newCard('after')
+      const row = await purchase(card, '2026-05-20', 90, [2, 6])
+      await expect(
+        asSystem(() => settleInstallmentPurchase(card, { user_id: owner.user_id + 1, house_id: null }, row.id)),
+      ).rejects.toThrow()
+    })
   })
 
   describe('a payment dated outside its statement', () => {

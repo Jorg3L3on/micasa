@@ -245,6 +245,20 @@ export async function createCreditCardPurchase(
   }, context);
 }
 
+/** Paid off early: the cuotas left are no longer asked for. */
+export async function settleCardInstallments(
+  creditCardId: number,
+  target: { kind: 'purchase' | 'plan'; id: number },
+  context?: FinanceContextType,
+) {
+  const path = target.kind === 'plan' ? 'installment-plans' : 'purchase';
+  return clientFetchFromApi(
+    `/api/credit-cards/${creditCardId}/${path}/${target.id}/settle`,
+    { method: 'POST' },
+    context,
+  );
+}
+
 export async function listCreditCardScheduledPayments(
   creditCardId: number,
   context?: FinanceContextType,

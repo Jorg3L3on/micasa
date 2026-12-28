@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { todayCalendarDate, formatCalendarDate } from '@/lib/calendar-dates';
+import {
+  findLookalikeInstallment,
+  lookalikeInstallmentWarning,
+} from '@/lib/finance/card-installment-lookalike';
+import { listInstallmentPlansForCard } from '@/lib/finance/credit-card-installment-plan.service';
 import { createCreditCardPurchase } from '@/lib/finance/credit-card.service';
 import {
   createExpense,
@@ -103,6 +108,21 @@ export function registerExpenseTools(server: McpServer) {
           credit_installment_current: args.installment_current ?? null,
           credit_installment_total: args.installment_total ?? null,
         });
+        const lookalike =
+          args.installment_total != null
+            ? findLookalikeInstallment(
+                { monthlyAmount: args.amount, totalInstallments: args.installment_total },
+                (
+                  await listInstallmentPlansForCard(wallet.id, agent.ownerFilter, {
+                    activeOnly: true,
+                  })
+                ).map((plan) => ({
+                  name: plan.name,
+                  monthlyAmount: plan.installmentAmount,
+                  totalInstallments: plan.totalInstallments,
+                })),
+              )
+            : null;
         const purchase = await createCreditCardPurchase(
           wallet.id,
           agent.ownerFilter,
@@ -121,6 +141,7 @@ export function registerExpenseTools(server: McpServer) {
             args.installment_current != null && args.installment_total != null
               ? `${args.installment_current}/${args.installment_total}`
               : null,
+          ...(lookalike ? { warning: lookalikeInstallmentWarning(lookalike, 'plan') } : {}),
         };
       }
 

@@ -15,9 +15,20 @@ import { GlassInset } from '@/components/glass/GlassInset';
 import { Money } from '@/components/money';
 import { ToggleField } from '@/components/ui/toggle';
 import type { FinanceContextType } from '@/types/finance-context';
-import type { CategoryOption, CreditCardListItem } from '@/types/catalog';
+import type {
+  CategoryOption,
+  CreditCardInstallmentPlanItem,
+  CreditCardListItem,
+} from '@/types/catalog';
+import {
+  findLookalikeInstallment,
+  lookalikeInstallmentMessage,
+} from '@/lib/finance/card-installment-lookalike';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
-import { createCreditCardPurchase } from '@/lib/api/credit-cards';
+import {
+  createCreditCardPurchase,
+  listCreditCardInstallmentPlans,
+} from '@/lib/api/credit-cards';
 import { Skeleton } from '@/components/ui/skeleton';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
@@ -224,6 +235,7 @@ const CreditCardQuickPurchaseDialog = ({
   defaultAlreadyInCardBalance = false,
 }: CreditCardQuickPurchaseDialogProps) => {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [plans, setPlans] = useState<CreditCardInstallmentPlanItem[]>([]);
   const [fortnights, setFortnights] = useState<FortnightCatalogItem[]>([]);
   const [fetchedAvailable, setFetchedAvailable] = useState<number | null>(null);
   const [fetchedLimit, setFetchedLimit] = useState<number | null>(null);
@@ -279,7 +291,7 @@ const CreditCardQuickPurchaseDialog = ({
           )
         : Promise.resolve(null);
 
-      const [cats, fts, cardRow] = await Promise.all([
+      const [cats, fts, cardRow, cardPlans] = await Promise.all([
         clientFetchFromApi<CategoryOption[]>('/api/categories', undefined, context),
         clientFetchFromApi<FortnightCatalogItem[]>(
           '/api/fortnights',
@@ -287,7 +299,10 @@ const CreditCardQuickPurchaseDialog = ({
           context,
         ),
         cardPromise,
+        // Only feeds a warning: the purchase can be saved without it.
+        listCreditCardInstallmentPlans(creditCardId, context).catch(() => ({ items: [] })),
       ]);
+      setPlans(cardPlans.items);
       setCategories(cats);
       setFortnights(fts);
       if (cardRow) {
@@ -397,6 +412,20 @@ const CreditCardQuickPurchaseDialog = ({
       : 0;
   const remainingAvailable =
     resolvedAvailable != null ? resolvedAvailable - purchasePreview : null;
+  const lookalikePlan = installmentCurrent.trim()
+    ? findLookalikeInstallment(
+        {
+          monthlyAmount: purchasePreview,
+          totalInstallments: Number.parseInt(installmentTotal.trim(), 10),
+        },
+        plans.map((plan) => ({
+          name: plan.name,
+          monthlyAmount: plan.installmentAmount,
+          totalInstallments: plan.totalInstallments,
+        })),
+      )
+    : null;
+  const duplicateWarning = lookalikePlan ? lookalikeInstallmentMessage(lookalikePlan, 'plan') : null;
   const exceedsCreditLimit =
     !alreadyInCardBalance &&
     resolvedLimit != null &&
@@ -662,6 +691,11 @@ const CreditCardQuickPurchaseDialog = ({
               </GroupedRow>
               {errorOf('installments')}
             </div>
+            {duplicateWarning ? (
+              <p role="status" className="px-1 text-xs leading-snug text-status-pending">
+                {duplicateWarning}
+              </p>
+            ) : null}
             <OverlayHint>
               Si llenas las dos, la compra va en el estado de cuenta de la
               tarjeta y no en la planeación por quincena.

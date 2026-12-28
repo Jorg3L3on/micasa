@@ -220,8 +220,13 @@ function seedFixtures() {
     current_cycle_purchase_items: [],
     statement_purchases: [],
     installment_active_purchases: [],
+    cutoff_day: 5,
+    due_day: 25,
+    paid_statement: null,
     payment_history: [],
   });
+  m.listInstallmentPlansForCard.mockResolvedValue([]);
+  m.listScheduledPaymentsForCard.mockResolvedValue([]);
   m.listExpensesWithTotals.mockResolvedValue({
     totalCount: 3,
     expenses: [

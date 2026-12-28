@@ -1,3 +1,4 @@
+import { latestRegisteredCuotas } from '@/lib/finance/card-statement-cuotas';
 import { formatCalendarDate, parseCalendarDate, ymdForDayInMonth } from '@/lib/calendar-dates';
 import { formatLoanDueYmd } from '@/lib/finance/loan-schedule';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/credit-card-statement.service';
@@ -472,7 +473,7 @@ export const collectMsiProjectionData = async (
     });
     const purchases = Array.isArray(purchasesRaw) ? purchasesRaw : [];
 
-    for (const purchase of purchases) {
+    for (const purchase of latestRegisteredCuotas(purchases)) {
       const current = purchase.credit_installment_current;
       const total = purchase.credit_installment_total;
       if (current == null || total == null || current >= total) continue;

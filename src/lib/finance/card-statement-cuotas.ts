@@ -157,13 +157,22 @@ export async function loadDatedCuotas(
   ];
 }
 
+/** What tells one purchase from another. */
+type InstallmentSeriesRow = Pick<
+  RegisteredInstallmentRow,
+  'description' | 'amount' | 'credit_installment_current' | 'credit_installment_total'
+>;
+
 const zeroPadded = (value: number) => `0*${value}`;
 
 /** Same purchase month after month. "Pantalla 1 de 6" and "Pantalla 2/6" are one series. */
-const seriesKey = (row: RegisteredInstallmentRow): string => {
+const seriesKey = (row: InstallmentSeriesRow): string => {
   const total = row.credit_installment_total!;
+  // Marked as paid off, the text may still have the number it was written with.
+  const number =
+    row.credit_installment_current === total ? '\\d+' : zeroPadded(row.credit_installment_current!);
   const ownNumber = new RegExp(
-    `(^|\\D)${zeroPadded(row.credit_installment_current!)}\\s*(?:/|de)\\s*${zeroPadded(total)}(?!\\d)`,
+    `(^|\\D)${number}\\s*(?:/|de)\\s*${zeroPadded(total)}(?!\\d)`,
     'gi',
   );
   const name = row.description
@@ -175,7 +184,7 @@ const seriesKey = (row: RegisteredInstallmentRow): string => {
 };
 
 /** Drops a cuota when a later one of the same purchase is registered, so it is not counted twice. */
-export const latestRegisteredCuotas = <T extends RegisteredInstallmentRow>(rows: readonly T[]): T[] => {
+export const latestRegisteredCuotas = <T extends InstallmentSeriesRow>(rows: readonly T[]): T[] => {
   const newest = new Map<string, number>();
   for (const row of rows) {
     if (!isCreditInstallmentExpense(row)) continue;

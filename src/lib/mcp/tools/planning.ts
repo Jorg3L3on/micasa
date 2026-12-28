@@ -11,7 +11,7 @@ export function registerPlanningTools(server: McpServer) {
     name: 'list_upcoming',
     title: 'Próximos pagos',
     description:
-      'Pagos comprometidos unificados: tarjetas (revolving proyectado vía liquidez), cuotas MSI y préstamos. Filtra por mes, quincena (FIRST|SECOND) o rango from/to.',
+      'Próximos pagos: tarjetas, cuotas MSI y préstamos (y vencidos, si incluye hoy). Filtra por mes, quincena (FIRST|SECOND) o from/to.',
     scope: 'read',
     input: {
       year: year.optional(),
@@ -36,6 +36,7 @@ export function registerPlanningTools(server: McpServer) {
         name: z.string(),
         amount: out.nullableMoney,
         is_paid: z.boolean(),
+        overdue: z.boolean().optional(),
       }),
       period_total: out.money,
       ...out.page,

@@ -103,6 +103,9 @@ const db = vi.hoisted(() => {
     expense: model('expense'),
     income: model('income'),
     creditCardPayment: { findFirst: vi.fn(async () => null) },
+    creditCardInstallmentPlan: {
+      findMany: vi.fn(async (): Promise<Row[]> => []),
+    },
     transfer: { findFirst: vi.fn(async () => null) },
     expenseTemplate: { findUnique: vi.fn(async () => null) },
   };
@@ -275,6 +278,34 @@ describe('add_expense', () => {
       new_balance_or_debt: 3200,
       installment: '2/12',
     });
+  });
+
+  it('credit wallet: warns when a plan of the card has the same cuotas', async () => {
+    db.prisma.creditCardInstallmentPlan.findMany.mockResolvedValueOnce([
+      {
+        id: 1,
+        credit_card_wallet_id: CARD,
+        name: 'Lavadora',
+        installment_amount: 1200,
+        total_installments: 12,
+        paid_installments: 1,
+        already_in_card_balance: false,
+        status: 'ACTIVE',
+        payments: [],
+      },
+    ]);
+    const res = await callTool(registerExpenseTools, 'add_expense', {
+      ...HOUSE,
+      wallet_id: CARD,
+      amount: 1200,
+      description: 'Lavadora MSI',
+      expense_date: '2026-10-05',
+      category_id: CATEGORY,
+      installment_current: 2,
+      installment_total: 12,
+    });
+    expect(res.body.warning).toContain('Lavadora');
+    expect(tables().expense).toHaveLength(1);
   });
 
   it('credit wallet with already_in_balance records the purchase without raising the debt', async () => {

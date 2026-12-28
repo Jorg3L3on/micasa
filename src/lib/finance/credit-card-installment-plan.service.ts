@@ -505,6 +505,37 @@ export async function deleteInstallmentPlan(
   });
 }
 
+/**
+ * A plan paid off early: every pending cuota is paid and the plan is complete.
+ * The card's debt does not change here; the payment that covered it lowers it.
+ */
+export async function settleInstallmentPlan(
+  planId: number,
+  walletId: number,
+  ownerFilter: OwnerFilter,
+): Promise<CreditCardInstallmentPlanItem> {
+  const existing = await prisma.creditCardInstallmentPlan.findFirst({
+    where: { id: planId, credit_card_wallet_id: walletId, ...ownerFilter },
+    select: { id: true, total_installments: true },
+  });
+  if (!existing) {
+    throw new DomainError('NOT_FOUND', 'Plan de cuotas no encontrado');
+  }
+
+  const plan = await prisma.$transaction(async (tx) => {
+    await tx.creditCardInstallmentPlanPayment.updateMany({
+      where: { plan_id: planId, status: 'SCHEDULED' },
+      data: { status: 'PAID', paid_at: new Date() },
+    });
+    return tx.creditCardInstallmentPlan.update({
+      where: { id: planId },
+      data: { status: 'COMPLETED', paid_installments: existing.total_installments },
+      include: planInclude,
+    });
+  });
+  return mapPlan(plan);
+}
+
 export async function markInstallmentPlanPaymentPaid(
   paymentId: number,
   creditCardPaymentId?: number,

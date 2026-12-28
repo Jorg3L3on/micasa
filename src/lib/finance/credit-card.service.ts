@@ -329,6 +329,37 @@ export async function createCreditCardPurchase(
   });
 }
 
+/**
+ * A purchase a meses paid off early: its last registered cuota becomes the last
+ * one ("n of n"), so no reader asks for the rest. The card's debt does not
+ * change: it never held the cuotas that were not charged.
+ */
+export async function settleInstallmentPurchase(
+  creditCardId: number,
+  ownerFilter: OwnerFilter,
+  expenseId: number,
+) {
+  const expense = await prisma.expense.findFirst({
+    where: {
+      id: expenseId,
+      ...ownerFilter,
+      wallet_id: creditCardId,
+      wallet: creditCardWalletWhere,
+      credit_installment_current: { not: null },
+      credit_installment_total: { not: null },
+    },
+    select: { id: true, credit_installment_total: true },
+  });
+  if (!expense) {
+    throw new DomainError('P2025', 'Compra a meses no encontrada');
+  }
+  return prisma.expense.update({
+    where: { id: expense.id },
+    data: { credit_installment_current: expense.credit_installment_total },
+    select: { id: true, credit_installment_current: true, credit_installment_total: true },
+  });
+}
+
 type BankChargeInput = { reason: CardBankChargeReason } | null;
 
 /**

@@ -73,7 +73,7 @@ import {
   type CalendarFortnightPeriod,
 } from '@/lib/fortnight-calendar';
 import type { DuePaymentItem } from '@/types/catalog';
-import type { SettledCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
+import type { PaidCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
 import { loadLoanOutstandingByWallet } from '@/lib/finance/wallet-loan-outstanding';
 
 export {
@@ -112,12 +112,12 @@ const addMonths = (date: Date, months: number, targetDay: number) => {
   return createCalendarDate(year, month, clampDayToMonth(year, month, targetDay));
 };
 
-async function loadSettledStatement(
+async function loadPaidStatement(
   creditCardId: number,
   ownerFilter: OwnerFilter,
   today: Date,
-): Promise<SettledCardStatement | null> {
-  return (await getCreditCardStatementByOwner(creditCardId, ownerFilter, today)).settled_statement;
+): Promise<PaidCardStatement | null> {
+  return (await getCreditCardStatementByOwner(creditCardId, ownerFilter, today)).paid_statement;
 }
 
 export async function getCreditCardStatementByOwner(
@@ -431,13 +431,21 @@ export async function getCreditCardStatementByOwner(
     card.cutoff_day,
     card.due_day,
   ).statementEnd;
-  const settledStatement: SettledCardStatement | null =
+  // Known only when it is settled or something was paid: otherwise every cuota is due.
+  const statementRemaining =
+    periodObligation.amount === 0
+      ? 0
+      : paymentsAppliedToStatementTotal > 0
+        ? statementPayoff.amount
+        : null;
+  const paidStatement: PaidCardStatement | null =
     formatCalendarDate(todayStatementEnd) !== formatCalendarDate(window.statementEnd)
-      ? await loadSettledStatement(creditCardId, ownerFilter, today)
-      : periodObligation.amount === 0
+      ? await loadPaidStatement(creditCardId, ownerFilter, today)
+      : statementRemaining != null
         ? {
             statement_end: formatCalendarDate(window.statementEnd),
             cycle_end: formatCalendarDate(window.currentCycleEnd),
+            remaining: statementRemaining,
           }
         : null;
   const nextDuePayment =
@@ -489,7 +497,7 @@ export async function getCreditCardStatementByOwner(
     imported_statement_total: importedTotalDue,
     next_due_payment: nextDuePayment,
     period_obligation: periodObligation,
-    settled_statement: settledStatement,
+    paid_statement: paidStatement,
     declared_zero: declaredZero,
     minimum_payment: importedMinimumPayment,
     current_cycle_purchases: currentCyclePurchasesTotal,
