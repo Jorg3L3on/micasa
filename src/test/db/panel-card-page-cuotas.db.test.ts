@@ -18,7 +18,13 @@ const CYCLES = [
   { kind: 'after', when: 'live', month: 6, prev: '2026-04-20', charge: '2026-05-20', due: '2026-06-20', paid: '2026-06-18' },
   { kind: 'after', when: 'future', month: 8, prev: '2026-06-18', charge: '2026-07-20', due: '2026-08-20', paid: null },
 ] as const
-const DAYS = { before: { cutoff: 15, due: 5 }, after: { cutoff: 5, due: 20 } } as const
+const DAYS = {
+  before: { cutoff: 15, due: 5 },
+  after: { cutoff: 5, due: 20 },
+  // Cutoffs that fall inside the quincena of the due day.
+  early: { cutoff: 17, due: 20 },
+  late: { cutoff: 6, due: 5 },
+} as const
 type Kind = keyof typeof DAYS
 
 describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', () => {
@@ -75,6 +81,30 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
         data: { ...owner, credit_card_wallet_id: card, amount, paid_at: parseCalendarDate(day) },
       }),
     )
+  /** Paid from the Panel: the payment has an expense in that quincena. */
+  const payInQuincena = (card: number, day: string, amount: number, quincena: string) =>
+    asSystem(async () => {
+      const expense = await prisma.expense.create({
+        data: {
+          ...owner,
+          description: 'Pago tarjeta',
+          amount,
+          is_paid: true,
+          payment_date: parseCalendarDate(day),
+          category_id: categoryId,
+          fortnight_id: fortnights[quincena]!,
+        },
+      })
+      return prisma.creditCardPayment.create({
+        data: {
+          ...owner,
+          credit_card_wallet_id: card,
+          amount,
+          paid_at: parseCalendarDate(day),
+          expense_id: expense.id,
+        },
+      })
+    })
   const schedule = (card: number, day: string, amount: number) =>
     asSystem(() =>
       prisma.creditCardScheduledPayment.create({
@@ -429,5 +459,65 @@ describe.skipIf(!DB_URL)('Panel and the card page agree on every cuota (DB)', ()
       // Cuotas 1 and 2 are one purchase: only the latest one counts what is left.
       expect(shown.installment_active_purchases.map((row) => row.credit_installment_current)).toEqual([2])
     }
+  })
+
+  describe('a payment dated outside its statement', () => {
+    it('before the cutoff, registered in the quincena of the due day', async () => {
+      const card = await newCard('early')
+      await purchase(card, '2026-05-10', 200) // due 20 may
+      await purchase(card, '2026-06-10', 120) // closes 17 jun, due 20 jun
+      await payInQuincena(card, '2026-06-16', 50, '6-SECOND')
+      expect(await asked(card, 'early', 5)).toEqual(both(200))
+      expect(await asked(card, 'early', 6)).toEqual(both(70))
+      const views = await plans.getCreditCardPaymentPlanViews(owner, card)
+      expect(views.find((view) => view.month === 6)?.effectiveAmount).toBe(70)
+      const { milestones } = await project('2026-06-30')
+      expect(milestones.map((row) => [row.due_date, row.total_due])).toEqual([['2026-06-20', 70]])
+    })
+
+    it('after the next cutoff, registered in the quincena of the due day', async () => {
+      const card = await newCard('late')
+      await purchase(card, '2026-05-01', 120) // due 5 jun
+      await purchase(card, '2026-06-01', 200) // due 5 jul
+      await payInQuincena(card, '2026-06-10', 50, '6-FIRST')
+      expect(await asked(card, 'late', 6)).toEqual(both(70))
+      expect(await asked(card, 'late', 7)).toEqual(both(200))
+      const { milestones } = await project('2026-07-10')
+      expect(milestones.map((row) => [row.due_date, row.total_due])).toEqual([['2026-07-05', 200]])
+    })
+
+    it('lowers the open-cycle estimate once', async () => {
+      const card = await newCard('late')
+      await purchase(card, '2026-06-08', 300) // open cycle: estimate for 5 jul
+      expect(await asked(card, 'late', 7)).toEqual(both(300))
+      await payInQuincena(card, '2026-07-08', 100, '7-FIRST')
+      expect(await asked(card, 'late', 7)).toEqual(both(200))
+    })
+
+    it('without an expense, or in a quincena where the card is not due, follows its day', async () => {
+      const card = await newCard('late')
+      await purchase(card, '2026-05-01', 120)
+      await purchase(card, '2026-06-01', 200)
+      await pay(card, '2026-06-10', 50)
+      await payInQuincena(card, '2026-06-18', 30, '6-SECOND')
+      expect(await asked(card, 'late', 6)).toEqual(both(120))
+      expect(await asked(card, 'late', 7)).toEqual(both(120))
+    })
+
+    it('a cuota it covered goes with it', async () => {
+      const card = await newCard('late')
+      await purchase(card, '2026-05-01', 120)
+      await purchase(card, '2026-06-01', 200)
+      const cuota = await schedule(card, '2026-06-05', 75)
+      const payment = await payInQuincena(card, '2026-06-10', 75, '6-FIRST')
+      await asSystem(() =>
+        prisma.creditCardScheduledPayment.update({
+          where: { id: cuota.id },
+          data: { status: 'PAID', credit_card_payment_id: payment.id },
+        }),
+      )
+      expect(await asked(card, 'late', 6)).toEqual(both(120))
+      expect(await asked(card, 'late', 7)).toEqual(both(200))
+    })
   })
 })

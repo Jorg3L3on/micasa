@@ -121,7 +121,6 @@ export type ComputeNextDuePaymentInput = {
   /** Payment calendar and installment plan cuotas of this statement, before payments. */
   datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
   currentCycleEndYmd?: string;
   allowOutstandingBalanceFallback?: boolean;
@@ -143,7 +142,6 @@ export type BuildCardStatementObligationInput = {
   projectedStatementInstallmentsTotal?: number;
   datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
   plannedGrossAmount?: number | null;
   allowOutstandingBalanceFallback?: boolean;
@@ -178,7 +176,6 @@ export const resolveStatementPayoff = ({
   projectedStatementInstallmentsTotal = 0,
   datedInstallmentsTotal = 0,
   currentCyclePurchasesTotal = 0,
-  currentCyclePaymentsTotal = 0,
   asOfYmd,
   currentCycleEndYmd,
   allowOutstandingBalanceFallback = true,
@@ -193,7 +190,7 @@ export const resolveStatementPayoff = ({
     asOfYmd != null &&
     currentCycleEndYmd != null &&
     asOfYmd <= currentCycleEndYmd
-      ? Math.max(currentCyclePurchasesTotal - currentCyclePaymentsTotal, 0)
+      ? Math.max(currentCyclePurchasesTotal - paymentsAppliedToStatement, 0)
       : 0;
 
   if (importedTotalDue != null) {
@@ -385,7 +382,6 @@ export const deriveObligationAmountSource = (input: {
   cutoffDay: number;
   projectedStatementInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   paymentsAppliedToStatement?: number;
   asOfYmd?: string;
   currentCycleEndYmd?: string;
@@ -401,7 +397,6 @@ export const deriveObligationAmountSource = (input: {
     cutoffDay: input.cutoffDay,
     projectedStatementInstallmentsTotal: input.projectedStatementInstallmentsTotal,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal,
-    currentCyclePaymentsTotal: input.currentCyclePaymentsTotal,
     asOfYmd: input.asOfYmd,
     currentCycleEndYmd: input.currentCycleEndYmd,
     allowOutstandingBalanceFallback: input.allowOutstandingBalanceFallback,
@@ -562,7 +557,6 @@ export const buildCardStatementObligation = (
       input.projectedStatementInstallmentsTotal ?? 0,
     datedInstallmentsTotal: input.datedInstallmentsTotal ?? 0,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal ?? 0,
-    currentCyclePaymentsTotal: input.currentCyclePaymentsTotal ?? 0,
     asOfYmd: input.asOfYmd ?? todayCalendarDate(),
     currentCycleEndYmd,
     allowOutstandingBalanceFallback:

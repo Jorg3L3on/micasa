@@ -3,10 +3,14 @@ import prisma from '@/lib/prisma';
 import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
-  paymentAppliesToStatementPeriod,
   resolveCreditCardStatementWindow,
   type CreditCardStatementWindow,
 } from '@/lib/finance/card-statement-obligation';
+import {
+  CARD_PAYMENT_QUINCENA_SELECT,
+  cardPaymentCoversStatement,
+  type CardPaymentRef,
+} from '@/lib/finance/card-payment-statement';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
 /**
@@ -34,8 +38,8 @@ export type DatedCuota = {
   dueDate: string;
   /** Installment plan cuota; false for a payment calendar row. */
   isPlan: boolean;
-  /** Date of the card payment that covered it. Null while pending. */
-  coveredAt: Date | null;
+  /** Card payment that covered it. Null while pending. */
+  coveredBy: CardPaymentRef | null;
 };
 
 export type StatementCuotas = {
@@ -89,7 +93,22 @@ export async function loadDatedCuotas(
 ): Promise<DatedCuota[]> {
   if (cardIds.length === 0) return [];
   const covered = { status: 'PAID', credit_card_payment_id: { not: null } } as const;
-  const payment = { credit_card_payment: { select: { paid_at: true } } } as const;
+  const payment = {
+    credit_card_payment: { select: { paid_at: true, ...CARD_PAYMENT_QUINCENA_SELECT } },
+  } as const;
+  const coveredBy = (row: {
+    status: string;
+    credit_card_payment?: {
+      paid_at: Date;
+      expense?: { fortnight: CardPaymentRef['quincena'] } | null;
+    } | null;
+  }): CardPaymentRef | null =>
+    row.status === 'PAID' && row.credit_card_payment
+      ? {
+          paid_at: row.credit_card_payment.paid_at,
+          quincena: row.credit_card_payment.expense?.fortnight ?? null,
+        }
+      : null;
   const [calendar, plans] = await Promise.all([
     prisma.creditCardScheduledPayment.findMany({
       where: {
@@ -126,14 +145,14 @@ export async function loadDatedCuotas(
       amount: Number(row.amount),
       dueDate: wallClockDay(row.due_date),
       isPlan: false,
-      coveredAt: row.status === 'PAID' ? (row.credit_card_payment?.paid_at ?? null) : null,
+      coveredBy: coveredBy(row),
     })),
     ...plans.map((row) => ({
       walletId: row.plan.credit_card_wallet_id,
       amount: Number(row.amount),
       dueDate: formatCalendarDate(row.due_date),
       isPlan: true,
-      coveredAt: row.status === 'PAID' ? (row.credit_card_payment?.paid_at ?? null) : null,
+      coveredBy: coveredBy(row),
     })),
   ];
 }
@@ -249,17 +268,12 @@ export const cuotasForStatement = ({
   for (const cuota of dated) {
     if (cuota.walletId !== walletId) continue;
     // A covered cuota follows its payment, so the payment never lowers the charges.
-    const belongs = cuota.coveredAt
-      ? paymentAppliesToStatementPeriod(
-          cuota.coveredAt,
-          window.statementEnd,
-          window.statementDueDate,
-          window.currentCycleEnd,
-        )
+    const belongs = cuota.coveredBy
+      ? cardPaymentCoversStatement(cuota.coveredBy, window, cutoffDay, dueDay)
       : cuota.dueDate > cutoff && cuota.dueDate <= nextCutoff;
     if (!belongs) continue;
     result.dated += cuota.amount;
-    if (cuota.coveredAt) continue;
+    if (cuota.coveredBy) continue;
     if (cuota.isPlan) result.pendingPlan += cuota.amount;
     if (result.firstPendingDue == null || cuota.dueDate < result.firstPendingDue) {
       result.firstPendingDue = cuota.dueDate;

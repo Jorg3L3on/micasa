@@ -708,7 +708,11 @@ const annotateFortnightCardPlans = async (
     const plannedRaw = planByKey.get(planKey(fortnightId, item.wallet_id));
     const planned = plannedRaw != null && plannedRaw > 0 ? plannedRaw : null;
     if (planned == null) continue;
-    const paid = paidByKey.get(planKey(fortnightId, item.wallet_id)) ?? 0;
+    // Payments of the statement count too, registered in the quincena or not.
+    const paid = Math.max(
+      paidByKey.get(planKey(fortnightId, item.wallet_id)) ?? 0,
+      item.payments_applied_to_statement,
+    );
     const remaining = Math.max(planned - paid, 0);
     item.planned_fortnight_payment = planned;
     item.payments_applied_to_fortnight = paid;

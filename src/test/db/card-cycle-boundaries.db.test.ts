@@ -124,7 +124,7 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
 
     it('statement breakdown and liquidity ledger', async () => {
       const window = service.resolveCreditCardStatementWindow(AS_OF, 15, 5)
-      const breakdown = await service.getStatementObligationBreakdownByWallet([card.cardId], window, card.owner)
+      const breakdown = await service.getStatementObligationBreakdownByWallet([card.cardId], window, card.owner, 15, 5)
       expect(breakdown.get(card.cardId)?.last_statement_balance).toBe(STATEMENT)
 
       const ledger = await service.loadCreditCardActivityLedger(
@@ -228,7 +228,7 @@ describe.skipIf(!DB_URL)('card cycle boundaries by civil day (DB)', () => {
         const fromSql: Array<number | undefined> = []
         const fromLedger: Array<number | undefined> = []
         for (const window of windows) {
-          const sql = await service.getStatementObligationBreakdownByWallet([card.cardId], window, card.owner)
+          const sql = await service.getStatementObligationBreakdownByWallet([card.cardId], window, card.owner, 15, 5)
           fromSql.push(sql.get(card.cardId)?.last_statement_balance)
           const rows = service.computeObligationBreakdownFromLedger([card.cardId], window, ledger.expenses, [])
           fromLedger.push(rows.get(card.cardId)?.last_statement_balance)
