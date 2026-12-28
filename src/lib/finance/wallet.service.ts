@@ -343,6 +343,19 @@ export async function createWalletForOwner(
   });
 }
 
+/** Efectivo y débito pueden quedar en negativo; metas y deuda de tarjeta no. */
+export function assertWalletBalanceAllowed(
+  type: PaymentMethodType,
+  amount: number,
+) {
+  if (amount < 0 && !isFundingWalletType(type)) {
+    throw new DomainError(
+      'NEGATIVE_BALANCE_NOT_ALLOWED',
+      'Solo efectivo y débito pueden tener saldo negativo.',
+    );
+  }
+}
+
 export async function updateWalletMetadataForOwner(
   id: number,
   data: UpdateWalletInput,
@@ -379,6 +392,7 @@ export async function updateWalletMetadataForOwner(
   }
 
   const effectiveType = (data.type ?? existing.type) as PaymentMethodType;
+  assertWalletBalanceAllowed(effectiveType, data.amount ?? Number(existing.amount));
   const {
     goal_amount: goalAmountPatch,
     goal_due_date: goalDueDatePatch,

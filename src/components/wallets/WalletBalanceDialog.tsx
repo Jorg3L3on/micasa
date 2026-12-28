@@ -56,11 +56,13 @@ export default function WalletBalanceDialog({
   const [balanceInput, setBalanceInput] = useState<number | null>(null);
   const [savingBalance, setSavingBalance] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Efectivo / débito: el saldo puede quedar debajo de cero. */
+  const [negative, setNegative] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    // A negative balance is not a valid new value: the field starts empty.
-    setBalanceInput(currentAmount < 0 ? null : currentAmount);
+    setBalanceInput(Math.abs(currentAmount));
+    setNegative(currentAmount < 0);
     setError(null);
   }, [open, currentAmount]);
 
@@ -72,9 +74,11 @@ export default function WalletBalanceDialog({
   const amountLabel = isCredit ? 'Nueva deuda' : 'Nuevo saldo';
 
   const handleSaveBalance = useCallback(async () => {
-    const parsed = balanceInput;
-    if (parsed == null || !Number.isFinite(parsed) || parsed < 0) {
-      setError('Escribe un saldo de cero o más.');
+    const magnitude = balanceInput;
+    const parsed =
+      magnitude != null && negative && !isCredit ? -magnitude : magnitude;
+    if (parsed == null || !Number.isFinite(parsed) || (parsed < 0 && isCredit)) {
+      setError('Escribe un monto válido (la deuda de tarjeta no puede ser negativa).');
       return;
     }
 
@@ -113,6 +117,7 @@ export default function WalletBalanceDialog({
     context,
     creditLimit,
     isCredit,
+    negative,
     onOpenChange,
     onSuccess,
     walletId,
@@ -149,6 +154,21 @@ export default function WalletBalanceDialog({
             ariaLabel={isCredit ? 'Nueva deuda utilizada' : 'Nuevo saldo'}
           />
         </div>
+
+        {isCredit ? null : (
+          <label className="flex items-center gap-2 px-1 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={negative}
+              disabled={savingBalance}
+              onChange={(e) => {
+                setNegative(e.target.checked);
+                setError(null);
+              }}
+            />
+            Saldo negativo (debes dinero en esta cuenta)
+          </label>
+        )}
 
         {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
         {balanceInput === 0 && currentAmount !== 0 ? (
