@@ -311,6 +311,7 @@ export async function createExpenseInTransaction(
       description,
       amount,
       is_paid: isPaid,
+      wallet_debited: shouldApplyWalletDelta,
       payment_date: paymentYmd ? coerceToCalendarDayStart(paymentYmd) : null,
       expense_template_id: expenseTemplateId || null,
       due_day: dueDayFromPayment ?? resolvedDueDay,
@@ -354,6 +355,7 @@ const EXPENSE_UPDATE_SELECT = {
   id: true,
   amount: true,
   is_paid: true,
+  wallet_debited: true,
   wallet_id: true,
   user_id: true,
   house_id: true,
@@ -484,14 +486,21 @@ async function applyExpenseUpdate(
     deltas[walletIdNum] = (deltas[walletIdNum] ?? 0) + delta;
   };
 
-  if (currentIsPaid && currentWalletId != null && currentWalletType != null) {
+  // A row saved "sin descontar" never moved its wallet, so there is nothing to give back.
+  const currentWalletMoved = currentIsPaid && existing.wallet_debited !== false;
+
+  // A row that stays paid "sin descontar" keeps not moving any wallet.
+  const keepsUndebited =
+    newIsPaid && currentIsPaid && existing.wallet_debited === false;
+
+  if (currentWalletMoved && currentWalletId != null && currentWalletType != null) {
     addDelta(
       currentWalletId,
       -getPaidExpenseWalletDelta(currentWalletType, Number(currentAmount)),
     );
   }
 
-  if (newIsPaid && newWalletId != null && newWalletType != null) {
+  if (newIsPaid && !keepsUndebited && newWalletId != null && newWalletType != null) {
     addDelta(
       newWalletId,
       getPaidExpenseWalletDelta(newWalletType, Number(newAmount)),
@@ -528,6 +537,7 @@ async function applyExpenseUpdate(
   }
 
   const updateData: Record<string, unknown> = {};
+  updateData.wallet_debited = newIsPaid && !keepsUndebited;
   if (fortnightId !== undefined) updateData.fortnight_id = fortnightId;
   if (walletId !== undefined) updateData.wallet_id = newWalletId;
   if (categoryId !== undefined) updateData.category_id = categoryId;
@@ -633,7 +643,7 @@ export async function toggleExpensePaid(input: TogglePaidInput) {
       existing.wallet_id != null &&
       existing.wallet?.type != null &&
       wasPaid !== willBePaid &&
-      shouldApplyWalletDelta
+      (willBePaid ? shouldApplyWalletDelta : existing.wallet_debited !== false)
     ) {
       if (willBePaid) {
         const w = await tx.wallet.findUnique({
@@ -666,6 +676,10 @@ export async function toggleExpensePaid(input: TogglePaidInput) {
       where: { id },
       data: {
         is_paid: willBePaid,
+        wallet_debited:
+          wasPaid === willBePaid
+            ? existing.wallet_debited
+            : willBePaid && shouldApplyWalletDelta,
         payment_date: willBePaid
           ? startOfCalendarDay(todayCalendarDate())
           : null,
@@ -693,6 +707,7 @@ export async function deleteExpense(input: DeleteExpenseInput) {
         wallet_id: true,
         amount: true,
         is_paid: true,
+        wallet_debited: true,
         wallet: { select: { type: true } },
         transferAsUser: { select: { id: true } },
         loan_payment: { select: { id: true } },
@@ -715,6 +730,7 @@ export async function deleteExpense(input: DeleteExpenseInput) {
 
     if (
       expense.is_paid === true &&
+      expense.wallet_debited !== false &&
       expense.wallet_id != null &&
       expense.wallet?.type != null
     ) {

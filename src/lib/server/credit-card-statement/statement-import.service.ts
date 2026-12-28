@@ -624,6 +624,7 @@ async function runImport(
         description: mov.description,
         amount: mov.amount,
         is_paid: true,
+        wallet_debited: commitOptions.adjust_wallet_debt === true,
         payment_date: paymentDayStart(paymentDateStr),
         statement_import_id: createdImport.id,
         credit_installment_current: mov.installmentCurrent ?? null,

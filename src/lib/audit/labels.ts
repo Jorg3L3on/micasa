@@ -105,6 +105,7 @@ const COMMON_FIELDS: Readonly<Record<string, FieldSpec>> = {
 export const FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, FieldSpec>>>> = {
   Expense: {
     is_paid: { label: 'Pagado', kind: 'boolean' },
+    wallet_debited: { label: 'Descontado de la billetera', kind: 'boolean' },
     payment_date: { label: 'Fecha de pago', kind: 'date' },
     credit_installment_current: { label: 'Mensualidad actual', kind: 'number' },
     credit_installment_total: { label: 'Mensualidades totales', kind: 'number' },
