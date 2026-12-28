@@ -68,7 +68,7 @@ import {
 import { createCreditCardPayment } from '@/lib/api/credit-cards';
 import { cardChargeErrorMessage } from '@/components/credit-cards/over-debt-reason';
 import { createExpenseTemplate } from '@/lib/api/expense-templates';
-import { createWalletIncome, updateIncomeAmount } from '@/lib/api/incomes';
+import { createWalletIncome, deleteIncome, updateIncomeAmount } from '@/lib/api/incomes';
 import {
   createExpenseTransaction,
   updateFortnightOverrideAmount,
@@ -585,6 +585,22 @@ export default function FortnightColumn({
       const message =
         err instanceof Error ? err.message : 'Error al guardar el monto';
       setOverrideError(message);
+      throw err;
+    }
+  };
+
+  const handleDeleteIncome = async () => {
+    if (editingIncome == null) return;
+    try {
+      setOverrideError(null);
+      await deleteIncome(editingIncome.id, context);
+      await refreshData();
+      toast.success(`${editingIncome.label} eliminado.`);
+      setEditingIncome(null);
+    } catch (err) {
+      setOverrideError(
+        err instanceof Error ? err.message : 'No se pudo eliminar el ingreso',
+      );
       throw err;
     }
   };
@@ -1258,6 +1274,7 @@ export default function FortnightColumn({
           setOverrideError(null);
         }}
         onSave={handleOverrideAmount}
+        onDelete={editingIncome != null ? handleDeleteIncome : undefined}
         defaultAmount={editingIncome?.amount ?? tenemos}
         fortnightLabel={label}
         sourceName={editingIncome?.label}

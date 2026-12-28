@@ -15,6 +15,7 @@ import {
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import {
   assertIncomeFundingWallet,
+  deleteIncomeForOwner,
   IncomeServiceError,
   resolveIncomeWalletId,
 } from '@/lib/finance/income.service';
@@ -504,6 +505,35 @@ export async function POST(request: NextRequest) {
     console.error('Error creating income:', error);
     return NextResponse.json(
       { error: 'Failed to create income' },
+      { status: 500 },
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    return await withOwnerContext(request, async (context) => {
+      const { searchParams } = new URL(request.url);
+      const id = Number(searchParams.get('id'));
+      if (!Number.isInteger(id) || id < 1) {
+        return NextResponse.json(
+          { error: 'Valid id parameter is required' },
+          { status: 400 },
+        );
+      }
+      const result = await deleteIncomeForOwner(id, context.ownerFilter);
+      return NextResponse.json(result, { status: 200 });
+    });
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
+    console.error('Error deleting income:', error);
+    return NextResponse.json(
+      { error: 'Failed to delete income' },
       { status: 500 },
     );
   }

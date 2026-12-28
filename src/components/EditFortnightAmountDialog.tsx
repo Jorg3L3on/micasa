@@ -28,6 +28,8 @@ type EditFortnightAmountDialogProps = {
   /** Income line being edited (e.g. "Nómina A"); omit for the fortnight total. */
   sourceName?: string;
   error?: string | null;
+  /** When set (income line edit), shows an Eliminar button. */
+  onDelete?: () => Promise<void>;
 };
 
 export default function EditFortnightAmountDialog({
@@ -38,6 +40,7 @@ export default function EditFortnightAmountDialog({
   fortnightLabel,
   sourceName,
   error,
+  onDelete,
 }: EditFortnightAmountDialogProps) {
   const schema = useMemo(
     () => createOverrideAmountFormSchema({ requireCategory: false }),
@@ -116,6 +119,20 @@ export default function EditFortnightAmountDialog({
             >
               {form.formState.isSubmitting ? 'Guardando…' : 'Guardar'}
             </Button>
+            {onDelete ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive"
+                disabled={form.formState.isSubmitting}
+                onClick={async () => {
+                  await onDelete();
+                  onOpenChange(false);
+                }}
+              >
+                Eliminar ingreso
+              </Button>
+            ) : null}
           </form>
         </Form>
       )}

@@ -124,6 +124,10 @@ export async function updateIncomeAmount(
   }, context);
 }
 
+export async function deleteIncome(id: number, context?: FinanceContextType) {
+  return clientFetchFromApi(`/api/incomes?id=${id}`, { method: 'DELETE' }, context);
+}
+
 /** Fortnight income that does not credit a wallet. */
 export async function createPlannedIncome(
   data: {
