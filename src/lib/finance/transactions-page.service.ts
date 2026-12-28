@@ -1,6 +1,7 @@
 import { Prisma } from '@/generated/prisma/client';
 import prisma from '@/lib/prisma';
 import { EXPENSE_EFFECTIVE_AT_SQL } from '@/lib/finance/expense-effective-date';
+import { INCOME_KNOWN_PLANNED_SQL } from '@/lib/finance/income-planned-sql';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type {
   TransactionsPageQuery,
@@ -17,7 +18,8 @@ import {
 /**
  * Paged history for /transactions. Returns the same rows, in the same order, as
  * `listPlanningTransactions({ isPaid: true, excludeCreditInstallment: false })`,
- * but Postgres merges, filters, sorts and cuts. Raw SQL skips the Prisma date
+ * but Postgres merges, filters, sorts and cuts, and incomes follow `incomeWhere`:
+ * a planned one is left out until it is received. Raw SQL skips the Prisma date
  * extension, which does not change any column read here on the read path.
  */
 
@@ -42,17 +44,27 @@ const fortnightSql = (alias: string, owner: OwnerFilter, scope: TransactionsScop
 const expenseWhere = (owner: OwnerFilter, scope: TransactionsScope) =>
   Prisma.sql`${ownerSql('e', owner)} AND e.is_paid ${fortnightSql('e', owner, scope)}`;
 
+/**
+ * Received incomes. A credited one shows whatever its date (Recibir quincena can run
+ * before payday) and even without a source; the rest show from their date on, unless
+ * they are known to be planned.
+ */
 const incomeWhere = (owner: OwnerFilter, scope: TransactionsScope) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  // `<>` also drops a NULL source, like Prisma's `not`.
-  return Prisma.sql`${ownerSql('i', owner)} AND i.source <> '__OVERRIDE__'
-    AND i.received_at <= ${today}::timestamp ${fortnightSql('i', owner, scope)}`;
+  return Prisma.sql`${ownerSql('i', owner)} AND i.source IS DISTINCT FROM '__OVERRIDE__'
+    AND (i.wallet_credited
+         OR (i.source IS NOT NULL AND i.received_at <= ${today}::timestamp AND NOT ${INCOME_KNOWN_PLANNED_SQL}))
+    ${fortnightSql('i', owner, scope)}`;
 };
 
 /** `formatCalendarDate` in SQL: the stored value is a UTC instant, shown in Mexico City. */
 const calendarDaySql = (column: Prisma.Sql) =>
   Prisma.sql`((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Mexico_City')::date`;
+
+/** A scheduled income may have no source: it goes by the name of its template. */
+const INCOME_NAME = Prisma.sql`coalesce(i.source,
+  (SELECT n.name FROM "IncomeTemplate" n WHERE n.id = i.income_template_id), 'Ingreso')`;
 
 const EXPENSE_METHOD = Prisma.sql`coalesce(nullif(ew.name, ''), 'Efectivo')`;
 const INCOME_METHOD = Prisma.sql`coalesce(iw.name, tw.name, 'Sin billetera')`;
@@ -145,13 +157,13 @@ const matchingRowsSql = (owner: OwnerFilter, query: TransactionsPageQuery) => {
   // Incomes show no category, so a category filter leaves them out.
   if (query.type !== 'expense' && !query.category) {
     const filters = [incomeWhere(owner, query)];
-    if (needle) filters.push(containsSql(Prisma.sql`i.source`, needle));
+    if (needle) filters.push(containsSql(INCOME_NAME, needle));
     if (query.paymentMethod) {
       filters.push(Prisma.sql`${INCOME_METHOD} = ${query.paymentMethod}`);
     }
     sources.push(Prisma.sql`
       SELECT 1 AS tx_kind, i.id AS tx_id, ${calendarDaySql(Prisma.sql`i.received_at`)} AS tx_day, i.received_at AS tx_at,
-             ${sortKeySql(query.sort, Prisma.sql`i.source`, Prisma.sql`i.amount`)} AS tx_key
+             ${sortKeySql(query.sort, INCOME_NAME, Prisma.sql`i.amount`)} AS tx_key
         FROM "Income" i ${query.paymentMethod ? INCOME_METHOD_JOIN : Prisma.empty}
        WHERE ${Prisma.join(filters, ' AND ')}`);
   }
@@ -198,7 +210,7 @@ const queryTransactions = async (
     WITH tx AS MATERIALIZED (${Prisma.join(sources, ' UNION ALL ')}),
     page AS (${pageSql(query, whole)})
     SELECT t.total, page.tx_kind AS kind, page.tx_id AS id, to_char(page.tx_day, 'YYYY-MM-DD') AS date,
-           coalesce(e.description, i.source) AS description, coalesce(e.amount, i.amount) AS amount,
+           CASE WHEN page.tx_kind = 0 THEN e.description ELSE ${INCOME_NAME} END AS description, coalesce(e.amount, i.amount) AS amount,
            coalesce(e.wallet_debited AND e.wallet_id IS NOT NULL, false) AS moves_wallet,
            c.name AS category, c.icon AS category_icon,
            CASE WHEN page.tx_kind = 0 THEN ${EXPENSE_METHOD} ELSE ${INCOME_METHOD} END AS payment_method
