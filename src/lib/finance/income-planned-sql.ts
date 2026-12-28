@@ -11,7 +11,8 @@ const CREDITED_FLAG_SINCE = '2026-09-26';
  * True only for an `"Income"` row (alias `i`) known to be waiting for Recibir quincena.
  *
  * `wallet_credited = false` is not enough: incomes received before the column existed,
- * quick wallet incomes, imported rows and house transfers are false too. What tells
+ * imported rows, house transfers without a house wallet, and quick wallet incomes and
+ * house transfers saved before they set the mark are false too. What tells
  * them apart is how the row was created, which `AuditLog` keeps since 2026-10-23:
  * - from a template: nothing is received until the flag turns true;
  * - by hand: a planned income is written alone, while every path that received the

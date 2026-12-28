@@ -92,6 +92,8 @@ export async function createUserToHouseTransferInTx(
       house_id: houseId,
       fortnight_id: houseFortnightId,
       wallet_id: houseWalletId ?? null,
+      // The house wallet gets the money below, so nothing may credit it again.
+      wallet_credited: houseWalletId != null,
     },
   });
 
