@@ -17,6 +17,7 @@ import {
   isSpendableCashWalletType,
 } from '@/lib/finance/wallet-accounting';
 import { resolveTemplateDueDay } from '@/lib/finance/expense-template-due';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import { DomainError } from '@/lib/finance/domain-error';
 
@@ -111,15 +112,9 @@ export type ExpenseWithMeta = Awaited<
 >;
 
 async function mapExpenseToTransactionDto(expense: ExpenseTransactionDtoSource) {
-  const dateValue = expense.payment_date || expense.created_at;
-  const dateStr =
-    dateValue instanceof Date
-      ? formatCalendarDate(dateValue)
-      : formatCalendarDate(new Date(dateValue));
-
   return {
     id: expense.id,
-    date: dateStr,
+    date: formatCalendarDate(expenseEffectiveDate(expense)),
     description: expense.description,
     amount: expense.amount,
     category: expense.category?.name ?? '',

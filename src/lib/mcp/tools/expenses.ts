@@ -9,6 +9,7 @@ import {
 } from '@/lib/finance/expense.service';
 import { isCreditWalletType } from '@/lib/finance/wallet-accounting';
 import { listExpensesWithTotals } from '@/lib/finance/expense-list.service';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import { getWalletAmountForOwner } from '@/lib/finance/wallet.service';
 import type { PaymentMethodType } from '@/generated/prisma/client';
 import { createCreditCardPurchaseSchema } from '@/schemas/credit-card.schema';
@@ -213,7 +214,7 @@ export function registerExpenseTools(server: McpServer) {
         limit: args.limit,
         expenses: expenses.map((expense) => ({
           id: expense.id,
-          date: formatCalendarDate(expense.payment_date ?? expense.created_at),
+          date: formatCalendarDate(expenseEffectiveDate(expense)),
           description: expense.description,
           amount: Number(expense.amount),
           wallet_id: expense.wallet_id,
