@@ -1,5 +1,6 @@
 import { formatCalendarDate } from '@/lib/calendar-dates';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/credit-card-statement.service';
+import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
 import { isCreditInstallmentExpense } from '@/lib/finance/expense-planning-scope';
 import {
   composeCardDebtAccount,
@@ -160,7 +161,7 @@ export const getLiquidityDebtBreakdown = async (
       );
       cycle = walletExpenses.flatMap((expense) => {
         if (isCreditInstallmentExpense(expense)) return [];
-        const effectiveDate = expense.payment_date ?? expense.created_at;
+        const effectiveDate = expenseEffectiveDate(expense);
         if (!isWithinRange(effectiveDate, window.currentCycleStart, window.currentCycleEnd)) {
           return [];
         }
