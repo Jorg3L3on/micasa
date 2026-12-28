@@ -877,6 +877,7 @@ describe('create_month', () => {
       frequency: 'BIWEEKLY',
       recurrent: true,
       active: true,
+      created_at: new Date('2026-10-01T12:00:00.000Z'),
       ...HOUSE_FILTER,
     });
   });

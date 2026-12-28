@@ -41,6 +41,8 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 const ownerFilter = { user_id: 1, house_id: null } as const;
+/** Created long before the months under test, so every window is allowed. */
+const created_at = new Date('2026-01-01T12:00:00.000Z');
 
 describe('ensureBudgetPeriodsForMonth', () => {
   beforeEach(() => {
@@ -104,7 +106,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
       .mockResolvedValueOnce([]) // reconcile WEEKLY
       .mockResolvedValueOnce([]) // reconcile DAILY
       .mockResolvedValueOnce([]) // reconcile CUSTOM
-      .mockResolvedValueOnce([{ id: 10, frequency: 'WEEKLY' }]);
+      .mockResolvedValueOnce([{ id: 10, frequency: 'WEEKLY', created_at }]);
 
     await ensureBudgetPeriodsForMonth(ownerFilter, 2026, 6);
 
@@ -155,7 +157,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
       },
     ]);
     mocks.budgetFindMany
-      .mockResolvedValueOnce([{ id: 10 }]) // BIWEEKLY
+      .mockResolvedValueOnce([{ id: 10, created_at }]) // BIWEEKLY
       .mockResolvedValueOnce([]) // WEEKLY
       .mockResolvedValueOnce([]) // DAILY
       .mockResolvedValueOnce([]); // CUSTOM
@@ -200,7 +202,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
       },
     ]);
     mocks.budgetFindMany
-      .mockResolvedValueOnce([{ id: 10 }]) // BIWEEKLY
+      .mockResolvedValueOnce([{ id: 10, created_at }]) // BIWEEKLY
       .mockResolvedValueOnce([]) // WEEKLY
       .mockResolvedValueOnce([]) // DAILY
       .mockResolvedValueOnce([]); // CUSTOM
@@ -316,7 +318,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
     it('leaves an aligned BIWEEKLY budget and its periods untouched', async () => {
       mocks.budgetFindMany
         .mockResolvedValueOnce([
-          { id: 10, start_date: mxMidnight('2026-07-31'), end_date: mxMidnight('2026-08-14') },
+          { id: 10, created_at, start_date: mxMidnight('2026-07-31'), end_date: mxMidnight('2026-08-14') },
         ])
         .mockResolvedValue([]);
       mocks.budgetPeriodFindMany.mockResolvedValue([
@@ -336,7 +338,7 @@ describe('ensureBudgetPeriodsForMonth', () => {
     it('moves the BIWEEKLY template window when it points at another quincena', async () => {
       mocks.budgetFindMany
         .mockResolvedValueOnce([
-          { id: 10, start_date: mxMidnight('2026-07-15'), end_date: mxMidnight('2026-07-30') },
+          { id: 10, created_at, start_date: mxMidnight('2026-07-15'), end_date: mxMidnight('2026-07-30') },
         ])
         .mockResolvedValue([]);
       mocks.budgetPeriodFindMany.mockResolvedValue([

@@ -235,6 +235,8 @@ describe('listHistoryPeriods', () => {
 });
 
 describe('generatePeriodsForMonth', () => {
+  const created_at = new Date('2026-01-01T12:00:00.000Z');
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.budgetPeriodFindFirst.mockResolvedValue(null);
@@ -244,7 +246,7 @@ describe('generatePeriodsForMonth', () => {
 
   it('creates windows for each recurrent budget across both fortnights', async () => {
     mocks.budgetFindMany.mockResolvedValue([
-      { id: 10, frequency: 'WEEKLY' },
+      { id: 10, frequency: 'WEEKLY', created_at },
     ]);
     mocks.fortnightFindMany.mockResolvedValue([
       {
@@ -264,9 +266,23 @@ describe('generatePeriodsForMonth', () => {
     expect(mocks.budgetPeriodCreate).toHaveBeenCalledTimes(6);
   });
 
+  it.each([
+    ['DAILY', 10], // June 20 to 29
+    ['WEEKLY', 4], // weeks ending June 20 (seen from both quincenas), 27 and July 4
+    ['BIWEEKLY', 1],
+  ])('%s skips the periods that ended before the budget was created', async (frequency, total) => {
+    mocks.budgetFindMany.mockResolvedValue([
+      // Mexico City wall clock, as the column stores it.
+      { id: 10, frequency, created_at: new Date('2026-06-20T21:00:00.000Z') },
+    ]);
+    mocks.fortnightFindMany.mockResolvedValue([{ period: 'FIRST' }, { period: 'SECOND' }]);
+
+    expect((await generatePeriodsForMonth(2026, 6, ownerFilter)).total).toBe(total);
+  });
+
   it('skips CUSTOM budgets', async () => {
     mocks.budgetFindMany.mockResolvedValue([
-      { id: 10, frequency: 'CUSTOM' },
+      { id: 10, frequency: 'CUSTOM', created_at },
     ]);
     mocks.fortnightFindMany.mockResolvedValue([
       {
@@ -282,7 +298,7 @@ describe('generatePeriodsForMonth', () => {
   });
 
   it('skips insert when a period already covers the same civil days with different timestamps', async () => {
-    mocks.budgetFindMany.mockResolvedValue([{ id: 10, frequency: 'BIWEEKLY' }]);
+    mocks.budgetFindMany.mockResolvedValue([{ id: 10, frequency: 'BIWEEKLY', created_at }]);
     mocks.fortnightFindMany.mockResolvedValue([
       {
         period: 'FIRST',
