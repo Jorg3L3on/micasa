@@ -224,11 +224,16 @@ html:has(.mc-root) body {
   padding: 0 16px;
   text-decoration: none;
   font-size: 14px;
+  white-space: nowrap;
   color: var(--mc-text-2);
 }
 
 .mc-login:hover {
   color: #ffffff;
+}
+
+.mc-login-short {
+  display: none;
 }
 
 .mc-header .mc-cta {
@@ -688,8 +693,40 @@ html:has(.mc-root) body {
 }
 
 @media (max-width: 520px) {
+  /* Brand, Entrar and Crear cuenta share one row down to 320px. */
+  .mc-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 6px 6px 14px;
+  }
+
+  .mc-brand {
+    gap: 8px;
+  }
+
+  .mc-header-actions {
+    gap: 2px;
+  }
+
   .mc-login {
+    justify-content: center;
+    min-width: 44px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    color: var(--mc-text);
+  }
+
+  .mc-login-full {
     display: none;
+  }
+
+  .mc-login-short {
+    display: inline;
+  }
+
+  .mc-header .mc-cta {
+    padding: 0 14px;
+    white-space: nowrap;
   }
 
   .mc-hero-text {
@@ -699,6 +736,22 @@ html:has(.mc-root) body {
 
   .mc-rail {
     padding: 0 16px 24px;
+  }
+}
+
+@media (max-width: 359px) {
+  .mc-header {
+    width: calc(100% - 16px);
+    padding-left: 10px;
+  }
+
+  .mc-brand-mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .mc-brand-name {
+    font-size: 17px;
   }
 }
 

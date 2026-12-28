@@ -6,111 +6,75 @@ alwaysApply: false
 
 # Fintech UI Design System
 
-Canonical tokens, glass recipes, and landing-vs-app rules: **`DESIGN.md`**. Dark default is Orion navy (`#060914`), electric blue primary (`#3a37fc`) for CTAs and selection, including the landing. Do not commit third-party mockup images.
+Tokens, surfaces and every rule: **`DESIGN.md`**; if this file disagrees with it, follow `DESIGN.md`. Dark default is Orion navy (`#060914`) with an electric blue primary (`#3a37fc`) for the primary action. Light must look right too. Do not commit third-party mockup images.
 
 When building or updating UI components, follow this premium fintech design language consistently.
 
-## Card Headers
+## Cards
 
-Every card gets an **icon badge** in a tinted pill + title + optional subtitle:
+Every card is a `GlassCard` (`src/components/glass/GlassCard.tsx`). Its `title`, `subtitle`, `icon` and `actions` draw the header (`SectionHeader`): the icon sits in a glass pill in the foreground color. Cards have no accent color of their own.
 
 ```tsx
-<span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/10 dark:bg-violet-500/15">
-  <Receipt className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-</span>
+<GlassCard icon={Receipt} title="Gastos de la quincena" subtitle="4 pendientes">
+  <GlassInset>…</GlassInset>
+</GlassCard>
 ```
 
-- Each card/section has its own accent color identity (emerald for balance, blue for income, violet for expenses, amber for pending)
-- Title: `text-sm font-semibold leading-none`
-- Subtitle: `text-caption text-muted-foreground`
+- Rows and tiles inside a card: `GlassInset` or hairlines. No glass inside glass, no `bg-card` box on glass.
+- No grid, sheen or tinted wash on glass, and **no colored left accents** (Plania decision 41117366).
+- Do not invent a second glass recipe. `AppAtmosphere` already owns the page's blurred background.
 
-## Color-Accented Metric Cards
+## Hero figures and status
 
-**No colored left accents** and **no** tinted panel fill (`bg-*-500/5` etc.) on metric strips (DESIGN.md, Plania decision 41117366). Keep the shell calm with `METRIC_STRIP_CLASS` from `src/components/ui/metric-strip.ts`; status comes from the value color, a `STATUS_BADGE` chip, typography and optional **icon pill** tints.
-
-Color mapping (text/icon colors):
-- **Income / Bank**: blue (`blue-500`)
-- **Paid / Success**: green (`green-500`)
-- **Pending / Warning**: amber (`amber-500`)
-- **Balance / Available**: emerald (`emerald-500`)
-- **Expenses / Spending**: violet (`violet-500`)
-- **Negative / Overdue**: destructive (`destructive`)
+- Hero figures: `KpiTile`, four at most. `METRIC_STRIP_CLASS`, `KPI_METRIC_CARD_SHELL_CLASS` and `STATUS_BADGE_CLASS` are retired.
+- Status: `StatusChip`, or `STATUS_TEXT_CLASS` / `STATUS_FILL_CLASS` / `STATUS_SOFT_CLASS` (`src/lib/status-tone.ts`). The tones are `success`, `pending`, `overdue`, `income`, `expense` and `info`. No raw palette classes (`green-500`, `violet-500`…) for these states.
 
 ## Typography for Financial Data
 
 - Amounts: `<Money>` — `font-sans tabular-nums`, never `font-mono`
-- Large hero amounts: `Money` `size="hero"` (`text-2xl font-bold`)
-- Card metric amounts: `Money` `size="row"` (`text-sm font-semibold`)
-- Labels: `text-caption font-semibold uppercase tracking-wider text-muted-foreground`
+- Large hero amounts: `KpiTile`, or `Money` `size="hero"`
+- Row amounts: `Money` `size="row"` (`text-sm font-semibold`)
+- Labels: `eyebrow text-muted-foreground`
 - Sub-info: `text-caption text-muted-foreground`
 
-## Progress Bars (Segmented)
+## Progress Bars
 
-For paid/pending/available breakdowns, use a segmented horizontal bar:
-
-```tsx
-<div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/50">
-  <div className="h-full rounded-l-full bg-green-500 dark:bg-green-400" style={{ width: `${paidPct}%` }} />
-  <div className="h-full bg-amber-400 dark:bg-amber-500" style={{ width: `${pendingPct}%` }} />
-</div>
-```
-
-Below the bar, add dot legends:
-
-```tsx
-<span className="flex items-center gap-1">
-  <span className="inline-block h-1.5 w-1.5 rounded-full bg-green-500" />
-  <span className="text-caption text-muted-foreground">Label</span>
-</span>
-```
-
-## Icon Badges in Tinted Pills
-
-Wrap icons in a small tinted container matching the section's accent:
-
-```tsx
-<span className="flex h-5 w-5 items-center justify-center rounded-md bg-green-500/10 dark:bg-green-500/15 shrink-0">
-  <CheckCircle2 className="h-3 w-3 text-green-600 dark:text-green-400" />
-</span>
-```
+- `h-2` for totals, `h-1.5` for sub-bars, filled with `getAuraBarStyle` (`src/lib/ui/aura-palette.ts`) or a status fill (`bg-status-success`, `bg-status-pending`).
+- The track of a glowing bar is not `overflow-hidden`.
+- The paid / pending / available breakdown of a quincena is `CommitmentMeter`, on Panel only.
 
 ## Scrollable Strips
 
-For horizontally scrollable content (e.g. wallet cards), use:
-- `overflow-x-auto scrollbar-hide` on the scroll container
-- `shrink-0` on each card
-- Edge fade gradients: `bg-linear-to-r from-background to-transparent` on both sides
-- Cards get `hover:shadow-md transition-shadow duration-200`
+- `overflow-x-auto` on the container, `shrink-0` on each item.
+- Fade the ends with `overflowControls="fade"` (`SegmentedControl`) or a `mask-image`, never with a `from-background` gradient on top.
 
-## Table Footer Rows
+## Tables
+
+`DataTable` brings its own glass card; pass `embedded` only inside a card that already exists. Totals row:
 
 ```tsx
 <TableRow className="border-t-2 border-border/60 bg-muted/30">
-  <TableCell className="text-right py-2.5">
-    <span className="text-caption font-semibold uppercase tracking-wider text-muted-foreground">Total</span>
+  <TableCell className="py-2.5 text-right">
+    <span className="eyebrow text-muted-foreground">Total</span>
   </TableCell>
-  <TableCell className="text-right py-2.5">
-    <span className="text-sm font-bold font-sans tabular-nums">{formatCurrency(total)}</span>
+  <TableCell className="py-2.5 text-right">
+    <Money value={total} size="row" />
   </TableCell>
 </TableRow>
 ```
 
-## Card Shells
-
-- Use `overflow-hidden border-border/60` on all Card components
-- Dark glass (planner, summaries): reuse `MONTHLY_PANEL_SHELL_CLASS` (`src/components/monthly/monthly-panel-shell.ts`) — `.orion-panel-glass` + `dark:backdrop-blur-xl`. No grid overlay. Do not invent a second glass recipe.
-- Hero sections get subtle background decoration: `pointer-events-none absolute` blurred circles (`AppAtmosphere` already owns the app's page-level orbs)
-- Expandable sections use hover rows: `rounded-md px-2 py-1 -mx-1 transition-colors hover:bg-muted/40`
-
 ## CTAs
 
-- **Primary (app and landing):** default `<Button>` (electric blue `#3a37fc` in dark + violet ring). `--primary` is that fill, plus selection, icon pills, toggles, and focus rings. Brand copy on navy uses `text-primary-text`. One primary control per block.
+- **Primary:** default `<Button>`, electric blue in both themes. One primary control per block.
+- `bg-primary` is only for the primary button, a switch that is on, the active icon of the rail and the count bubble on a tab. A chosen option is a glass pill, never blue.
+- Brand copy (links, dates, Cancelar) uses `text-primary-text`, not `text-primary`.
+- The landing has its own pill buttons (`.mc-cta`).
 
 ## General Principles
 
 - Use `cn()` for conditional classes
-- Negative amounts always get `text-destructive`
+- The color of an amount comes from the `tone` of `Money`
 - Paid/completed rows: `bg-muted/20 opacity-75`
 - Use `shrink-0` (not `flex-shrink-0`) per Tailwind v4
-- Dark mode: always provide `dark:` variants for accent colors (e.g. `text-blue-600 dark:text-blue-400`, `bg-blue-500/10 dark:bg-blue-500/15`). Brand emphasis (dates, links, Cancelar, money accents) uses `text-primary-text`, not `text-primary`.
-- Accessibility: always include `aria-label` on interactive elements and `role="region"` with `aria-label` on data sections
+- Use tokens that already carry both themes instead of pairs of palette classes with `dark:`
+- Accessibility: `aria-label` on icon-only controls, 44px targets on phones, and `role="region"` with `aria-label` on data sections
