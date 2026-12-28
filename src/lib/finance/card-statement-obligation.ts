@@ -150,6 +150,8 @@ export type BuildCardStatementObligationInput = {
   persistedMinimumPayment?: number | null;
   /** Calendar YYYY-MM-DD for overdue check; defaults to today in Mexico City. */
   todayYmd?: string;
+  /** The statement is older than today's one (`isPastStatementWindow`). */
+  isPastCycle?: boolean;
 };
 
 export type StatementPayoffResolution = {
@@ -544,6 +546,7 @@ export const buildCardStatementObligation = (
     currentCycleEndYmd,
     allowOutstandingBalanceFallback:
       input.allowOutstandingBalanceFallback ?? true,
+    isPastCycle: input.isPastCycle,
   });
   const statementPayoff = payoff.amount;
   const remainingStatementDue = statementPayoff ?? 0;

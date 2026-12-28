@@ -1542,6 +1542,7 @@ async function getDuePaymentsWithAsOf(
       asOfYmd,
       plannedGrossAmount: null,
       allowOutstandingBalanceFallback,
+      isPastCycle: isPastStatementWindow(window),
     });
 
     const fields = toDuePaymentItemFields(obligation);
@@ -1689,6 +1690,8 @@ async function getDuePaymentsForPlannerMonthImpl(
       paymentsAppliedToFortnight: item.paymentsAppliedToFortnight,
       nextDuePayment: item.nextDuePayment,
       periodObligation: item.periodObligation,
+      obligationAmountSource: item.obligationAmountSource,
+      declaredZero: item.declaredZero,
     });
 
   return {

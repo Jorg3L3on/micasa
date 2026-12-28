@@ -12,6 +12,7 @@ import type {
   DuePaymentItem,
 } from '@/types/catalog';
 import {
+  isPastStatementWindow,
   resolveCreditCardStatementWindow,
 } from '@/lib/finance/card-statement-obligation';
 import {
@@ -250,6 +251,7 @@ export async function getCreditCardPaymentPlanViews(
           asOfYmd: todayYmd,
           persistedMinimumPayment:
             card.minimum_payment == null ? null : Number(card.minimum_payment),
+          isPastCycle: isPastStatementWindow(window, todayYmd),
         },
         plannedGrossAmount: plannedGross,
         paymentsAppliedToFortnight,
@@ -287,6 +289,8 @@ export async function getCreditCardPaymentPlanViews(
           paymentsAppliedToFortnight: view.paymentsAppliedToFortnight,
           nextDuePayment: view.effectiveAmount,
           periodObligation: view.periodObligation,
+          obligationAmountSource: view.obligationAmountSource,
+          declaredZero: view.declaredZero,
           today: now,
         }),
     )
