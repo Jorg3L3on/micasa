@@ -7,6 +7,7 @@ import {
   listLoansByOwner,
 } from '@/lib/finance/loan.service';
 import { createLoanSchema } from '@/schemas/loan.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function GET(request: NextRequest) {
   const route = 'GET /api/loans';
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const message =
-      error instanceof Error ? error.message : 'Error al crear el préstamo';
+      error instanceof DomainError ? error.message : 'Error al crear el préstamo';
     console.error('Error creating loan:', error);
     // Unexpected failures historically returned 400; still report them.
     reportApiError(error, { route, owner });

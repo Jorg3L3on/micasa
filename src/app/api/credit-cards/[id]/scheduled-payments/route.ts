@@ -24,7 +24,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       const walletId = await parseWalletId(params);
       if (walletId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -38,7 +38,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     console.error('Error listing scheduled card payments:', error);
     return NextResponse.json(
-      { error: 'Failed to list scheduled payments' },
+      { error: 'No se pudieron cargar los pagos programados' },
       { status: 500 },
     );
   }
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const walletId = await parseWalletId(params);
       if (walletId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     console.error('Error creating scheduled card payment:', error);
     return NextResponse.json(
-      { error: 'Failed to create scheduled payment' },
+      { error: 'No se pudo crear el pago programado' },
       { status: 500 },
     );
   }

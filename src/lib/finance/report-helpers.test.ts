@@ -27,20 +27,20 @@ describe('parseFortnightPeriod', () => {
     expect(fortnightPeriodParamError('FIRST')).toBeNull();
     expect(fortnightPeriodParamError('1')).toBeNull();
     expect(fortnightPeriodParamError('THIRD')).toBe(
-      'period must be FIRST or SECOND',
+      'Quincena inválida',
     );
     expect(fortnightPeriodParamError('')).toBeNull();
     expect(fortnightPeriodParamError('  ')).toBeNull();
     expect(strictFortnightPeriodParamError(null)).toBeNull();
     expect(strictFortnightPeriodParamError('1')).toBeNull();
     expect(strictFortnightPeriodParamError('')).toBe(
-      'period must be FIRST or SECOND',
+      'Quincena inválida',
     );
     expect(strictFortnightPeriodParamError('  ')).toBe(
-      'period must be FIRST or SECOND',
+      'Quincena inválida',
     );
     expect(strictFortnightPeriodParamError('abc')).toBe(
-      'period must be FIRST or SECOND',
+      'Quincena inválida',
     );
   });
 

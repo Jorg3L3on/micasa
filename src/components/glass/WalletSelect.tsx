@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
-import { formatMoney } from '@/lib/money';
+import { wholeAmount } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
 /** What the select needs from a wallet. Savings goals are not wallets to pay with: leave them out. */
@@ -45,13 +45,13 @@ export type WalletSelectProps = {
 const walletInfo = (w: SelectableWallet) =>
   w.isCard
     ? [
-        w.available != null ? `Disponible ${formatMoney(w.available)}` : null,
+        w.available != null ? `Disponible ${wholeAmount(w.available)}` : null,
         w.cutoffDay ? `corte ${w.cutoffDay}` : 'sin día de corte',
         w.dueDay ? `pago ${w.dueDay}` : null,
       ]
         .filter(Boolean)
         .join(' · ')
-    : `Saldo ${formatMoney(w.balance ?? 0)}`;
+    : `Saldo ${wholeAmount(w.balance ?? 0)}`;
 
 /** The one way to pick a wallet: the menu groups cards and cash/debit, each with its line. */
 export const WalletSelect = ({

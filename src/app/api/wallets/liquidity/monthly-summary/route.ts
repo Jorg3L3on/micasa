@@ -210,7 +210,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching monthly summary:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch monthly summary' },
+      { error: 'No se pudo cargar el resumen mensual' },
       { status: 500 },
     );
   }

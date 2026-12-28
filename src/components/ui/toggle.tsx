@@ -58,10 +58,16 @@ export function Toggle({
   const suppressClickRef = useRef(false);
   /** Visual ON while dragging past midpoint (before commit). */
   const [lit, setLit] = useState(checked);
+  /** Same as `draggingRef`, readable while rendering. */
+  const [dragging, setDragging] = useState(false);
+  const [seenChecked, setSeenChecked] = useState(checked);
+  if (checked !== seenChecked) {
+    setSeenChecked(checked);
+    if (!dragging) setLit(checked);
+  }
 
   useEffect(() => {
     if (draggingRef.current) return;
-    setLit(checked);
     void animate(x, checked ? TRAVEL : 0, {
       type: reduceMotion ? 'tween' : 'spring',
       stiffness: 520,
@@ -84,6 +90,7 @@ export function Toggle({
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (disabled || e.button !== 0) return;
     draggingRef.current = true;
+    setDragging(true);
     movedRef.current = false;
     startXRef.current = e.clientX;
     lastXRef.current = e.clientX;
@@ -114,6 +121,7 @@ export function Toggle({
   const finishPointer = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    setDragging(false);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {

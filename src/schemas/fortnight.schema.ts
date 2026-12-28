@@ -10,7 +10,7 @@ export const fortnightPeriodSchema = z.enum(['FIRST', 'SECOND'], {
 });
 
 export const overrideAmountSchema = z.object({
-  amount: z.number().min(0, 'Amount must be greater than or equal to 0'),
+  amount: z.number().min(0, 'El monto debe ser mayor o igual a 0'),
   year: yearSchema,
   month: monthSchema,
 });

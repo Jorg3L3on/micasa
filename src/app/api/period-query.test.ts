@@ -122,7 +122,7 @@ describe('period query normalization', () => {
     ]) {
       const response = await getJson(getFortnights, path);
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'period must be FIRST or SECOND' });
+      expect(response.body).toEqual({ error: 'Quincena inválida' });
     }
     expect(findFortnightByCalendarPeriod).not.toHaveBeenCalled();
 
@@ -218,7 +218,7 @@ describe('period query normalization', () => {
     for (const [handler, path] of cases) {
       const response = await getJson(handler, path);
       expect(response.status).toBe(400);
-      expect(response.body.error).toBe('period must be FIRST or SECOND');
+      expect(response.body.error).toBe('Quincena inválida');
     }
     expect(findFortnightByCalendarPeriod).not.toHaveBeenCalled();
     expect(getReportSummary).not.toHaveBeenCalled();

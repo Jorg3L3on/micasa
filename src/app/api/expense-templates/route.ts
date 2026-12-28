@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching expense templates:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch expense templates' },
+      { error: 'No se pudieron cargar los gastos programados' },
       { status: 500 },
     );
   }
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -163,14 +163,14 @@ export async function POST(request: NextRequest) {
       error.code === 'P2002'
     ) {
       return NextResponse.json(
-        { error: 'Expense template with this name already exists' },
+        { error: 'Ya existe un gasto programado con ese nombre' },
         { status: 409 },
       );
     }
 
     console.error('Error creating expense template:', error);
     return NextResponse.json(
-      { error: 'Failed to create expense template' },
+      { error: 'No se pudo crear el gasto programado' },
       { status: 500 },
     );
   }
@@ -186,7 +186,7 @@ export async function PUT(request: NextRequest) {
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -205,7 +205,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -217,14 +217,14 @@ export async function PUT(request: NextRequest) {
       error.code === 'P2025'
     ) {
       return NextResponse.json(
-        { error: 'Expense template not found' },
+        { error: 'Gasto programado no encontrado' },
         { status: 404 },
       );
     }
 
     console.error('Error updating expense template:', error);
     return NextResponse.json(
-      { error: 'Failed to update expense template' },
+      { error: 'No se pudo actualizar el gasto programado' },
       { status: 500 },
     );
   }
@@ -239,7 +239,7 @@ export async function PATCH(request: NextRequest) {
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -258,7 +258,7 @@ export async function PATCH(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -270,14 +270,14 @@ export async function PATCH(request: NextRequest) {
       error.code === 'P2025'
     ) {
       return NextResponse.json(
-        { error: 'Expense template not found' },
+        { error: 'Gasto programado no encontrado' },
         { status: 404 },
       );
     }
 
     console.error('Error updating expense template active flag:', error);
     return NextResponse.json(
-      { error: 'Failed to update expense template' },
+      { error: 'No se pudo actualizar el gasto programado' },
       { status: 500 },
     );
   }
@@ -293,7 +293,7 @@ export async function DELETE(request: NextRequest) {
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -305,7 +305,7 @@ export async function DELETE(request: NextRequest) {
 
       return NextResponse.json(
         {
-          message: 'Expense template deleted successfully',
+          message: 'Gasto programado eliminado',
           detachedExpenseCount,
         },
         { status: 200 },
@@ -319,14 +319,14 @@ export async function DELETE(request: NextRequest) {
       error.code === 'P2025'
     ) {
       return NextResponse.json(
-        { error: 'Expense template not found' },
+        { error: 'Gasto programado no encontrado' },
         { status: 404 },
       );
     }
 
     console.error('Error deleting expense template:', error);
     return NextResponse.json(
-      { error: 'Failed to delete expense template' },
+      { error: 'No se pudo eliminar el gasto programado' },
       { status: 500 },
     );
   }

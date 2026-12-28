@@ -25,7 +25,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       const fortnightId = await parseFortnightId(params);
       if (fortnightId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -71,7 +71,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -92,7 +92,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     console.error('Error saving card payment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to save card payment plan' },
+      { error: 'No se pudo guardar el pago planeado' },
       { status: 500 },
     );
   }
@@ -104,7 +104,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       const fortnightId = await parseFortnightId(params);
       if (fortnightId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -113,7 +113,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       const walletId = walletIdRaw != null ? Number(walletIdRaw) : NaN;
       if (!Number.isFinite(walletId) || walletId <= 0) {
         return NextResponse.json(
-          { error: 'walletId query parameter is required' },
+          { error: 'Falta elegir la tarjeta' },
           { status: 400 },
         );
       }
@@ -134,7 +134,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     console.error('Error clearing card payment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to clear card payment plan' },
+      { error: 'No se pudo quitar el pago planeado' },
       { status: 500 },
     );
   }

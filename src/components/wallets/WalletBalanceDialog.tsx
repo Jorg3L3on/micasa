@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { FinanceContextType } from '@/types/finance-context';
 import { clientFetchFromApi } from '@/lib/api/client-fetch';
+import { wholeAmount } from '@/lib/money';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ToggleField } from '@/components/ui/toggle';
@@ -75,8 +76,8 @@ export default function WalletBalanceDialog({
 
   const dialogTitle = isCredit ? 'Ajustar deuda' : 'Ajustar saldo';
   const dialogDescription = isCredit
-    ? `${walletName} — deuda actual en libros: ${formatCurrency(currentAmount)}. No registra movimientos ni pagos: solo alinea el saldo utilizado con el emisor si difiere de compras y pagos cargados en MiCasa.`
-    : `${walletName} — saldo actual en libros: ${formatCurrency(currentAmount)}.`;
+    ? `${walletName} — deuda actual en libros: ${wholeAmount(currentAmount)}. No registra movimientos ni pagos: solo alinea el saldo utilizado con el emisor si difiere de compras y pagos cargados en MiCasa.`
+    : `${walletName} — saldo actual en libros: ${wholeAmount(currentAmount)}.`;
   const amountLabel = isCredit ? 'Nueva deuda' : 'Nuevo saldo';
 
   const handleSaveBalance = useCallback(async () => {

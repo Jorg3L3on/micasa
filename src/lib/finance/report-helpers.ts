@@ -3,7 +3,7 @@ import { FortnightPeriod } from '@/generated/prisma/client';
 import prisma from '@/lib/prisma';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
-const FORTNIGHT_PERIOD_ERROR = 'period must be FIRST or SECOND';
+const FORTNIGHT_PERIOD_ERROR = 'Quincena inválida';
 
 /**
  * Shared check for `?period=`. Parsing stays in `parseFortnightPeriod`.

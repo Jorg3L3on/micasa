@@ -12,6 +12,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching scheduled budgets:', error);
-    return NextResponse.json({ error: 'Failed to fetch scheduled budgets' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron cargar los presupuestos programados' }, { status: 500 });
   }
 }

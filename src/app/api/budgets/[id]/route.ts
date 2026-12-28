@@ -27,7 +27,7 @@ export async function PATCH(
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validation error', details: error.issues }, { status: 400 });
+      return NextResponse.json({ error: 'Error de validación', details: error.issues }, { status: 400 });
     }
     if (
       error &&
@@ -50,7 +50,7 @@ export async function PATCH(
       return NextResponse.json({ error: (error as ErrorWithCode).message }, { status });
     }
     console.error('Error updating budget:', error);
-    return NextResponse.json({ error: 'Failed to update budget' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo actualizar el presupuesto' }, { status: 500 });
   }
 }
 
@@ -81,6 +81,6 @@ export async function DELETE(
       return NextResponse.json({ error: 'Presupuesto no encontrado' }, { status: 404 });
     }
     console.error('Error deactivating budget:', error);
-    return NextResponse.json({ error: 'Failed to deactivate budget' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo desactivar el presupuesto' }, { status: 500 });
   }
 }

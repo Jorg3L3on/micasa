@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
+import { wholeAmount } from '@/lib/money';
 import { formatCurrency } from '@/lib/utils';
 
 export const insufficientWalletExpenseMessage = (
@@ -9,7 +10,7 @@ export const insufficientWalletExpenseMessage = (
   balance: number,
   amount: number,
 ) =>
-  `${walletName} tiene ${formatCurrency(balance)}. Este gasto de ${formatCurrency(amount)} supera el saldo, así que no se descontará de esa billetera. Si continúas, el gasto se registra y el saldo no cambia.`;
+  `${walletName} tiene ${wholeAmount(balance)}. Este gasto de ${formatCurrency(amount)} supera el saldo, así que no se descontará de esa billetera. Si continúas, el gasto se registra y el saldo no cambia.`;
 
 export function InsufficientWalletExpenseNotice({
   walletName,
@@ -25,7 +26,7 @@ export function InsufficientWalletExpenseNotice({
       role="status"
       className="rounded-lg border border-status-pending/30 bg-status-pending/10 px-3 py-2 text-xs leading-snug text-status-pending"
     >
-      {walletName} tiene {formatCurrency(balance)}. Este gasto supera el saldo,
+      {walletName} tiene {wholeAmount(balance)}. Este gasto supera el saldo,
       así que no se descontará de esa billetera.
     </p>
   );

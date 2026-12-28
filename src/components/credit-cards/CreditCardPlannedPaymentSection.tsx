@@ -76,20 +76,19 @@ export const CreditCardPlannedPaymentSection = ({
     setDialogOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (requestedCaptureFortnightId == null) return;
+  // A new request opens the dialog in the same render; the parent then clears it.
+  const [seenRequest, setSeenRequest] = useState<number | null>(null);
+  if (requestedCaptureFortnightId !== seenRequest) {
+    setSeenRequest(requestedCaptureFortnightId);
     const item = items.find(
       (row) => row.fortnightId === requestedCaptureFortnightId,
     );
-    onRequestedCaptureHandled?.();
-    if (!item) return;
-    handleOpenDialog(item);
-  }, [
-    requestedCaptureFortnightId,
-    items,
-    handleOpenDialog,
-    onRequestedCaptureHandled,
-  ]);
+    if (item) handleOpenDialog(item);
+  }
+
+  useEffect(() => {
+    if (requestedCaptureFortnightId != null) onRequestedCaptureHandled?.();
+  }, [requestedCaptureFortnightId, onRequestedCaptureHandled]);
 
   const handleSavePlan = async (data: CardPaymentPlanFormValues) => {
     if (!editingItem) return;

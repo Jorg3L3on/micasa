@@ -211,7 +211,7 @@ export async function createWalletForDefaultUser(data: CreateWalletInput) {
   });
 
   if (!defaultUser) {
-    throw new DomainError('NO_DEFAULT_USER', 'No active user found to own wallet');
+    throw new DomainError('NO_DEFAULT_USER', 'No hay un usuario activo para esta billetera');
   }
 
   const assignee_user_id = await resolveWalletAssignee(
@@ -378,7 +378,7 @@ export async function updateWalletMetadataForOwner(
   const ownerType = existing.house_id != null ? 'house' : 'user';
   const ownerId = existing.house_id ?? existing.user_id;
   if (ownerId == null) {
-    throw new DomainError('P2025', 'Wallet has no owner');
+    throw new DomainError('P2025', 'La billetera no tiene dueño');
   }
 
   let assignee_user_id: number | null | undefined;

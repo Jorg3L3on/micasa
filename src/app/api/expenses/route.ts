@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       });
       if (!category) {
         return NextResponse.json(
-          { error: 'Category not found' },
+          { error: 'Categoría no encontrada' },
           { status: 404 },
         );
       }
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
         });
         if (!wallet) {
           return NextResponse.json(
-            { error: 'Wallet not found' },
+            { error: 'Billetera no encontrada' },
             { status: 404 },
           );
         }
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -177,13 +177,13 @@ export async function POST(request: NextRequest) {
         (error as { code: string }).code === 'INSUFFICIENT_WALLET_BALANCE')
     ) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Invalid expense' },
+        { error: error instanceof Error ? error.message : 'Gasto no válido' },
         { status: 400 },
       );
     }
     console.error('Error creating expense from feed:', error);
     return NextResponse.json(
-      { error: 'Failed to create expense' },
+      { error: 'No se pudo crear el gasto' },
       { status: 500 },
     );
   }
