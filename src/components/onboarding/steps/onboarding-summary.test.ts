@@ -125,6 +125,7 @@ describe('summary title', () => {
     expect(summaryTitle('Mariana López')).toBe('Esto te queda libre, Mariana');
     expect(summaryTitle(null)).toBe('Esto te queda libre');
     expect(summaryTitle('   ')).toBe('Esto te queda libre');
+    expect(summaryTitle('Mariana López', true)).toBe('Aquí te falta dinero, Mariana');
   });
 });
 

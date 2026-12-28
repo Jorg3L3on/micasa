@@ -111,8 +111,24 @@ export const todayQuincenaCaption = (startDate: string, todayYmd: string): strin
 export const firstName = (fullName: string | null | undefined): string =>
   (fullName ?? '').trim().split(/\s+/)[0] ?? '';
 
-export const summaryTitle = (fullName: string | null | undefined): string => {
+/** Some quincena pays more than it earns. */
+export const hasNegativeQuincena = (
+  drafts: Pick<SummaryDrafts, 'incomeTemplates' | 'expenseTemplates'>,
+): boolean => {
+  const { first, second } = computeOnboardingPreview({
+    wallets: [],
+    incomeTemplates: drafts.incomeTemplates,
+    expenseTemplates: drafts.expenseTemplates,
+  });
+  return first.free < 0 || second.free < 0;
+};
+
+export const summaryTitle = (
+  fullName: string | null | undefined,
+  negative = false,
+): string => {
   const name = firstName(fullName);
+  if (negative) return name ? `Aquí te falta dinero, ${name}` : 'Aquí te falta dinero';
   return name ? `Esto te queda libre, ${name}` : 'Esto te queda libre';
 };
 

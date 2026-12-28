@@ -41,7 +41,7 @@ export const isMoreBankKey = (key: string | null): boolean =>
 
 /** Short chip labels for "¿Cuándo lo recibes?". */
 export const INCOME_WHEN_CHIPS: { value: FortnightFrequency; label: string }[] = [
-  { value: 'BOTH', label: 'Las dos quincenas' },
+  { value: 'BOTH', label: 'Ambas' },
   { value: 'FIRST', label: 'Solo la 1ª' },
   { value: 'SECOND', label: 'Solo la 2ª' },
 ];

@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/select';
 import {
   GroupedRow,
-  OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_ROW_TRIGGER_CLASS,
 } from '@/components/overlay/overlay-form';
@@ -48,7 +47,7 @@ const PRESET_ICONS: Record<ExpensePresetIcon, LucideIcon> = {
 const ICON_PILL_CLASS = cn(MONTHLY_ICON_PILL_CLASS, 'hidden size-9 md:flex');
 
 const AMOUNT_INPUT_CLASS =
-  'h-11 rounded-[10px] border-border/60 bg-white/[0.05] pr-3 text-right text-[15px] font-semibold tabular-nums dark:border-white/10 dark:bg-white/[0.05]';
+  'h-11 rounded-[10px] border-border/60 bg-white/[0.05] pr-3 text-right text-base font-semibold md:text-[15px] tabular-nums dark:border-white/10 dark:bg-white/[0.05]';
 
 type ExpenseRowProps = {
   expense: ExpenseTemplateDraft;
@@ -146,7 +145,7 @@ export function ExpenseRow({
                       onChange({ isRecurring: true, ...flagsFromFrequency(segment.value) })
                     }
                     className={cn(
-                      'min-h-10 min-w-12 rounded-[10px] px-2.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+                      'min-h-11 min-w-12 rounded-[10px] px-2.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
                       on
                         ? 'bg-card font-semibold text-foreground shadow-sm dark:bg-white/[0.12] dark:shadow-[inset_0_1px_0_rgb(255_255_255_/_0.2)]'
                         : 'font-medium text-muted-foreground hover:text-foreground',
@@ -173,7 +172,7 @@ export function ExpenseRow({
             {deleteButton ? <div className="order-4 hidden md:block">{deleteButton}</div> : null}
 
             {showDetails ? (
-              <div id={detailsId} className={cn(OVERLAY_GROUPED_CARD_CLASS, 'order-5 basis-full')}>
+              <div id={detailsId} className="order-5 basis-full divide-y divide-border/50 border-t border-border/50 dark:divide-white/[0.08] dark:border-white/[0.08]">
                 <GroupedRow label="Nombre" htmlFor={nameId}>
                   <Input
                     id={nameId}

@@ -1,10 +1,17 @@
 'use client';
 
-import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, CreditCard, Plus } from 'lucide-react';
+import { CalendarRange, Layers, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { SectionHeader } from '@/components/section-header';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
+import { CreditCardInstallmentPlansSection } from '@/components/credit-cards/CreditCardInstallmentPlansSection';
+import { CreditCardPaymentsChart } from '@/components/credit-cards/CreditCardPaymentsChart';
+import { CreditCardScheduledPaymentDialog } from '@/components/credit-cards/CreditCardScheduledPaymentDialog';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { KpiTile } from '@/components/glass/KpiTile';
+import { PageState } from '@/components/glass/PageState';
+import { PanelCardSkeleton } from '@/components/loading/page-skeletons';
+import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -12,10 +19,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { CreditCardInstallmentPlansSection } from '@/components/credit-cards/CreditCardInstallmentPlansSection';
-import { CreditCardPaymentsChart } from '@/components/credit-cards/CreditCardPaymentsChart';
-import { CreditCardScheduledPaymentDialog } from '@/components/credit-cards/CreditCardScheduledPaymentDialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   deleteCreditCardScheduledPayment,
   listCreditCardInstallmentPlans,
@@ -32,7 +35,7 @@ import type {
   CreditCardScheduledPaymentItem,
   CreditCardStatementPurchaseItem,
 } from '@/types/catalog';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatDate } from '@/lib/utils';
 
 type CreditCardCuotasTabProps = {
   creditCardId: number;
@@ -43,8 +46,6 @@ type CreditCardCuotasTabProps = {
   statementEnd: string;
   ownerQueryString: string;
   onChanged?: () => void | Promise<void>;
-  createPlanDialogOpen?: boolean;
-  onCreatePlanDialogOpenChange?: (open: boolean) => void;
   cycleLoading?: boolean;
 };
 
@@ -57,63 +58,57 @@ export const CreditCardCuotasTab = ({
   statementEnd,
   ownerQueryString,
   onChanged,
-  createPlanDialogOpen,
-  onCreatePlanDialogOpenChange,
   cycleLoading = false,
 }: CreditCardCuotasTabProps) => {
   const [plans, setPlans] = useState<CreditCardInstallmentPlanItem[]>([]);
   const [scheduledPayments, setScheduledPayments] = useState<
     CreditCardScheduledPaymentItem[]
   >([]);
-  const [commitmentsReady, setCommitmentsReady] = useState(false);
+  const [commitments, setCommitments] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [planCreateOpen, setPlanCreateOpen] = useState(false);
   const [scheduledDialogOpen, setScheduledDialogOpen] = useState(false);
   const [editingScheduled, setEditingScheduled] =
     useState<CreditCardScheduledPaymentItem | null>(null);
+  const [deletingScheduled, setDeletingScheduled] =
+    useState<CreditCardScheduledPaymentItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const msiExposure = useMemo(() => {
-    const portfolio = buildInstallmentPortfolio(purchases);
-    return sumInstallmentExposure(portfolio);
-  }, [purchases]);
-
+  const msiExposure = useMemo(
+    () => sumInstallmentExposure(buildInstallmentPortfolio(purchases)),
+    [purchases],
+  );
   const plansExposure = useMemo(
-    () =>
-      plans.reduce((sum, item) => sum + item.remainingBalance, 0),
+    () => plans.reduce((sum, item) => sum + item.remainingBalance, 0),
     [plans],
   );
-  const planCount = plans.length;
 
-  const loadPlansSummary = useCallback(async () => {
-    if (context.id === 0) {
-      setCommitmentsReady(true);
-      return;
-    }
-    try {
-      const [plansResponse, scheduledResponse] = await Promise.all([
-        listCreditCardInstallmentPlans(creditCardId, context),
-        listCreditCardScheduledPayments(creditCardId, context),
-      ]);
-      setPlans(plansResponse.items);
-      setScheduledPayments(scheduledResponse.items);
-    } catch {
-      setPlans([]);
-      setScheduledPayments([]);
-    } finally {
-      setCommitmentsReady(true);
-    }
+  const loadCommitments = useCallback(async () => {
+    if (context.id === 0) return;
+    await Promise.all([
+      listCreditCardInstallmentPlans(creditCardId, context),
+      listCreditCardScheduledPayments(creditCardId, context),
+    ]).then(
+      ([plansResponse, scheduledResponse]) => {
+        setPlans(plansResponse.items);
+        setScheduledPayments(scheduledResponse.items);
+        setCommitments('ready');
+      },
+      () => setCommitments('failed'),
+    );
   }, [context, creditCardId]);
 
   useEffect(() => {
-    void loadPlansSummary();
-  }, [loadPlansSummary]);
+    void loadCommitments();
+  }, [loadCommitments]);
 
-  const handleChanged = async () => {
-    await loadPlansSummary();
-    await onChanged?.();
+  const handleRetry = () => {
+    setCommitments('loading');
+    void loadCommitments();
   };
 
-  const handleOpenCreateScheduled = () => {
-    setEditingScheduled(null);
-    setScheduledDialogOpen(true);
+  const handleChanged = async () => {
+    await loadCommitments();
+    await onChanged?.();
   };
 
   const handleEditScheduled = (item: CreditCardScheduledPaymentItem) => {
@@ -121,14 +116,18 @@ export const CreditCardCuotasTab = ({
     setScheduledDialogOpen(true);
   };
 
-  const handleDeleteScheduled = async (item: CreditCardScheduledPaymentItem) => {
+  const handleConfirmDeleteScheduled = async () => {
+    if (!deletingScheduled) return;
+    setDeleteError(null);
     try {
-      await deleteCreditCardScheduledPayment(creditCardId, item.id, context);
-      toast.success('Cuota eliminada');
-      await handleChanged();
+      await deleteCreditCardScheduledPayment(creditCardId, deletingScheduled.id, context);
     } catch {
-      toast.error('No se pudo eliminar la cuota');
+      setDeleteError('No se pudo eliminar la cuota. Intenta de nuevo.');
+      return;
     }
+    toast.success('Cuota eliminada');
+    setDeletingScheduled(null);
+    await handleChanged();
   };
 
   const handleScheduledDialogOpenChange = (open: boolean) => {
@@ -136,51 +135,54 @@ export const CreditCardCuotasTab = ({
     setScheduledDialogOpen(open);
   };
 
-  const showSummary = msiExposure > 0 || plansExposure > 0;
+  const addMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-11 rounded-xl sm:size-9"
+          aria-label="Agregar cuota o plan"
+        >
+          <Plus className="size-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => setPlanCreateOpen(true)}>
+          Agregar plan a meses
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            setEditingScheduled(null);
+            setScheduledDialogOpen(true);
+          }}
+        >
+          Agregar cuota futura
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
-    <RevealGroup className="space-y-5">
-      <SectionHeader
-        level={3}
-        icon={CreditCard}
-        title="Cuotas y pagos futuros"
-        subtitle="MSI en tarjeta, planes manuales y calendario"
-        actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 shrink-0 rounded-xl"
-              aria-label="Agregar cuota"
-            >
-              <Plus data-icon="inline-start" className="h-3.5 w-3.5" aria-hidden />
-              Agregar cuota
-              <ChevronDown className="ml-0.5 h-3.5 w-3.5 opacity-70" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem
-              onClick={() => onCreatePlanDialogOpenChange?.(true)}
-            >
-              Agregar plan a meses
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleOpenCreateScheduled}>
-              Cuota futura programada
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        }
-      />
-
-      {cycleLoading || !commitmentsReady ? (
-        <Skeleton
-          className="h-56 w-full rounded-2xl"
-          aria-label="Cargando pagos y cuotas futuras"
-        />
+    <>
+      {cycleLoading || commitments === 'loading' ? (
+        <div className="space-y-5" role="status" aria-label="Cargando pagos y cuotas futuras">
+          <PanelCardSkeleton bodyClassName="h-72" />
+          <PanelCardSkeleton bodyClassName="h-24" />
+        </div>
+      ) : commitments === 'failed' ? (
+        <GlassCard aria-label="Cuotas y pagos futuros">
+          <PageState
+            kind="error"
+            inCard
+            title="No se pudieron cargar las cuotas"
+            description="Tus planes y pagos programados siguen guardados."
+            onRetry={handleRetry}
+          />
+        </GlassCard>
       ) : (
-        // Its own group: the data lands after the tab has already revealed.
-        <RevealGroup>
+        <RevealGroup className="space-y-5">
           <RevealItem>
             <CreditCardPaymentsChart
               paymentHistory={paymentHistory}
@@ -189,60 +191,51 @@ export const CreditCardCuotasTab = ({
               scheduledPayments={scheduledPayments}
               installmentPlans={plans}
               ownerQueryString={ownerQueryString}
+              actions={addMenu}
               onEditScheduled={handleEditScheduled}
-              onDeleteScheduled={handleDeleteScheduled}
+              onDeleteScheduled={(item) => {
+                setDeleteError(null);
+                setDeletingScheduled(item);
+              }}
+            />
+          </RevealItem>
+
+          {msiExposure > 0 || plansExposure > 0 ? (
+            <RevealItem index={1} className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4">
+              <KpiTile
+                label="Saldo MSI"
+                amount={msiExposure}
+                icon={Layers}
+                tone="info"
+                subtitle="Este corte solo cobra la mensualidad"
+              />
+              <KpiTile
+                label="Saldo del plan"
+                amount={plansExposure}
+                icon={CalendarRange}
+                tone="pending"
+                subtitle={
+                  plans.length > 0
+                    ? `${plans.length} plan${plans.length === 1 ? '' : 'es'}, informativo`
+                    : 'Sin planes'
+                }
+              />
+            </RevealItem>
+          ) : null}
+
+          <RevealItem index={2} className="empty:hidden">
+            <CreditCardInstallmentPlansSection
+              creditCardId={creditCardId}
+              context={context}
+              defaultDueDay={defaultDueDay}
+              items={plans}
+              createOpen={planCreateOpen}
+              onCreateOpenChange={setPlanCreateOpen}
+              onChanged={handleChanged}
             />
           </RevealItem>
         </RevealGroup>
       )}
-
-      {showSummary ? (
-        <RevealItem index={1} className="space-y-5">
-        <div
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-border/60 bg-card px-3 py-2.5 sm:gap-3 sm:px-4"
-          role="group"
-          aria-label="Saldo del plan, informativo"
-        >
-          <div className="min-w-0">
-            <p className="eyebrow text-muted-foreground">
-              Saldo MSI
-            </p>
-            <p className="font-sans text-base font-bold tabular-nums sm:text-lg">
-              {formatCurrency(msiExposure)}
-            </p>
-          </div>
-          <div className="min-w-0 border-l border-border/50 pl-2 sm:pl-3">
-            <p className="eyebrow text-muted-foreground">
-              Saldo del plan
-            </p>
-            <p className="font-sans text-base font-bold tabular-nums sm:text-lg">
-              {formatCurrency(plansExposure)}
-            </p>
-            {planCount > 0 ? (
-              <p className="text-caption text-muted-foreground">
-                {planCount} plan{planCount === 1 ? '' : 'es'}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <p className="text-caption text-muted-foreground">
-          Saldo restante informativo. Este corte solo incluye la mensualidad.
-        </p>
-        </RevealItem>
-      ) : null}
-
-      <RevealItem index={2} className="empty:hidden">
-        <CreditCardInstallmentPlansSection
-          creditCardId={creditCardId}
-          context={context}
-          defaultDueDay={defaultDueDay}
-          onChanged={handleChanged}
-          createDialogOpen={createPlanDialogOpen}
-          onCreateDialogOpenChange={onCreatePlanDialogOpenChange}
-          embedded
-          hideWhenEmpty
-        />
-      </RevealItem>
 
       <CreditCardScheduledPaymentDialog
         open={scheduledDialogOpen}
@@ -252,6 +245,22 @@ export const CreditCardCuotasTab = ({
         editingItem={editingScheduled}
         onSuccess={handleChanged}
       />
-    </RevealGroup>
+
+      <ConfirmDeleteDialog
+        open={deletingScheduled != null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingScheduled(null);
+        }}
+        onConfirm={handleConfirmDeleteScheduled}
+        title="Eliminar cuota"
+        description="Se quitará de tus pagos futuros. La deuda de la tarjeta no cambia."
+        itemName={
+          deletingScheduled
+            ? `${deletingScheduled.label ?? 'Pago programado'} · ${formatCurrency(deletingScheduled.amount)} · ${formatDate(deletingScheduled.dueDate)}`
+            : undefined
+        }
+        error={deleteError}
+      />
+    </>
   );
 };

@@ -6,24 +6,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+  OVERLAY_PRIMARY_BUTTON_CLASS,
+  OverlayErrorBanner,
+  OverlayHint,
+} from '@/components/overlay/overlay-form';
+import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
+import { Button } from '@/components/ui/button';
 import {
   Form,
   FormControl,
@@ -32,7 +20,6 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form';
-import { Button } from '@/components/ui/button';
 import { PasswordInput } from '@/components/ui/password-input';
 import {
   adminSetTempPasswordSchema,
@@ -45,187 +32,122 @@ type AdminSetTempPasswordDialogProps = {
   userEmail: string;
 };
 
+const EMPTY_VALUES: AdminSetTempPasswordValues = {
+  temporaryPassword: '',
+  confirmPassword: '',
+};
+
 export const AdminSetTempPasswordDialog = ({
   userId,
   userName,
   userEmail,
 }: AdminSetTempPasswordDialogProps) => {
   const [open, setOpen] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pending, setPending] = useState<AdminSetTempPasswordValues | null>(
-    null,
-  );
-  const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
   const form = useForm<AdminSetTempPasswordValues>({
     resolver: zodResolver(adminSetTempPasswordSchema),
-    defaultValues: {
-      temporaryPassword: '',
-      confirmPassword: '',
-    },
+    defaultValues: EMPTY_VALUES,
   });
+  const submitting = form.formState.isSubmitting;
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) {
       setApiError(null);
-      setPending(null);
       form.reset();
     }
   };
 
-  const handleSubmitForm = (values: AdminSetTempPasswordValues) => {
-    setApiError(null);
-    setPending(values);
-    setConfirmOpen(true);
-  };
-
-  const handleConfirm = async () => {
-    if (!pending) return;
-    setSubmitting(true);
+  const handleSubmit = async (values: AdminSetTempPasswordValues) => {
     setApiError(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pending),
+        body: JSON.stringify(values),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         message?: string;
       };
       if (!response.ok) {
-        setApiError(data.error ?? 'No se pudo actualizar la contraseña');
-        setConfirmOpen(false);
+        setApiError(data.error ?? 'No se pudo cambiar la contraseña.');
         return;
       }
       toast.success(
-        data.message ??
-          'Contraseña temporal actualizada. Comunícasela al usuario por un canal seguro.',
+        data.message ?? 'Contraseña temporal guardada. Compártela por un canal seguro.',
       );
-      setConfirmOpen(false);
       handleOpenChange(false);
     } catch {
-      setApiError('Error de red. Inténtalo de nuevo.');
-      setConfirmOpen(false);
-    } finally {
-      setSubmitting(false);
+      setApiError('No pudimos conectar con el servidor. Inténtalo de nuevo.');
     }
   };
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild>
-          <Button variant="outline" className="h-9 gap-2 rounded-xl">
-            <KeyRound
-              className="h-3.5 w-3.5"
-              aria-hidden
-              data-icon="inline-start"
-            />
-            Contraseña temporal
-          </Button>
-        </DialogTrigger>
-        <DialogContent aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>Establecer contraseña temporal</DialogTitle>
-            <DialogDescription>
-              Para {userName} ({userEmail}). Comunica la contraseña fuera de la
-              app; no se envía por correo.
-            </DialogDescription>
-          </DialogHeader>
-          <Form {...form}>
-            <form
-              onSubmit={form.handleSubmit(handleSubmitForm)}
-              className="space-y-4"
-              aria-busy={submitting}
-            >
-              <FormField
-                control={form.control}
-                name="temporaryPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contraseña temporal</FormLabel>
-                    <FormControl>
-                      <PasswordInput
-                        autoComplete="new-password"
-                        aria-label="Contraseña temporal"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="confirmPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Confirmar contraseña</FormLabel>
-                    <FormControl>
-                      <PasswordInput
-                        autoComplete="new-password"
-                        aria-label="Confirmar contraseña temporal"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {apiError ? (
-                <p className="text-sm text-destructive" role="alert">
-                  {apiError}
-                </p>
-              ) : null}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => handleOpenChange(false)}
-                  disabled={submitting}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={submitting || form.formState.isSubmitting}
-                  aria-busy={submitting || form.formState.isSubmitting}
-                >
-                  Continuar
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+      <Button variant="outline" className="h-11 gap-2 rounded-xl" onClick={() => setOpen(true)}>
+        <KeyRound className="size-4" aria-hidden />
+        Contraseña temporal
+      </Button>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>¿Confirmar cambio de contraseña?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Se reemplazará la contraseña de {userEmail}. Esta acción queda
-              registrada en la bitácora de admin. Deberás comunicar la nueva
-              contraseña de forma segura.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={submitting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
+      <ResponsiveOverlay
+        open={open}
+        onOpenChange={handleOpenChange}
+        title="Contraseña temporal"
+        description={`Para ${userName} (${userEmail}).`}
+        busy={submitting}
+      >
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className="flex flex-col gap-4"
+            noValidate
+          >
+            <p className="text-sm break-words text-muted-foreground">
+              Reemplaza la contraseña actual de {userName} ({userEmail}). Queda registrado en
+              Auditoría.
+            </p>
+            {(
+              [
+                ['temporaryPassword', 'Nueva contraseña'],
+                ['confirmPassword', 'Repite la contraseña'],
+              ] as const
+            ).map(([name, label]) => (
+              <FormField
+                key={name}
+                control={form.control}
+                name={name}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{label}</FormLabel>
+                    <FormControl>
+                      <PasswordInput
+                        autoComplete="new-password"
+                        className="h-11 rounded-xl"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ))}
+            <OverlayHint>
+              No se envía por correo: compártela tú por un canal seguro.
+            </OverlayHint>
+            {apiError ? <OverlayErrorBanner>{apiError}</OverlayErrorBanner> : null}
+            <Button
+              type="submit"
               disabled={submitting}
-              onClick={(event) => {
-                event.preventDefault();
-                void handleConfirm();
-              }}
+              aria-busy={submitting}
+              className={OVERLAY_PRIMARY_BUTTON_CLASS}
             >
-              {submitting ? 'Guardando…' : 'Confirmar'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              {submitting ? 'Guardando…' : 'Cambiar contraseña'}
+            </Button>
+          </form>
+        </Form>
+      </ResponsiveOverlay>
     </>
   );
 };

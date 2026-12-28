@@ -23,9 +23,14 @@ import {
   type WalletDraft,
   type WalletDraftType,
 } from '@/components/onboarding/OnboardingContext';
-import { OnboardingDeletableRow } from '@/components/onboarding/OnboardingDeletableRow';
+import {
+  OnboardingDeletableRow,
+  OnboardingDeleteHint,
+} from '@/components/onboarding/OnboardingDeletableRow';
 import { OnboardingChip, OnboardingFieldCaption } from '@/components/onboarding/OnboardingChip';
+import { useFocusField } from '@/components/onboarding/use-focus-field';
 import { BANK_CHIP_GROUPS, isMoreBankKey } from '@/components/onboarding/steps/onboarding-rows';
+import { AMOUNT_TOO_HIGH_HINT, MAX_AMOUNT } from '@/components/onboarding/steps/amount-limit';
 import { WalletProviderIcon } from '@/components/wallets/WalletProviderIcon';
 import { cn } from '@/lib/utils';
 
@@ -68,7 +73,10 @@ const walletMissingHint = (wallet: WalletDraft): string | null => {
       missing.push('los días de corte y de pago');
     }
   }
-  if (missing.length === 0) return null;
+  if (missing.length === 0) {
+    const amount = wallet.type === 'CREDIT' ? wallet.creditLimit : wallet.initialBalance;
+    return amount > MAX_AMOUNT ? AMOUNT_TOO_HIGH_HINT : null;
+  }
   const list =
     missing.length === 1
       ? missing[0]
@@ -152,6 +160,49 @@ function BankChips({
   );
 }
 
+/** Keeps what was typed, so an impossible day gets a message instead of vanishing. */
+function StatementDayField({
+  id,
+  label,
+  day,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  day: number | null;
+  onChange: (day: number | null) => void;
+}) {
+  const [text, setText] = useState(day === null ? '' : String(day));
+  const invalid = text !== '' && !isStatementDay(Number(text));
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <OnboardingFieldCaption htmlFor={id}>{label}</OnboardingFieldCaption>
+      <Input
+        id={id}
+        inputMode="numeric"
+        maxLength={2}
+        placeholder="1–31"
+        autoComplete="off"
+        value={text}
+        onChange={(event) => {
+          const next = event.target.value.replace(/\D/g, '');
+          setText(next);
+          onChange(next !== '' && isStatementDay(Number(next)) ? Number(next) : null);
+        }}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        className={ROW_FIELD_CLASS}
+      />
+      {invalid ? (
+        <p id={`${id}-error`} role="alert" className="text-xs text-status-expense">
+          Escribe un día del 1 al 31.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function CreditFields({
   wallet,
   onChange,
@@ -167,29 +218,14 @@ function CreditFields({
           ['dueDay', 'Día de pago'],
         ] as const
       ).map(([field, label]) => {
-        const inputId = `wallet-${field}-${wallet.id}`;
         return (
-          <div key={field} className="flex flex-col gap-1.5">
-            <OnboardingFieldCaption htmlFor={inputId}>{label}</OnboardingFieldCaption>
-            <Input
-              id={inputId}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={31}
-              step={1}
-              placeholder="1–31"
-              value={wallet[field] ?? ''}
-              onChange={(event) => {
-                const raw = event.target.value;
-                const day = raw === '' ? null : Math.trunc(Number(raw));
-                onChange({
-                  [field]: day != null && day >= 1 && day <= 31 ? day : null,
-                });
-              }}
-              className={ROW_FIELD_CLASS}
-            />
-          </div>
+          <StatementDayField
+            key={field}
+            id={`wallet-${field}-${wallet.id}`}
+            label={label}
+            day={wallet[field]}
+            onChange={(day) => onChange({ [field]: day })}
+          />
         );
       })}
     </div>
@@ -218,6 +254,7 @@ function WalletRow({
         name={wallet.name}
         canDelete={canDelete}
         itemNoun="billetera"
+        feminine
         onDelete={onDelete}
       >
         {(deleteButton) => (
@@ -226,14 +263,16 @@ function WalletRow({
               <WalletPill wallet={wallet} />
               <div className="min-w-0 flex-1 basis-40">
                 <input
+                  id={`wallet-name-${wallet.id}`}
                   type="text"
+                  maxLength={255}
                   value={wallet.name}
                   onChange={(event) => onChange({ name: event.target.value })}
                   placeholder={NAME_PLACEHOLDER[wallet.type]}
                   autoComplete="off"
                   aria-label="Nombre de la billetera"
                   aria-invalid={nameMissing || undefined}
-                  className="h-11 w-full min-w-0 border-0 bg-transparent p-0 text-[15px] font-semibold text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+                  className="h-11 w-full min-w-0 border-0 bg-transparent p-0 text-base font-semibold text-foreground outline-none md:text-[15px] placeholder:font-normal placeholder:text-muted-foreground"
                 />
                 <p className="-mt-1.5 truncate text-xs text-muted-foreground">
                   {WALLET_TYPE_LABEL[wallet.type]}
@@ -257,7 +296,7 @@ function WalletRow({
                     }}
                     placeholder="0.00"
                     aria-label={isCredit ? 'Línea de crédito' : 'Saldo hoy'}
-                    className={cn(ROW_FIELD_CLASS, 'text-right text-[15px]')}
+                    className={cn(ROW_FIELD_CLASS, 'text-right text-base md:text-[15px]')}
                   />
                 </div>
               </div>
@@ -299,12 +338,16 @@ export default function StepWallets() {
     );
   };
 
+  const focusField = useFocusField();
+
   const canDelete = (wallet: WalletDraft) =>
     !isRequiredType(wallet.type) ||
     wallets.filter((other) => other.type === wallet.type).length > 1;
 
   const handleAdd = (type: WalletDraftType) => {
-    setWallets((prev) => [...prev, createWalletDraft(type)]);
+    const wallet = createWalletDraft(type);
+    setWallets((prev) => [...prev, wallet]);
+    focusField(`wallet-name-${wallet.id}`);
   };
 
   const handleRemove = (id: string) => {
@@ -356,7 +399,12 @@ export default function StepWallets() {
               Otra cuenta o efectivo
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" className="w-56">
+          <DropdownMenuContent
+            align="center"
+            className="w-56"
+            // Focus goes to the new wallet, not back to this button.
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
             {OTHER_ACCOUNT_OPTIONS.map((type) => {
               const Icon = TYPE_ICONS[type];
               return (
@@ -373,6 +421,10 @@ export default function StepWallets() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {wallets.some(canDelete) ? (
+        <OnboardingDeleteHint>una billetera</OnboardingDeleteHint>
+      ) : null}
 
       <OverlayHint>
         Las tarjetas de crédito piden línea, día de corte y día de pago. Si no los

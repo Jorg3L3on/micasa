@@ -6,7 +6,7 @@ import {
   repeats,
   type ScheduledPeriod,
 } from '@/lib/ui/scheduled-items';
-import { NO_FIXED_DAY_TEXT, type ScheduledRowModel } from './scheduled-rows';
+import { NO_FIXED_DAY_TEXT, NO_WALLET_LABEL, type ScheduledRowModel } from './scheduled-rows';
 
 /**
  * What the read-first detail overlay shows: the caption under the amount and
@@ -19,6 +19,10 @@ export const DETAIL_TITLE = {
 } as const;
 
 export const ACTIVE_HELPER = 'Se crea al abrir cada mes';
+export const INACTIVE_HELPER = 'No se crea mientras esté inactivo';
+
+export const activeHelper = (active: boolean): string =>
+  active ? ACTIVE_HELPER : INACTIVE_HELPER;
 
 const CARD_WALLET_TYPES = new Set(['CREDIT_CARD', 'DEPARTMENT_STORE_CARD']);
 
@@ -29,15 +33,18 @@ export type DetailRow =
 /**
  * "por quincena · <al mes> al mes · <al año> al año" when it occurs in both
  * quincenas, "al mes · <al año> al año" when in one. Null when the amount is
- * variable; "Sin programar" when it applies to no quincena.
+ * variable; "Sin programar" when it applies to no quincena. An inactive item
+ * creates nothing, so it gets no monthly or yearly total.
  */
 export const detailCaption = (row: ScheduledRowModel): string | null => {
   const { item } = row;
   if (!repeats(item)) return 'Sin programar · no se crea solo';
+  const both = item.appliesFirst && item.appliesSecond;
+  if (!item.active) return item.amount === null ? null : both ? 'por quincena' : 'al mes';
   const month = perMonth(item);
   const year = perYear(item);
   if (month === null || year === null) return null;
-  if (item.appliesFirst && item.appliesSecond) {
+  if (both) {
     return `por quincena · ${formatMoney(month)} al mes · ${formatMoney(year)} al año`;
   }
   return `al mes · ${formatMoney(year)} al año`;
@@ -69,15 +76,18 @@ export const detailRows = (row: ScheduledRowModel): DetailRow[] => {
   if (row.categoryName) {
     rows.push({ key: 'category', label: 'Categoría', kind: 'text', value: row.categoryName });
   }
-  if (row.walletName) {
-    rows.push({
-      key: 'wallet',
-      label: item.kind === 'expense' ? 'Paga con' : 'Billetera',
-      kind: 'wallet',
-      value: row.walletName,
-      iconKey: row.walletIconKey,
-    });
-  }
+  const walletLabel = item.kind === 'expense' ? 'Paga con' : 'Billetera';
+  rows.push(
+    row.walletName
+      ? {
+          key: 'wallet',
+          label: walletLabel,
+          kind: 'wallet',
+          value: row.walletName,
+          iconKey: row.walletIconKey,
+        }
+      : { key: 'wallet', label: walletLabel, kind: 'text', value: NO_WALLET_LABEL },
+  );
   if (item.appliesFirst) {
     rows.push({ key: 'first', label: '1ª quincena', kind: 'text', value: periodValue(row, 'FIRST') });
   }

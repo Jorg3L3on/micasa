@@ -234,22 +234,24 @@ export const ScheduledRow = ({
             onClick={() => onOpen(row)}
             data-testid="scheduled-row-mobile"
             className={cn(
-              "flex min-h-16 w-full min-w-0 items-center gap-3 bg-card py-2 pl-3.5 pr-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+              "flex min-h-16 w-full min-w-0 items-center gap-3 py-2 pl-3.5 pr-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
               muted && "text-muted-foreground",
             )}
           >
             <RowIcon row={row} className="size-10" />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-[15px] font-medium">
-                  {item.name}
-                </span>
-                {item.isSubscription ? <SubscriptionBadge /> : null}
-                {muted ? <InactiveBadge /> : null}
+              <span className="truncate text-[15px] font-medium">
+                {item.name}
               </span>
               <span className="truncate text-xs text-muted-foreground">
                 {mobileLine(row, view)}
               </span>
+              {item.isSubscription || muted ? (
+                <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                  {item.isSubscription ? <SubscriptionBadge /> : null}
+                  {muted ? <InactiveBadge /> : null}
+                </span>
+              ) : null}
             </span>
             <span className="shrink-0">
               <Amount row={row} view={view} size="mobile" />
