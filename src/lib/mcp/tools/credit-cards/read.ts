@@ -4,10 +4,10 @@ import { getCreditCardByOwner } from '@/lib/finance/credit-card.service';
 import { getCreditCardStatementByOwner } from '@/lib/finance/credit-card-statement.service';
 import { getCreditCardReconciliationReport } from '@/lib/finance/credit-card-reconciliation.service';
 import { computeCreditCardCycleReconciliation } from '@/lib/finance/credit-card-cycle-reconciliation';
-import {
-  buildInstallmentPortfolio,
-  sumInstallmentExposure,
-} from '@/lib/finance/credit-card-installment-portfolio';
+import { todayCalendarDate } from '@/lib/calendar-dates';
+import { buildInstallmentPortfolio } from '@/lib/finance/credit-card-installment-portfolio';
+import { roundMoney } from '@/lib/finance/credit-card-msi-period-due';
+import { buildUpcomingCreditCardPaymentSources } from '@/lib/finance/credit-card-upcoming-payments-chart';
 import { listInstallmentPlansForCard } from '@/lib/finance/credit-card-installment-plan.service';
 import { listScheduledPaymentsForCard } from '@/lib/finance/credit-card-scheduled-payment.service';
 import type { AgentContext } from '@/lib/server/resolve-agent-context';
@@ -97,10 +97,34 @@ const movementsSection = (statement: CardStatement) => ({
   })),
 });
 
-const installmentPortfolioSection = (statement: CardStatement) => {
-  const items = buildInstallmentPortfolio(statement.installment_active_purchases);
+/** The cuotas the Cuotas tab lists, by purchase. A paid one is no longer among them. */
+const installmentPortfolioSection = (
+  statement: CardStatement,
+  plans: Awaited<ReturnType<typeof listInstallmentPlansForCard>>,
+  scheduledPayments: Awaited<ReturnType<typeof listScheduledPaymentsForCard>>,
+) => {
+  const cuotas = buildUpcomingCreditCardPaymentSources({
+    paymentHistory: [],
+    installmentActivePurchases: statement.installment_active_purchases,
+    cutoffDay: statement.cutoff_day,
+    dueDay: statement.due_day,
+    paidStatement: statement.paid_statement,
+    scheduledPayments,
+    installmentPlans: plans,
+    fromMonthKey: todayCalendarDate().slice(0, 7),
+  });
+  const items = buildInstallmentPortfolio(statement.installment_active_purchases)
+    .map((item) => {
+      const pending = cuotas.filter((row) => row.purchaseId === item.purchase.id);
+      return {
+        ...item,
+        remainingInstallments: pending.length,
+        remainingAmount: roundMoney(pending.reduce((sum, row) => sum + row.amount, 0)),
+      };
+    })
+    .filter((item) => item.remainingInstallments > 0);
   return {
-    total_exposure: sumInstallmentExposure(items),
+    total_exposure: roundMoney(items.reduce((sum, item) => sum + item.remainingAmount, 0)),
     item_count: items.length,
     items: items.map((item) => ({
       expense_id: item.purchase.id,
@@ -197,7 +221,7 @@ export function registerCardReadTools(server: McpServer) {
         result.installment_plans = plans;
         result.scheduled_payments = scheduledPayments;
         result.installment_portfolio = statement
-          ? installmentPortfolioSection(statement)
+          ? installmentPortfolioSection(statement, plans, scheduledPayments)
           : null;
       }
       if (include.has('reconciliation')) {

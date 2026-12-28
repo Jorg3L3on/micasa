@@ -4,11 +4,13 @@ const {
   getDuePaymentsForPlannerMonth,
   listInstallmentPlanPaymentsForPlannerMonth,
   listLoanPaymentsDueInPlannerMonth,
+  listLoanPaymentsForPlannerMonth,
   getLiquidityProjection,
 } = vi.hoisted(() => ({
   getDuePaymentsForPlannerMonth: vi.fn(),
   listInstallmentPlanPaymentsForPlannerMonth: vi.fn(),
   listLoanPaymentsDueInPlannerMonth: vi.fn(),
+  listLoanPaymentsForPlannerMonth: vi.fn(),
   getLiquidityProjection: vi.fn(),
 }));
 
@@ -22,6 +24,7 @@ vi.mock('@/lib/finance/credit-card-installment-plan.service', () => ({
 
 vi.mock('@/lib/finance/loan.service', () => ({
   listLoanPaymentsDueInPlannerMonth,
+  listLoanPaymentsForPlannerMonth,
 }));
 
 vi.mock('@/lib/finance/liquidity-projection.service', () => ({
@@ -47,6 +50,7 @@ const ownerFilter = { user_id: 1, house_id: null };
 beforeEach(() => {
   vi.clearAllMocks();
   listLoanPaymentsDueInPlannerMonth.mockResolvedValue({ first: [], second: [] });
+  listLoanPaymentsForPlannerMonth.mockResolvedValue({ first: [], second: [] });
   listInstallmentPlanPaymentsForPlannerMonth.mockResolvedValue([]);
   getLiquidityProjection.mockResolvedValue({ milestones: [] });
 });

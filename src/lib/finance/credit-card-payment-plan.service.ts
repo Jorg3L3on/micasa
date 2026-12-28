@@ -249,7 +249,6 @@ export async function getCreditCardPaymentPlanViews(
           importedTotalDue: statement.imported_statement_total,
           outstandingBalance: statement.outstanding_balance,
           currentCyclePurchasesTotal: statement.current_cycle_purchases,
-          currentCyclePaymentsTotal: statement.current_cycle_payments,
           asOfYmd: todayYmd,
           persistedMinimumPayment:
             card.minimum_payment == null ? null : Number(card.minimum_payment),

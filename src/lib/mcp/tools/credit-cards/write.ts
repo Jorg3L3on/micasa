@@ -27,6 +27,14 @@ import {
 } from '@/schemas/credit-card-installment-plan.schema';
 import { createCreditCardScheduledPaymentSchema } from '@/schemas/credit-card-scheduled-payment.schema';
 import { cardPaymentPlanSchema } from '@/schemas/credit-card-payment-plan.schema';
+import {
+  latestRegisteredCuotas,
+  loadRegisteredInstallments,
+} from '@/lib/finance/card-statement-cuotas';
+import {
+  findLookalikeInstallment,
+  lookalikeInstallmentWarning,
+} from '@/lib/finance/card-installment-lookalike';
 import { cardIdSchema } from '@/lib/mcp/tools/credit-cards/shared';
 
 type CardPaymentToolArgs = {
@@ -235,7 +243,24 @@ export function registerCardWriteTools(server: McpServer) {
           ...fields,
           paid_installments: args.paid_installments ?? 0,
         });
-        return createInstallmentPlan(args.card_id, agent.ownerFilter, input);
+        const registered = latestRegisteredCuotas(
+          await loadRegisteredInstallments(agent.ownerFilter, [args.card_id]),
+        ).filter((row) => row.credit_installment_current! < row.credit_installment_total!);
+        const lookalike = findLookalikeInstallment(
+          {
+            monthlyAmount: input.installment_amount,
+            totalInstallments: input.total_installments,
+          },
+          registered.map((row) => ({
+            name: row.description,
+            monthlyAmount: Number(row.amount),
+            totalInstallments: row.credit_installment_total!,
+          })),
+        );
+        const plan = await createInstallmentPlan(args.card_id, agent.ownerFilter, input);
+        return lookalike
+          ? { ...plan, warning: lookalikeInstallmentWarning(lookalike, 'purchase') }
+          : plan;
       }
 
       if (args.paid_installments == null) {

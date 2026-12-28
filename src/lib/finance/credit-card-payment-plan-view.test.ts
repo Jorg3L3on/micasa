@@ -25,7 +25,6 @@ const baseObligationInput = {
   importedTotalDue: null as number | null,
   outstandingBalance: 5000,
   currentCyclePurchasesTotal: 200,
-  currentCyclePaymentsTotal: 0,
   asOfYmd: '2026-04-10',
 };
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CreditCard, MoreVertical, Pencil, Trash2 } from 'lucide-react';
+import { CheckCircle2, CreditCard, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import { CreditCardInstallmentPlanDialog } from '@/components/credit-cards/CreditCardInstallmentPlanDialog';
@@ -17,7 +17,7 @@ import {
 import { deleteCreditCardInstallmentPlan } from '@/lib/api/credit-cards';
 import { formatDate } from '@/lib/utils';
 import type { FinanceContextType } from '@/types/finance-context';
-import type { CreditCardInstallmentPlanItem } from '@/types/catalog';
+import type { CreditCardInstallmentPlanItem, CreditCardStatementPurchaseItem } from '@/types/catalog';
 
 type CreditCardInstallmentPlansSectionProps = {
   creditCardId: number;
@@ -27,15 +27,20 @@ type CreditCardInstallmentPlansSectionProps = {
   createOpen: boolean;
   onCreateOpenChange: (open: boolean) => void;
   onChanged: () => void | Promise<void>;
+  onSettle: (plan: CreditCardInstallmentPlanItem) => void;
+  /** Purchases a meses of the card, to warn when a plan looks like one of them. */
+  purchases: CreditCardStatementPurchaseItem[];
 };
 
 const PlanRow = ({
   item,
   onEdit,
+  onSettle,
   onDelete,
 }: {
   item: CreditCardInstallmentPlanItem;
   onEdit: () => void;
+  onSettle: () => void;
   onDelete: () => void;
 }) => (
   <li className="py-3 first:pt-0 last:pb-0">
@@ -65,6 +70,10 @@ const PlanRow = ({
           <DropdownMenuItem onClick={onEdit}>
             <Pencil aria-hidden />
             Editar
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onSettle}>
+            <CheckCircle2 aria-hidden />
+            Ya lo terminé de pagar
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={onDelete}>
             <Trash2 aria-hidden />
@@ -110,6 +119,8 @@ export const CreditCardInstallmentPlansSection = ({
   createOpen,
   onCreateOpenChange,
   onChanged,
+  onSettle,
+  purchases,
 }: CreditCardInstallmentPlansSectionProps) => {
   const [editingPlan, setEditingPlan] = useState<CreditCardInstallmentPlanItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CreditCardInstallmentPlanItem | null>(null);
@@ -147,6 +158,7 @@ export const CreditCardInstallmentPlansSection = ({
                 key={item.id}
                 item={item}
                 onEdit={() => setEditingPlan(item)}
+                onSettle={() => onSettle(item)}
                 onDelete={() => {
                   setDeleteError(null);
                   setDeleteTarget(item);
@@ -166,6 +178,7 @@ export const CreditCardInstallmentPlansSection = ({
         context={context}
         defaultDueDay={defaultDueDay}
         plan={editingPlan}
+        purchases={purchases}
         onSuccess={onChanged}
       />
 

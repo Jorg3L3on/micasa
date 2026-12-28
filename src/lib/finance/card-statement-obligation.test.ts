@@ -21,7 +21,6 @@ const cardBase = {
   dueDay: 20,
   outstandingBalance: 800,
   currentCyclePurchasesTotal: 0,
-  currentCyclePaymentsTotal: 0,
 };
 
 describe('buildCardStatementObligation', () => {
@@ -136,11 +135,10 @@ describe('buildCardStatementObligation', () => {
       dueDay: 8,
       window,
       lastStatementBalance: 0,
-      paymentsAppliedToStatement: 0,
+      paymentsAppliedToStatement: 100,
       importedTotalDue: null,
       outstandingBalance: 0,
       currentCyclePurchasesTotal: 600,
-      currentCyclePaymentsTotal: 100,
       asOfYmd: '2026-05-04',
     });
 

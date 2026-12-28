@@ -324,7 +324,7 @@ describe('golden readers agree', () => {
 
     queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
       const sql = Array.isArray(strings) ? strings.join(' ') : '';
-      if (sql.includes('Expense') && msiPurchase) {
+      if (!sql.includes('CreditCardPayment') && msiPurchase) {
         if (sql.includes('SUM')) {
           return [{ wallet_id: CARD_ID, total: msiPurchase.amount }];
         }

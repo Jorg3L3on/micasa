@@ -137,13 +137,12 @@ describe('computeNextDuePayment', () => {
     expect(
       computeNextDuePayment({
         lastStatementBalance: 0,
-        paymentsAppliedToStatement: 0,
+        paymentsAppliedToStatement: 100,
         importedTotalDue: null,
         outstandingBalance: 0,
         dueDay: 8,
         cutoffDay: 15,
         currentCyclePurchasesTotal: 600,
-        currentCyclePaymentsTotal: 100,
         asOfYmd: '2026-05-04',
         currentCycleEndYmd: '2026-05-15',
       }),

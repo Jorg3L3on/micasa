@@ -6,7 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToggleField } from '@/components/ui/toggle';
 import type { FinanceContextType } from '@/types/finance-context';
-import type { CreditCardInstallmentPlanItem } from '@/types/catalog';
+import type {
+  CreditCardInstallmentPlanItem,
+  CreditCardStatementPurchaseItem,
+} from '@/types/catalog';
+import {
+  findLookalikeInstallment,
+  lookalikeInstallmentMessage,
+} from '@/lib/finance/card-installment-lookalike';
 import {
   createCreditCardInstallmentPlan,
   updateCreditCardInstallmentPlan,
@@ -32,6 +39,7 @@ type CreditCardInstallmentPlanDialogProps = {
   context: FinanceContextType;
   defaultDueDay?: number | null;
   plan?: CreditCardInstallmentPlanItem | null;
+  purchases?: CreditCardStatementPurchaseItem[];
   onSuccess: () => void | Promise<void>;
 };
 
@@ -46,6 +54,7 @@ export const CreditCardInstallmentPlanDialog = ({
   context,
   defaultDueDay,
   plan = null,
+  purchases = [],
   onSuccess,
 }: CreditCardInstallmentPlanDialogProps) => {
   const isEditing = plan != null;
@@ -77,6 +86,18 @@ export const CreditCardInstallmentPlanDialog = ({
     if (!Number.isFinite(parsedTotal) || !Number.isFinite(parsedPaid)) return null;
     return Math.max(parsedTotal - parsedPaid, 0);
   }, [parsedPaid, parsedTotal]);
+
+  const lookalike = isEditing
+    ? null
+    : findLookalikeInstallment(
+        { monthlyAmount: installmentAmount, totalInstallments: parsedTotal },
+        purchases.map((purchase) => ({
+          name: purchase.description,
+          monthlyAmount: purchase.amount,
+          totalInstallments: purchase.credit_installment_total ?? 0,
+        })),
+      );
+  const duplicateWarning = lookalike ? lookalikeInstallmentMessage(lookalike, 'purchase') : null;
 
   const handleSubmit = useCallback(async () => {
     setError(null);
@@ -230,6 +251,12 @@ export const CreditCardInstallmentPlanDialog = ({
             <DateStepper value={nextDueDate} onChange={setNextDueDate} />
           </GroupedRow>
         </div>
+
+        {duplicateWarning ? (
+          <p role="status" className="px-1 text-xs leading-snug text-status-pending">
+            {duplicateWarning}
+          </p>
+        ) : null}
 
         {remainingInstallments != null ? (
           <OverlayHint role="status">

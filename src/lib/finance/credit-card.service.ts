@@ -2,6 +2,8 @@ import {
   coerceToCalendarDate,
   coerceToCalendarDayStart,
   formatCalendarDate,
+  parseCalendarDate,
+  todayCalendarDate,
   wallClockDay,
 } from '@/lib/calendar-dates';
 import {
@@ -326,6 +328,40 @@ export async function createCreditCardPurchase(
     creditInstallmentTotal: input.credit_installment_total ?? null,
     // Ledger-only when saldo already matches the bank (JOR-74).
     applyWalletDelta: !alreadyInCardBalance,
+  });
+}
+
+/**
+ * A purchase a meses paid off early: from today's statement on, no reader asks for
+ * its cuotas. Past statements keep theirs. The card's debt does not change: it
+ * never held the cuotas that were not charged.
+ */
+export async function settleInstallmentPurchase(
+  creditCardId: number,
+  ownerFilter: OwnerFilter,
+  expenseId: number,
+) {
+  const expense = await prisma.expense.findFirst({
+    where: {
+      id: expenseId,
+      ...ownerFilter,
+      wallet_id: creditCardId,
+      wallet: creditCardWalletWhere,
+      credit_installment_current: { not: null },
+      credit_installment_total: { not: null },
+    },
+    select: { id: true, installments_settled_at: true },
+  });
+  if (!expense) {
+    throw new DomainError('P2025', 'Compra a meses no encontrada');
+  }
+  return prisma.expense.update({
+    where: { id: expense.id },
+    data: {
+      installments_settled_at:
+        expense.installments_settled_at ?? parseCalendarDate(todayCalendarDate()),
+    },
+    select: { id: true, installments_settled_at: true },
   });
 }
 

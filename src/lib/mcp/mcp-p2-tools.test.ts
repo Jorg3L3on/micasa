@@ -637,10 +637,14 @@ describe('registered card reconciliation tools', () => {
     });
   });
 
-  it('get_card include installments builds MSI exposure', async () => {
+  it('get_card include installments gives the MSI balance of the Cuotas tab', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-10T18:00:00Z') });
     getCreditCardByOwner.mockResolvedValue({ id: 8, name: 'Tarjeta prueba', amount: 900 });
     getCreditCardStatementByOwner.mockResolvedValue({
       name: 'Tarjeta prueba',
+      cutoff_day: 5,
+      due_day: 25,
+      paid_statement: { statement_end: '2026-10-05', cycle_end: '2026-11-05', remaining: 200 },
       installment_active_purchases: [
         {
           id: 1,
@@ -658,12 +662,18 @@ describe('registered card reconciliation tools', () => {
       card_id: 8,
       include: ['installments'],
     });
+    vi.useRealTimers();
 
     expect(result.isError).toBeFalsy();
     expect(parseResult(result)).toMatchObject({
       installment_plans: [],
       scheduled_payments: [],
-      installment_portfolio: { item_count: 1, total_exposure: 2000 },
+      // Cuota 3 was due in september. 200 of cuota 4 is left, then 5 and 6.
+      installment_portfolio: {
+        item_count: 1,
+        total_exposure: 1200,
+        items: [{ remaining_installments: 3, remaining_amount: 1200 }],
+      },
     });
     expect(parseResult(result).statement).toBeUndefined();
   });

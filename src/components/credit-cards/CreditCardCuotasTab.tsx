@@ -23,11 +23,12 @@ import {
   deleteCreditCardScheduledPayment,
   listCreditCardInstallmentPlans,
   listCreditCardScheduledPayments,
+  settleCardInstallments,
 } from '@/lib/api/credit-cards';
 import { todayCalendarDate } from '@/lib/calendar-dates';
 import {
   sumUpcomingMsi,
-  type SettledCardStatement,
+  type PaidCardStatement,
 } from '@/lib/finance/credit-card-upcoming-payments-chart';
 import type { FinanceContextType } from '@/types/finance-context';
 import type {
@@ -46,7 +47,7 @@ type CreditCardCuotasTabProps = {
   paymentHistory: CreditCardPaymentListItem[];
   cutoffDay: number;
   dueDay: number;
-  settledStatement?: SettledCardStatement | null;
+  paidStatement?: PaidCardStatement | null;
   ownerQueryString: string;
   onChanged?: () => void | Promise<void>;
   cycleLoading?: boolean;
@@ -60,7 +61,7 @@ export const CreditCardCuotasTab = ({
   paymentHistory,
   cutoffDay,
   dueDay,
-  settledStatement,
+  paidStatement,
   ownerQueryString,
   onChanged,
   cycleLoading = false,
@@ -77,6 +78,12 @@ export const CreditCardCuotasTab = ({
   const [deletingScheduled, setDeletingScheduled] =
     useState<CreditCardScheduledPaymentItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [settling, setSettling] = useState<{
+    kind: 'purchase' | 'plan';
+    id: number;
+    name: string;
+  } | null>(null);
+  const [settleError, setSettleError] = useState<string | null>(null);
 
   const msiExposure = useMemo(
     () =>
@@ -84,10 +91,12 @@ export const CreditCardCuotasTab = ({
         installmentActivePurchases: purchases,
         cutoffDay,
         dueDay,
-        settledStatement,
+        paidStatement,
+        scheduledPayments,
+        installmentPlans: plans,
         fromMonthKey: todayCalendarDate().slice(0, 7),
       }),
-    [purchases, cutoffDay, dueDay, settledStatement],
+    [purchases, cutoffDay, dueDay, paidStatement, scheduledPayments, plans],
   );
   const plansExposure = useMemo(
     () => plans.reduce((sum, item) => sum + item.remainingBalance, 0),
@@ -139,6 +148,20 @@ export const CreditCardCuotasTab = ({
     }
     toast.success('Cuota eliminada');
     setDeletingScheduled(null);
+    await handleChanged();
+  };
+
+  const handleConfirmSettle = async () => {
+    if (!settling) return;
+    setSettleError(null);
+    try {
+      await settleCardInstallments(creditCardId, settling, context);
+    } catch {
+      setSettleError('No se pudo guardar. Intenta de nuevo.');
+      return;
+    }
+    toast.success('Ya no se pedirán sus cuotas');
+    setSettling(null);
     await handleChanged();
   };
 
@@ -201,7 +224,7 @@ export const CreditCardCuotasTab = ({
               installmentActivePurchases={purchases}
               cutoffDay={cutoffDay}
               dueDay={dueDay}
-              settledStatement={settledStatement}
+              paidStatement={paidStatement}
               scheduledPayments={scheduledPayments}
               installmentPlans={plans}
               ownerQueryString={ownerQueryString}
@@ -210,6 +233,11 @@ export const CreditCardCuotasTab = ({
               onDeleteScheduled={(item) => {
                 setDeleteError(null);
                 setDeletingScheduled(item);
+              }}
+              onSettlePurchase={(row) => {
+                if (row.purchaseId == null) return;
+                setSettleError(null);
+                setSettling({ kind: 'purchase', id: row.purchaseId, name: row.title });
               }}
             />
           </RevealItem>
@@ -246,6 +274,11 @@ export const CreditCardCuotasTab = ({
               createOpen={planCreateOpen}
               onCreateOpenChange={setPlanCreateOpen}
               onChanged={handleChanged}
+              purchases={purchases}
+              onSettle={(plan) => {
+                setSettleError(null);
+                setSettling({ kind: 'plan', id: plan.id, name: plan.name });
+              }}
             />
           </RevealItem>
         </RevealGroup>
@@ -274,6 +307,21 @@ export const CreditCardCuotasTab = ({
             : undefined
         }
         error={deleteError}
+      />
+
+      <ConfirmDeleteDialog
+        open={settling != null}
+        onOpenChange={(open) => {
+          if (!open) setSettling(null);
+        }}
+        onConfirm={handleConfirmSettle}
+        tone="default"
+        title="¿Ya terminaste de pagar?"
+        description="Ya no se pedirán las cuotas que faltan. La deuda de la tarjeta no cambia: si falta registrar el pago, agrégalo aparte."
+        itemName={settling?.name}
+        confirmLabel="Sí, ya está pagado"
+        loadingLabel="Guardando…"
+        error={settleError}
       />
     </>
   );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import prisma from '@/lib/prisma';
 import { formatChartAxisMonth } from '@/lib/calendar-dates';
+import { latestRegisteredCuotas } from '@/lib/finance/card-statement-cuotas';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/credit-card-statement.service';
 
 const labelFromMonthKey = (key: string): string => formatChartAxisMonth(key);
@@ -42,12 +43,14 @@ export async function GET(request: NextRequest) {
             },
             select: {
               amount: true,
+              description: true,
               credit_installment_current: true,
               credit_installment_total: true,
+              installments_settled_at: true,
             },
           });
 
-          const active = installmentPurchases.filter(
+          const active = latestRegisteredCuotas(installmentPurchases).filter(
             (e) =>
               e.credit_installment_current != null &&
               e.credit_installment_total != null &&
