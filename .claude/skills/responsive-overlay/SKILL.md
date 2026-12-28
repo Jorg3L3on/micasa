@@ -29,7 +29,9 @@ Every hit is a candidate for replacement with a kit primitive.
 </ResponsiveOverlay>
 ```
 
-No `Dialog`, `Sheet`, header, or Cancelar of your own. Do not read `useIsMobile()` to size fields.
+No `Dialog`, `Sheet`, header, handle, or Cancelar of your own. Do not read `useIsMobile()` to size fields.
+
+On phones the sheet closes when dragged down. A control inside it with its own vertical drag needs `data-no-sheet-drag` on its container; sliders are already left out.
 
 ## 3. Body skeleton
 
@@ -101,7 +103,7 @@ Missing primitive? Add it to `src/components/overlay/overlay-form.tsx` and docum
 
 ## 5. Verify
 
-1. Open the overlay at **390px** (sheet) and **1280px** (dialog) in dark mode.
+1. Open the overlay at **390px** (sheet) and **1280px** (dialog) in dark and light.
 2. Open Agregar gasto (Panel financiero → plus) at the same widths and compare row height, label column, amount size, hint placement, and the primary.
 3. Open every Select inside the sheet, close it, and confirm the sheet does not dismiss.
 4. `npx tsc --noEmit` and `npx eslint <touched files>`.

@@ -4,37 +4,31 @@ description: Canonical layout, components, spacing and color conventions for MiC
 when_to_use:
   - Creating a new app page under `src/app/(app)/`
   - Redesigning or polishing an existing app page
-  - Adding a metric strip / KPI cards
-  - Choosing between Card grid and DataTable for a list view
-  - Picking icon gradients, spacing, or border tokens
+  - Adding KPI tiles
+  - Choosing between a card list and DataTable for a list view
+  - Picking surfaces, spacing or status colors
 ---
 
 # MiCasa App UI
 
-This skill encodes the conventions already established by the canonical pages: `monthly/[year]/[month]/page.tsx`, `wallets/page.tsx`, `expenses/`, and `credit-cards/`. New pages should match this dialect; existing divergent pages should be aligned with it (not the other way around).
+How to build a page that looks like **Panel financiero** (`src/app/(app)/monthly/[year]/[month]/page.tsx`), the reference for every page. When a page and Panel disagree, the page changes.
 
-**Visual language** (navy canvas, glass, electric-blue CTAs, blue→magenta): [`DESIGN.md`](../../../DESIGN.md). Do not commit third-party mockups. Tokens live in `src/app/globals.css` (`.dark`). Default theme is dark.
+**Visual language and rules:** [`DESIGN.md`](../../../DESIGN.md) is the source of truth; if this skill disagrees with it, follow `DESIGN.md`. Do not commit third-party mockups. Tokens live in `src/app/globals.css`. Dark is the default theme; every page must also look right in light.
 
-The app frame (sidebar, sticky header, `AppAtmosphere`, container) is owned by `src/app/(app)/layout.tsx`. **Pages render only their content** — do not re-wrap in another container or set their own background.
+The app frame (rail and dock, sticky header, `AppAtmosphere`, container) is owned by `src/app/(app)/layout.tsx`. **Pages render only their content** — do not re-wrap in another container or set their own background.
 
 ---
 
 ## Page anatomy
 
-The layout already provides:
-
-```tsx
-<div className="relative z-10 flex min-h-screen min-w-0 flex-1 flex-col gap-4 bg-background p-6">
-  <div className="container mx-auto">{children}</div>
-</div>
-```
+The layout already provides the padding, the safe areas, the room for the dock and the container.
 
 So a page's top-level wrapper is just spacing:
 
 ```tsx
 <div className="space-y-5">
-  {/* Metric strip (optional) */}
-  {/* Primary card / table / grid */}
+  {/* KpiTile grid (optional) */}
+  {/* Primary GlassCard / DataTable */}
   {/* Secondary content (charts, side panels) */}
 </div>
 ```
@@ -43,14 +37,14 @@ Page rhythm is always `space-y-5`.
 
 ### Archetypes
 
-Pick one before building (full contract in `DESIGN.md` → **Logged-in UI contract**):
+Pick one before building (`DESIGN.md` → **Page types**):
 
 | Archetype | Routes | Notes |
 |---|---|---|
-| **Planner** | Panel financiero, quincena (deep links only) | Period controls in-page (glass band with month + icon prev/next). Glass via `MONTHLY_PANEL_SHELL_CLASS` |
+| **Planner** | Panel financiero, Análisis, quincena (deep links only) | Period control in-page; 2/3 + 1/3 grid from `xl` |
 | **Collection** | Billeteras, Metas, Préstamos, Operaciones, Presupuestos | One create action in the header; search/filters in the header |
-| **Detail** | Billetera, estado de cuenta, meta | Back to its collection; card faces stay solid |
-| **Settings** | Configuración | Calm `bg-card` cards, never glass; section nav (side list desktop, chips mobile) |
+| **Detail** | Billetera, tarjeta, meta | Back to its collection; wallet and card faces stay solid, the rest is glass |
+| **Settings** | Configuración | Glass cards like every other page, `flush` for lists. `SettingsShell` owns the section nav (side list from `lg`; on phones each section is a page of the `/settings` list) |
 
 ### Toolbar-first chrome
 
@@ -60,10 +54,10 @@ The app header owns the **route title, search, filters, and the one primary acti
 import { useRegisterToolbarActions } from '@/context/toolbar-actions-context';
 
 useRegisterToolbarActions({
-  primaryAction: { label: 'Nueva billetera', onClick: handleOpenCreate, icon: <Plus className="h-4 w-4" /> },
+  primaryAction: { label: 'Agregar billetera o tarjeta', onClick: handleOpenCreate, icon: <Plus className="h-4 w-4" /> },
   search: { value: query, onChange: setQuery, placeholder: 'Buscar billetera' },
   filters: { open: filtersOpen, onOpenChange: setFiltersOpen, activeCount },
-  overflow: { items: [{ key: 'import', label: 'Importar', onClick: handleImport }] },
+  overflow: { items: [{ key: 'archive', label: 'Archivar', onClick: handleArchive }] },
 });
 ```
 
@@ -74,53 +68,63 @@ Render filter fields with `<ToolbarFiltersPortal>`. Rare actions go in `overflow
 - Repeat the header title with an in-page `h1`/`h2` heading or subtitle.
 - Add an in-page `sticky top-16` action bar.
 - Add an in-page page header. The app header owns the title.
+- Draw the create action as a text button: it is an icon in the header, and `label` is its `aria-label` and tooltip (`src/lib/ui/page-create-action.ts`).
 
 The planner's month name inside its glass band is the period control, not a second title — keep it.
 
 ---
 
-## Metric strip
+## Shared blocks
 
-Two flavors. Pick by purpose, not page.
+`src/components/glass/`, one file each. Use them before writing classes by hand:
 
-### Hero money
+| Block | Use |
+|---|---|
+| `GlassCard` | Any card. `title`, `subtitle`, `icon`, `actions` render `SectionHeader`; `flush` lets rows reach the edges |
+| `GlassInset` | Tile or row inside a `GlassCard`; as a button or `Link` it is a 44px target |
+| `KpiTile` | A hero figure, four at most. A number is money; a string is shown as written. `inCard` inside a `GlassCard` |
+| `StatusChip` | A status or short fact, with its word |
+| `InCardTabs` | A choice inside a card |
+| `WalletSelect` | Picking a wallet |
+| `PageState` | Empty, error or not found |
 
-Use `<Money size="hero">` (`src/components/money.tsx`) for the amount that anchors a page (balance, totals, period income/expense). Tone is `neutral`, `positive`, or `negative` via status tokens. Do not wrap it in a gradient icon.
-
-KPI tiles are calm cards: `KPI_METRIC_CARD_SHELL_CLASS` (`src/components/finance/kpi-metric-card-styles.ts`) or `METRIC_STRIP_CLASS`, with status on the value color or a `STATUS_BADGE` chip. No colored left accent, no gradient fill (DESIGN.md).
-
-### Metric strip (compact non-currency)
-
-Use for **counts, dates, or non-currency** values with a calm shell. Use `METRIC_STRIP_CLASS` from `src/components/ui/metric-strip.ts` as is: no `border-l-*` accent (colored left accents are never used; see DESIGN.md).
+Never a `GlassCard` inside another, and no `bg-card` box on glass.
 
 ```tsx
-import { METRIC_STRIP_CLASS } from '@/components/ui/metric-strip';
-import { cn } from '@/lib/utils';
+import { KpiTile } from '@/components/glass/KpiTile';
 
-<div className={METRIC_STRIP_CLASS}>
-  <span className="text-caption font-semibold uppercase tracking-wider text-muted-foreground">
-    Préstamos activos
-  </span>
-  <span className="text-sm font-bold font-mono tabular-nums">3</span>
+<div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4">
+  <KpiTile label="Balance" amount={balance} tone={balance < 0 ? 'overdue' : 'success'} />
+  <KpiTile label="Pagos" amount="12 de 25" />
 </div>
 ```
 
-### Icon gradient palette
+**Icons** in a card header go in the glass pill that `SectionHeader` draws, in the foreground color. Cards do not have an accent color of their own. Color means status (`STATUS_*_CLASS`) or a brand (`WalletProviderIcon`).
 
-Stable semantic mapping — re-use these gradients across pages so users learn the colors:
+**Retired, do not use in new code:** `METRIC_STRIP_CLASS`, `KPI_METRIC_CARD_SHELL_CLASS`, `STATUS_BADGE_CLASS`, `.card-surface` and `ui/card`. A few old components still import them.
 
-| Color | Gradient | Used for |
-|---|---|---|
-| Electric blue CTA | `#3a37fc` + violet ring | Primary buttons in-app (use `<Button>`, do not duplicate) |
-| Primary CTA | `Button` `variant="default"` | App and landing. Electric blue in dark. |
-| Electric blue | `135deg, #3a37fc → #911efe` | Brand, debit, selected, icon pills |
-| Pink / magenta | `135deg, #ee477a → #cf1ae6` | Accent, mark gradient end |
-| Emerald | `135deg, #10b981 → #34d399` | Income, success |
-| Violet | `135deg, #8b5cf6 → #a78bfa` | Expenses, receipts |
-| Amber | `135deg, #eab308 → #facc15` | Pending, in-progress |
-| Sky | `135deg, #0ea5e9 → #38bdf8` | Planning |
-| Slate | `135deg, #64748b → #94a3b8` | Neutral / archived |
-| Rose | `135deg, #f43f5e → #fb7185` | Destructive / canceled |
+---
+
+## Panel financiero card kit
+
+Every card uses one anatomy. Rules: `DESIGN.md` → **Cards, tiles and chips** and **Panel financiero**.
+
+```tsx
+import { GlassCard } from '@/components/glass/GlassCard';
+import { GlassInset } from '@/components/glass/GlassInset';
+
+<GlassCard icon={Receipt} title="Gastos de la quincena" subtitle="4 pendientes" actions={sortMenu}>
+  <GlassInset>…</GlassInset>
+</GlassCard>
+```
+
+- **Shell:** `GlassCard`: `MONTHLY_LIQUID_PANEL_CLASS` at `p-3 sm:p-4` with a `SectionHeader` (glass icon pill, title, caption subtitle, actions slot).
+- **Inside a card:** `GlassInset` (`PANEL_INSET_CLASS`) for tiles and grouped rows, or hairlines for lists. Never a `bg-card` box or a glass card per row.
+- **Lists:** one card holds the tabs and the list (`ExpenseTable variant="list" foldPaid`, `FortnightCardPaymentsPanel` / `FortnightLoanPaymentsPanel variant="list"`).
+- **Money:** hero `text-2xl font-semibold`, stat `text-lg font-bold`, row `text-sm font-semibold`. **Bars:** `h-2` totals, `h-1.5` sub-bars.
+- **States:** `PageState inCard` for empty and error (`onRetry` adds "Reintentar"); `PanelCardSkeleton` (`src/components/loading/page-skeletons.tsx`) while loading.
+- **Aside:** Billeteras → Presupuesto → Calendario flow after the main column below `xl`. Render each card once, in the same order at every width.
+- **Unchanged by the kit:** the period bar, the header toolbar, the mobile dock, the tab pill, the row check button, the wallet · date line with its "en Nd" badge, and the wallet faces.
 
 ---
 
@@ -128,25 +132,28 @@ Stable semantic mapping — re-use these gradients across pages so users learn t
 
 | Choose | When |
 |---|---|
-| **`<Card>` + `<DataTable>`** (`wallets`, `expenses`) | Tabular numeric data, sortable columns, ≥ 4 attributes per row |
-| **Card grid / list** (`loans`, credit-card import history) | Heterogeneous items with status pills, primary/secondary actions, mobile-first browsing |
-| **Single `<Card>`** | A form, settings panel, or single-record detail |
+| **`DataTable`** (Operaciones) | Tabular data, sortable columns, ≥ 4 attributes per row. It brings its own glass card; pass `embedded` only inside a card that already exists. `renderMobileRow` gives phones rows instead of a squeezed table |
+| **One `GlassCard` with rows** (Categorías, Gastos programados) | A list: hairlines or `GlassInset` rows, `flush` when rows reach the edges |
+| **A card per item** (Metas) | Few items, each with its own progress, status and actions |
 
-Don't switch a domain from one to the other without a reason: keep card grids when each item has status, totals, and "open" affordances that read better as a card than a row.
+Don't switch a domain from one to the other without a reason.
 
 ---
 
 ## Empty state
 
-Use `<EmptyState/>` (`src/components/EmptyState.tsx`) — never roll your own. Centered icon pill + message + optional description + optional action button:
+Use `PageState` (`src/components/glass/PageState.tsx`), `inCard` when it sits inside a card:
 
 ```tsx
-<EmptyState
-  message="No tienes préstamos activos."
+<PageState
+  kind="empty"
+  title="No tienes préstamos activos"
   description="Registra un préstamo para seguir el calendario de pagos."
-  action={{ label: 'Nuevo préstamo', onClick: () => setCreateOpen(true) }}
+  action={{ label: 'Agregar préstamo', onClick: () => setCreateOpen(true) }}
 />
 ```
+
+`EmptyState` (`src/components/EmptyState.tsx`) is the older block for a list; do not add new uses.
 
 For a table that's loaded but filtered to zero, use the table's built-in `emptyMessage` prop instead.
 
@@ -156,7 +163,7 @@ For a table that's loaded but filtered to zero, use the table's built-in `emptyM
 
 | Pattern | Use |
 |---|---|
-| `<ResponsiveOverlay>` (`src/components/overlay/responsive-overlay.tsx`) | **Every** multi-field create/edit: centered Dialog `md+`, bottom Sheet below. Header Cancelar left, centered title, `sr-only` description, one full-width primary (`h-11 w-full rounded-xl`), no footer Cancelar. Never hand-roll `isMobile ? <Sheet> : <Dialog>` |
+| `<ResponsiveOverlay>` (`src/components/overlay/responsive-overlay.tsx`) | **Every** multi-field create/edit: centered Dialog `md+`, bottom Sheet below. Header Cancelar left, centered title, `sr-only` description, one full-width primary (`h-11 w-full rounded-xl`), no footer Cancelar. Phone sheets have a handle and close by dragging down; a control with its own vertical drag needs `data-no-sheet-drag`. Never hand-roll `isMobile ? <Sheet> : <Dialog>` |
 | `<ConfirmDeleteDialog>` | Always for delete confirmations — same on both breakpoints, never a custom dialog |
 | `<Collapsible>` | Optional/advanced fields inside a form |
 
@@ -170,7 +177,7 @@ Viewport rule: below `md` swipe-to-delete only (hide the trash); `md+` quiet tra
 
 Only the allow-list in `DESIGN.md` (currency ticker on hero totals, motion tabs for 2–3 in-page views, mobile pull to refresh on planner + collections, morph on billeteras/tarjetas, swipe delete below `md`). Use tokens: `duration-(--motion-panel) ease-(--ease-out-soft)`, `.motion-fade-in`, `.motion-slide-up`. Always honor reduced motion.
 
-Form values: validate with Zod schemas from `src/schemas/`, drive with `react-hook-form`. Wire the form's `error` prop back to the same dialog the user is in (don't use a top-level error banner for form errors).
+Form values: validate with Zod schemas from `src/schemas/`, drive with `react-hook-form`. Show the error inside the same overlay with `OverlayErrorBanner`, not on the page behind it.
 
 ---
 
@@ -180,17 +187,10 @@ These classes recur across canonical pages. Prefer them over inventing new ones.
 
 ### Cards & containers
 
-```
-rounded-xl border border-border/60 bg-card shadow-sm
-rounded-2xl border border-border/60 orion-panel-glass dark:border-white/[0.12] dark:backdrop-blur-2xl
-  /* planner glass — prefer MONTHLY_PANEL_SHELL_CLASS */
-rounded-xl border border-border/60 bg-card p-4 shadow-sm    /* tile */
-rounded-xl border border-border/60 bg-card p-4 flex flex-col gap-3 shadow-card  /* calm KPI tile */
-```
+`GlassCard` and `GlassInset`. Their classes are `MONTHLY_LIQUID_PANEL_CLASS` and `PANEL_INSET_CLASS` (`src/components/monthly/monthly-panel-shell.ts`); do not write a second glass recipe.
 
 ### Borders / dividers
 
-- `border-b border-border/80` — page-level divider (header)
 - `border-b border-border/60` — card section divider
 - `border-border/40` — subtle inline divider
 
@@ -198,40 +198,33 @@ rounded-xl border border-border/60 bg-card p-4 flex flex-col gap-3 shadow-card  
 
 - `text-foreground` — primary
 - `text-muted-foreground` — secondary
-- `text-card-foreground` — body inside a card on tinted backgrounds
-- Section title: `text-lg font-semibold leading-tight`
-- Subtitle: `text-xs text-muted-foreground`
-- Micro-label: `text-caption font-semibold uppercase tracking-wider text-muted-foreground` (11px minimum; `text-caption`)
+- Section title: `SectionHeader` (`text-section`); subtitle `text-caption text-muted-foreground`
+- Micro-label: `eyebrow text-muted-foreground`
 
 ### Money
 
 Always `<Money>` (`src/components/money.tsx`): sans + `tabular-nums`, never `font-mono`. Format via `formatMoney` / `formatCurrency`.
 
-```
-text-2xl font-bold tracking-tight text-foreground   /* hero KPI */
-font-mono tabular-nums text-sm                       /* table cell */
-```
+`size`: `hero`, `row` or `caption`. `tone`: `auto` follows the sign; pass `neutral` for a balance.
 
 ### Status colors
 
-Inline semantic classes — keep these consistent so users recognize them:
-
-Use `STATUS_*_CLASS` from `src/lib/status-tone.ts` (`success`, `pending`, `overdue`, `income`, `expense`, `info`). Do not use raw palette classes (emerald, amber, rose, violet) for these states.
+Use `StatusChip`, or `STATUS_TEXT_CLASS`, `STATUS_FILL_CLASS` and `STATUS_SOFT_CLASS` from `src/lib/status-tone.ts` (`success`, `pending`, `overdue`, `income`, `expense`, `info`). Do not use raw palette classes (emerald, amber, rose, violet) for these states.
 
 ### Buttons
 
-- Primary: default `<Button>` — in dark this is electric blue (`#3a37fc`) with a violet ring. `--primary` is that fill, plus selection / icon-pill fills / toggles. Brand copy on navy (dates, links, Cancelar): `text-primary-text`.
+- Primary: default `<Button>` — electric blue in both themes (`bg-primary`). That fill is only for the primary action, a switch that is on, the active icon of the rail and the count bubble on a tab; a chosen option is a glass pill, never blue. Brand copy on navy (dates, links, Cancelar): `text-primary-text`.
 - Tall primary on a form: add `h-11`
 - Icon-only: `<Button variant="ghost" size="icon">` with `aria-label`
 - Page primary action: register it in the app header (`primaryAction`), not as an in-page button or FAB
-- Landing CTAs use the same `<Button>` as the app (`rounded-xl`). Do not add a second primary fill.
+- The landing has its own pill buttons (`.mc-cta` in `src/components/landing/landing.css`); do not use them in the app
 
 ### Layouts
 
-- Metric strip: `grid grid-cols-2 gap-4 lg:grid-cols-4`
-- Two-column hero: `grid grid-cols-1 gap-4 lg:grid-cols-5` with `lg:col-span-3` / `lg:col-span-2`
-- Card list: `flex flex-col gap-4` (was `gap-3` in older code — prefer `gap-4`)
-- Filter pills row: `flex gap-2 overflow-x-auto` (no negative margins — let the container handle padding)
+- KPI tiles: `grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4`
+- Main + aside: `MONTHLY_PANEL_CONTENT_GRID_CLASS` with `MONTHLY_PANEL_MAIN_COLUMN_CLASS` and `MONTHLY_PANEL_SIDEBAR_COLUMN_CLASS` (`src/components/monthly/MonthlyPanelLayout.tsx`)
+- Filter chips row: `FilterChip` in `flex gap-2 overflow-x-auto`; fade the ends with a mask, never with a `from-background` gradient
+- Rail or dock: the `rail:` and `dock:` variants, or `useIsDockLayout()`; the dock also shows on a phone in landscape
 
 ---
 
@@ -239,29 +232,27 @@ Use `STATUS_*_CLASS` from `src/lib/status-tone.ts` (`success`, `pending`, `overd
 
 | Component | Use |
 |---|---|
-| `Card` / `CardContent` | Default container — single card per page section |
 | `Button` | Variants: `default`, `outline`, `ghost`, `destructive`. Sizes: `sm`, `default`, `lg`, `icon` |
 | `Input` / `Label` / `Form` | Forms — pair with `react-hook-form` |
 | `Select` | Dropdown filters. Add `aria-label` on `SelectTrigger` |
-| `Badge` | Status pills (variants: `default`, `secondary`, `outline`, `destructive`) |
-| `Sheet` | Bottom-slide forms (mobile-first) |
-| `Dialog` / `AlertDialog` | Modal confirmations |
-| `Tabs` | In-page sub-views (not for primary navigation) |
+| `Badge` | Count bubble on a tab. A status is a `StatusChip` |
+| `Toggle` / `ToggleField` | On/off settings |
+| `Dialog` / `Sheet` | Only through `ResponsiveOverlay` and `ConfirmDeleteDialog` |
 | `Collapsible` | Optional fields inside forms |
-| `DataTable` | Sortable/filterable tables; pass `filterColumn` + `filterPlaceholder` + `filterSlot` |
-| `Skeleton` | Loading states inside cards (use a centered `Loader2` only for full-page) |
+| `DataTable` | Sortable/filterable tables; brings its own glass card (see **Card vs table**) |
+| `Skeleton` | Loading states inside cards |
 | `Tooltip` | Auxiliary hints on icon-only buttons |
-| `ScrollArea` | Long scrollable lists inside fixed containers |
 | `CurrencyInput` | All money inputs — never raw `<Input type="number">` for money |
-| `Sidebar` | Owned by layout; do not embed in pages |
+
+Tabs for a whole view use `SegmentedControl` (`src/components/segmented-control.tsx`); inside a card, `InCardTabs`.
 
 ---
 
 ## Loading and error states
 
-- **Loading (whole page)**: the archetype skeleton in `src/components/loading/page-skeletons.tsx` (collection table, collection cards, planner, detail, settings). Do not center a `Loader2`.
-- **Loading (in-card)**: `<Skeleton/>` rows matching the eventual content.
-- **Error**: `<Alert variant="destructive">` with `<AlertTitle>` + `<AlertDescription>`. For a top-of-page banner: `mb-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive`.
+- **Loading (whole page)**: the archetype skeleton in `src/components/loading/page-skeletons.tsx` (`PlannerPageSkeleton`, `CollectionCardsSkeleton`, `CollectionTableSkeleton`, `SettingsPageSkeleton`, `FormPageSkeleton`); wallet and card details have their own beside the page components. Do not center a `Loader2`.
+- **Loading (in-card)**: `<Skeleton/>` rows matching the eventual content. For a whole card use `PanelCardSkeleton` (the card silhouette).
+- **Error**: `PageState kind="error"` with `onRetry` for a page or card; `ErrorBanner` (`src/components/error-banner.tsx`) inline in a form. Our own words, never the server's message.
 - **Toasts** (`sonner`): for transient success/failure of mutations. Don't use toasts to communicate persistent state.
 
 ---
@@ -269,7 +260,8 @@ Use `STATUS_*_CLASS` from `src/lib/status-tone.ts` (`success`, `pending`, `overd
 ## Accessibility checklist (for any new page)
 
 - Every icon-only button has `aria-label`.
-- Filter rows use `role="tablist"` / `role="tab"` + `aria-selected` when presenting segmented filters.
+- Filters use `FilterChip` (it sets `aria-pressed` or `aria-current`); tabs use `SegmentedControl` or `InCardTabs`, which bring the tab roles.
+- Every target is at least 44px on phones, and text inputs are at least 16px.
 - Status badges include the status word as text, not just color.
 - Page section regions have `aria-label` if they're not framed by a heading.
 
@@ -277,17 +269,15 @@ Use `STATUS_*_CLASS` from `src/lib/status-tone.ts` (`success`, `pending`, `overd
 
 ## When in doubt
 
-Read these files — they are the source of truth this skill summarizes:
+Read these files:
 
 - Visual contract: `DESIGN.md`
-- Tokens: `src/app/globals.css` (`.dark`, `.landing-root`)
+- Tokens: `src/app/globals.css` (`:root`, `.dark`)
 - Layout shell: `src/app/(app)/layout.tsx`
-- Glass panel: `src/components/monthly/monthly-panel-shell.ts`
+- Shared blocks: `src/components/glass/`
 - Hero money: `src/components/money.tsx`
-- Metric strip constant: `src/components/ui/metric-strip.ts`
-- Empty state: `src/components/EmptyState.tsx`
-- Toolbar registration: `src/context/toolbar-actions-context.tsx` (reference page: `src/app/(app)/wallets/page.tsx`)
+- Toolbar registration: `src/context/toolbar-actions-context.tsx` (reference page: `src/app/(app)/loans/page.tsx`)
 - Responsive overlay: `src/components/overlay/responsive-overlay.tsx`
-- Metric-strip reference: `src/app/(app)/monthly/[year]/[month]/page.tsx`
-- Card-grid list reference: `src/app/(app)/loans/page.tsx`
-- Currency util: `formatCurrency` in `src/lib/utils.ts`
+- Planner card kit reference: `src/components/FortnightColumn.tsx` (Gastos de la quincena) and `src/components/monthly/MonthlyBudgetSidebar.tsx`
+- `flush` list reference: `src/components/scheduled/ScheduledList.tsx`
+- Money format: `formatMoney` in `src/lib/money.ts`
