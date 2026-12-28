@@ -26,7 +26,9 @@ const MAX_GROUPS = 4;
 
 const itemDetail = (item: UpcomingItem, late: boolean): string =>
   [
-    late ? formatDayMonth(item.date) : nextDateText(item.date, 0),
+    late
+      ? `${item.severalDates ? 'Desde el ' : ''}${formatDayMonth(item.date)}`
+      : nextDateText(item.date, 0),
     item.payroll ? 'nómina' : null,
     item.count > 1 ? plural(item.count, 'cuota', 'cuotas') : null,
   ]

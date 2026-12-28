@@ -220,7 +220,9 @@ export type UpcomingItem = {
   lenderId: number | null;
   name: string;
   providerIconKey: string | null;
+  /** The first one when several late days are joined. */
   date: string;
+  severalDates: boolean;
   amount: number;
   count: number;
   payroll: boolean;
@@ -242,7 +244,7 @@ const fortnightOf = (ymd: string) => {
   return getFortnightYmdBounds(ref.year, ref.month, ref.period);
 };
 
-/** Next payments, one row per lender and day: Vencido, Esta quincena, then each quincena. */
+/** Next payments, one row per lender and day (per lender when late): Vencido, Esta quincena, then each quincena. */
 export const groupUpcomingPayments = (
   groups: readonly LenderGroup[],
   todayYmd: string,
@@ -253,12 +255,13 @@ export const groupUpcomingPayments = (
     const payableIds = new Set(
       (group.lender?.payWindow.included ?? []).map((row) => row.id),
     );
-    const items = new Map<string, UpcomingItem & { dueDate: string }>();
+    const items = new Map<string, UpcomingItem>();
     for (const loan of group.loans) {
       if (loan.status !== 'ACTIVE') continue;
       const payroll = isPayrollLoan(loan);
       for (const row of getScheduledPayments(loan)) {
-        const key = `${group.key}:${row.dueDate}:${payroll ? 'nomina' : 'billetera'}`;
+        const day = row.dueDate < todayYmd ? 'vencido' : row.dueDate;
+        const key = `${group.key}:${day}:${payroll ? 'nomina' : 'billetera'}`;
         const item = items.get(key) ?? {
           key,
           lenderKey: group.key,
@@ -266,21 +269,23 @@ export const groupUpcomingPayments = (
           name: group.name,
           providerIconKey: group.providerIconKey,
           date: row.dueDate,
-          dueDate: row.dueDate,
+          severalDates: false,
           amount: 0,
           count: 0,
           payroll,
           payable: false,
         };
+        item.severalDates = item.severalDates || row.dueDate !== item.date;
+        if (row.dueDate < item.date) item.date = row.dueDate;
         item.amount = roundMoney(item.amount + row.amount);
         item.count += 1;
         item.payable = item.payable || payableIds.has(row.id);
         items.set(key, item);
       }
     }
-    for (const { dueDate, ...item } of items.values()) {
-      const overdue = dueDate < todayYmd;
-      const bounds = fortnightOf(dueDate);
+    for (const item of items.values()) {
+      const overdue = item.date < todayYmd;
+      const bounds = fortnightOf(item.date);
       const key = overdue ? 'overdue' : bounds.startYmd;
       const target = result.get(key) ?? {
         key,

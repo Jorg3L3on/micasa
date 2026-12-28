@@ -192,6 +192,24 @@ describe('groupUpcomingPayments', () => {
     expect(upcoming[0]!.items[0]).toMatchObject({ count: 2, payable: true, payroll: false });
   });
 
+  it('joins every late installment of a lender in one row, from the oldest', () => {
+    const late = groupLoansByLender(
+      [],
+      [makeLoan(7, null, 10, ['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'])],
+      'ACTIVE',
+      TODAY,
+    );
+    const [overdue, next] = groupUpcomingPayments(late, TODAY);
+    expect(overdue!.items).toHaveLength(1);
+    expect(overdue!.items[0]).toMatchObject({
+      date: '2026-11-01',
+      severalDates: true,
+      count: 3,
+      amount: 30,
+    });
+    expect(next!.items[0]).toMatchObject({ date: '2027-02-01', severalDates: false });
+  });
+
   it('never offers to pay what comes out of the salary', () => {
     expect(upcoming[1]!.items[0]).toMatchObject({ payroll: true, payable: false });
   });
