@@ -36,6 +36,8 @@ export type KpiTileProps = {
   /** The tile sits inside a `GlassCard`: faint inset instead of its own glass. */
   inCard?: boolean;
   className?: string;
+  /** Under the subtitle: a split bar, a short legend. */
+  children?: ReactNode;
 };
 
 /** Panel's hero metric. Grid: `grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4`, four at most. */
@@ -48,6 +50,7 @@ export const KpiTile = ({
   badge,
   inCard = false,
   className,
+  children,
 }: KpiTileProps) => {
   const amountClass = cn(
     'font-semibold tabular-nums',
@@ -109,6 +112,7 @@ export const KpiTile = ({
       {subtitle ? (
         <p className="mt-0.5 break-words text-caption leading-snug text-muted-foreground">{subtitle}</p>
       ) : null}
+      {children}
     </div>
   );
 };

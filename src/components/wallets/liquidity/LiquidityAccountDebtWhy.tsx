@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInset } from '@/components/glass/GlassInset';
 import { Money } from '@/components/money';
 import { MoneyInText } from '@/components/wallets/liquidity/money-in-text';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -73,7 +74,7 @@ export const LiquidityAccountDebtWhy = ({
                 {formatCurrency(block.total)}
               </p>
             </div>
-            <ul className="mt-2 divide-y divide-border/40 overflow-hidden rounded-xl border border-border/50 dark:border-white/[0.07] dark:divide-white/[0.06]">
+            <GlassInset as="ul" className="mt-2 divide-y divide-border/40 overflow-hidden p-0">
               {block.lines.map((line) => (
                 <li
                   key={line.id}
@@ -84,7 +85,7 @@ export const LiquidityAccountDebtWhy = ({
                     <p
                       className={cn(
                         'text-caption text-muted-foreground',
-                        line.status === 'overdue' && 'text-status-pending',
+                        line.status === 'overdue' && 'text-status-overdue',
                       )}
                     >
                       <MoneyInText text={line.subtitle} />
@@ -106,7 +107,7 @@ export const LiquidityAccountDebtWhy = ({
                   </p>
                 </li>
               ))}
-            </ul>
+            </GlassInset>
             {footnote ? (
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                 En el saldo de hoy{' '}
@@ -120,7 +121,7 @@ export const LiquidityAccountDebtWhy = ({
                 <button
                   type="button"
                   onClick={onMore}
-                  className="mt-2 text-left text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-h-11 items-center text-left text-xs font-semibold text-primary-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {more}
                 </button>

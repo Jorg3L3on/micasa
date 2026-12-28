@@ -3,6 +3,7 @@ import { formatCalendarDate, parseCalendarDate } from '@/lib/calendar-dates';
 import { getLiquidityProjection } from '@/lib/finance/liquidity-projection.service';
 import { cardStatementForCharge } from '@/lib/finance/card-statement-cycle';
 import { isFundingWalletType } from '@/lib/finance/wallet-accounting';
+import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
 import { getCalendarFortnightRefForYmd, getFortnightYmdBounds, type CalendarFortnightRef } from '@/lib/fortnight-calendar';
 import { getReportSummary } from '@/lib/finance/report-summary.service';
 import { listPlanningTransactions } from '@/lib/finance/planning-transactions.service';
@@ -286,9 +287,10 @@ export const loadSimulationWallets = async (ownerFilter: OwnerFilter): Promise<S
     orderBy: { id: 'asc' },
   });
   return rows
-    .filter((w) => !isFundingWalletType(w.type) || w.include_in_liquidity)
+    // Savings goals (GOAL) are neither a card nor money to spend: left out.
+    .filter((w) => isCreditOrStoreCardWalletType(w.type) || (isFundingWalletType(w.type) && w.include_in_liquidity))
     .map((w) => {
-      const isCard = !isFundingWalletType(w.type);
+      const isCard = isCreditOrStoreCardWalletType(w.type);
       const limit = isCard ? num(w.temporary_credit_limit ?? w.credit_limit) || null : null;
       const debt = isCard ? num(w.amount) : null;
       return {

@@ -1,11 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, LineChart } from 'lucide-react';
 import {
   liquidityPanelDebtItems,
   type LiquidityPanelResponse,
 } from '@/lib/finance/liquidity-panel-view';
-import { LiquidityChromeHeader } from '@/components/wallets/liquidity/LiquidityChromeHeader';
+import {
+  JumpToCurrentMonth,
+  LiquidityChromeHeader,
+} from '@/components/wallets/liquidity/LiquidityChromeHeader';
 import { LiquidityFutureTimeline } from '@/components/wallets/liquidity/LiquidityFutureTimeline';
 import {
   LiquidityMonthEvents,
@@ -18,13 +22,9 @@ import {
   type LiquidityCustomChartRange,
 } from '@/components/wallets/liquidity/liquidity-personalization';
 import { MONTHLY_PANEL_MAIN_COLUMN_CLASS } from '@/components/monthly/MonthlyPanelLayout';
-import {
-  MONTHLY_CHROME_PADDING_CLASS,
-  MONTHLY_LIQUID_PANEL_CLASS,
-} from '@/components/monthly/monthly-panel-shell';
-import { ErrorBanner } from '@/components/error-banner';
-import { PlannerPageSkeleton } from '@/components/loading/page-skeletons';
-import { Button } from '@/components/ui/button';
+import { GlassCard } from '@/components/glass/GlassCard';
+import { PageState } from '@/components/glass/PageState';
+import { LiquidityProjectionSkeleton } from '@/components/wallets/liquidity/liquidity-skeletons';
 import {
   clampCustomChartRangeToAvailable,
   DEFAULT_LIQUIDITY_CHART_RANGE,
@@ -34,13 +34,6 @@ import {
   type LiquidityChartPresetId,
 } from '@/lib/finance/liquidity-chart-range';
 import { cn } from '@/lib/utils';
-
-const CHROME_SHELL_CLASS = cn(
-  '@container',
-  MONTHLY_LIQUID_PANEL_CLASS,
-  MONTHLY_CHROME_PADDING_CLASS,
-  'mb-5',
-);
 
 export type LiquidityProjectionTabProps = {
   data: LiquidityPanelResponse | null;
@@ -148,78 +141,92 @@ export function LiquidityProjectionTab({
   const currentMonthKey = data?.as_of.slice(0, 7) ?? '';
   const isRefreshing = loading && data !== null;
 
+  if (error) {
+    return (
+      <PageState
+        kind="error"
+        title="No pudimos cargar tu proyección"
+        description="Revisa tu conexión e inténtalo de nuevo. Tus datos siguen igual."
+        onRetry={onReload}
+      />
+    );
+  }
+  if (!data) return loading ? <LiquidityProjectionSkeleton /> : null;
+
+  const hasDebts = data.monthly_series.some(
+    (month) => month.payments_total > 0 || (month.outstanding_debt_total ?? 0) > 0,
+  );
+  if (!hasDebts) {
+    return (
+      <PageState
+        kind="empty"
+        icon={LineChart}
+        title="No tienes deudas por proyectar"
+        description="Cuando debas algo en una tarjeta o un préstamo, aquí verás mes a mes cuánto pagas y cuándo terminas."
+      />
+    );
+  }
+
+  const selectedIndex = data.monthly_series.findIndex((month) => month.month_key === resolvedMonthKey);
+  const canJumpToCurrent =
+    resolvedMonthKey !== currentMonthKey && availableMonthKeys.includes(currentMonthKey);
+
   return (
-    <div>
-      {error ? (
-        <div className="mb-5 space-y-3">
-          <ErrorBanner>{error}</ErrorBanner>
-          <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={onReload}>
-            Reintentar
-          </Button>
-        </div>
-      ) : null}
-
-      {loading && !data ? <PlannerPageSkeleton /> : null}
-
-      {data ? (
-        <>
-          <div className={CHROME_SHELL_CLASS}>
-            <LiquidityChromeHeader
-              monthKeys={availableMonthKeys}
-              selectedMonthKey={resolvedMonthKey}
-              currentMonthKey={currentMonthKey}
-              onSelectMonth={handleSelectMonth}
+    <div
+      className={cn(
+        MONTHLY_PANEL_MAIN_COLUMN_CLASS,
+        'space-y-5 transition-opacity',
+        isRefreshing && 'opacity-60',
+      )}
+      aria-busy={isRefreshing}
+    >
+      <GlassCard
+        icon={CalendarDays}
+        title="Mes en detalle"
+        subtitle="Lo que pagas de deudas y lo que queda a deber."
+        actions={
+          canJumpToCurrent ? (
+            <JumpToCurrentMonth onClick={() => handleSelectMonth(currentMonthKey)} />
+          ) : undefined
+        }
+      >
+        <div className="space-y-3">
+          <LiquidityChromeHeader
+            monthKeys={availableMonthKeys}
+            selectedMonthKey={resolvedMonthKey}
+            currentMonthKey={currentMonthKey}
+            onSelectMonth={handleSelectMonth}
+          />
+          {selectedMonth ? (
+            <LiquidityMonthMetrics
+              month={selectedMonth}
+              debtItems={selectedDebtItems}
+              previousMonth={data.monthly_series[selectedIndex - 1] ?? null}
             />
-            {selectedMonth ? (
-              <>
-                <div className="my-2.5 h-px w-full bg-border/50 sm:my-3" aria-hidden />
-                <LiquidityMonthMetrics
-                  month={selectedMonth}
-                  debtItems={selectedDebtItems}
-                  previousMonth={
-                    data.monthly_series[
-                      data.monthly_series.findIndex(
-                        (month) => month.month_key === selectedMonth.month_key,
-                      ) - 1
-                    ] ?? null
-                  }
-                />
-              </>
-            ) : null}
-          </div>
+          ) : null}
+          <LiquidityMonthEvents events={selectedEvents} />
+        </div>
+      </GlassCard>
 
-          <div
-            className={cn(
-              MONTHLY_PANEL_MAIN_COLUMN_CLASS,
-              'space-y-4',
-              isRefreshing && 'opacity-60 transition-opacity',
-            )}
-            aria-busy={isRefreshing}
-          >
-              <LiquidityFutureTimeline
-                months={data.monthly_series}
-                events={data.projection_events ?? []}
-                visibleRange={visibleRange}
-                onVisibleRangeChange={handleCustomRangeChange}
-                chartRange={chartRange}
-                customRange={chartRange === 'custom' ? visibleRange : null}
-                lastPreset={lastPreset}
-                onChartRangeChange={handleChartRangeChange}
-                selectedMonthKey={resolvedMonthKey}
-                onSelectMonth={onSelectedMonthKeyChange}
-              />
+      <LiquidityFutureTimeline
+        months={data.monthly_series}
+        events={data.projection_events ?? []}
+        visibleRange={visibleRange}
+        onVisibleRangeChange={handleCustomRangeChange}
+        chartRange={chartRange}
+        customRange={chartRange === 'custom' ? visibleRange : null}
+        lastPreset={lastPreset}
+        onChartRangeChange={handleChartRangeChange}
+        selectedMonthKey={resolvedMonthKey}
+        onSelectMonth={onSelectedMonthKeyChange}
+      />
 
-              <LiquidityMonthEvents events={selectedEvents} />
-
-              {selectedMonth ? (
-                <LiquidityMonthDebtTabs
-                  monthKey={selectedMonth.month_key}
-                  items={selectedDebtItems}
-                  outstandingTotal={selectedMonth.outstanding_debt_total ?? 0}
-                />
-              ) : null}
-          </div>
-        </>
+      {selectedMonth ? (
+        <LiquidityMonthDebtTabs
+          monthKey={selectedMonth.month_key}
+          items={selectedDebtItems}
+          outstandingTotal={selectedMonth.outstanding_debt_total ?? 0}
+        />
       ) : null}
     </div>
   );

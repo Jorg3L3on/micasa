@@ -24,9 +24,7 @@ import { cn } from '@/lib/utils';
 import { PURCHASE_COPY as C } from '@/components/wallets/liquidity/purchase/copy';
 import { roomiestCard, type PurchaseDraft, type PurchaseMode } from '@/components/wallets/liquidity/purchase/use-purchase-simulation';
 
-const CHIP = 'min-h-11 rounded-xl border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
-const chipClass = (on: boolean) =>
-  cn(CHIP, on ? 'border-primary bg-primary text-primary-foreground' : 'border-border/60 bg-white/[0.03] text-foreground hover:bg-white/[0.06]');
+const CHIP = 'min-h-11 border border-border/60 bg-foreground/[0.03] px-3 font-semibold text-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
 const NEW_CREDIT_TERMS = [12, 24, 36, 48, 60, 72];
 const CARD_CREDIT_TERMS = [3, 6, 12, 18, 24];
@@ -42,7 +40,7 @@ const MoneyRow = ({ label, value, onChange, trailing }: { label: string; value: 
   return (
     <GroupedRow label={label} htmlFor={id} labelWidth="wide">
       <div className="flex items-center gap-2">
-        <CurrencyInput id={id} value={value} onChange={onChange} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
+        <CurrencyInput id={id} value={value} onChange={onChange} aria-label={label} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
         {trailing ? <span className="shrink-0 text-caption text-muted-foreground">{trailing}</span> : null}
       </div>
     </GroupedRow>
@@ -61,6 +59,7 @@ export type PurchaseFormProps = {
 
 export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onSeeImpact }: PurchaseFormProps) => {
   const nameId = useId();
+  const rateId = useId();
   const cards = wallets.filter((w) => w.isCard);
   const funding = wallets.filter((w) => !w.isCard);
   const selected = wallets.find((w) => w.id === draft.walletId) ?? null;
@@ -82,7 +81,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           <p className="mb-1.5 px-1 eyebrow text-muted-foreground">{C.examples}</p>
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLES.map((e) => (
-              <button key={e.label} type="button" onClick={() => onChange(e.patch)} className={cn(chipClass(false), 'min-h-9 rounded-full text-xs')}>
+              <button key={e.label} type="button" onClick={() => onChange(e.patch)} className={cn(CHIP, 'rounded-full text-xs')}>
                 {e.label}
               </button>
             ))}
@@ -137,19 +136,21 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
 
       {draft.mode === 'credito' ? (
         <div className="flex flex-col gap-3">
-          <InCardTabs
-            label={C.lender}
-            value={isNew ? 'new' : 'card'}
-            options={[
-              { value: 'new', label: C.lenderNewShort, ariaLabel: C.lenderNew },
-              ...(cards.length > 0 ? [{ value: 'card', label: C.lenderCard }] : []),
-            ]}
-            onChange={(v) => {
-              const card = roomiestCard(wallets);
-              if (v === 'new') onChange({ lender: 'new', creditMonths: 48, rate: 13.9 });
-              else if (card) onChange({ lender: card.id, creditMonths: 12, rate: card.aprAnnualPct ?? 40 });
-            }}
-          />
+          {cards.length > 0 ? (
+            <InCardTabs
+              label={C.lender}
+              value={isNew ? 'new' : 'card'}
+              options={[
+                { value: 'new', label: C.lenderNewShort, ariaLabel: C.lenderNew },
+                { value: 'card', label: C.lenderCard },
+              ]}
+              onChange={(v) => {
+                const card = roomiestCard(wallets);
+                if (v === 'new') onChange({ lender: 'new', creditMonths: 48, rate: 13.9 });
+                else if (card) onChange({ lender: card.id, creditMonths: 12, rate: card.aprAnnualPct ?? 40 });
+              }}
+            />
+          ) : null}
           {!isNew ? (
             <WalletSelect
               label={C.whichCard}
@@ -167,13 +168,14 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           />
           <div className={OVERLAY_GROUPED_CARD_CLASS}>
             {draft.knownPayment == null ? (
-              <GroupedRow label={C.rate} labelWidth="wide">
+              <GroupedRow label={C.rate} htmlFor={rateId} labelWidth="wide">
                 <div className="flex items-center gap-2">
-                  <span className="flex-1 text-sm font-bold tabular-nums">{draft.rate.toFixed(1)} %</span>
-                  <Button type="button" variant="outline" size="icon" className="size-10 rounded-xl" aria-label={C.rateDown} onClick={() => onChange({ rate: Math.max(0, Math.round((draft.rate - 0.5) * 10) / 10) })}>
+                  <CurrencyInput id={rateId} hideSymbol value={draft.rate} onChange={(rate) => onChange({ rate })} aria-label={C.rate} className={cn(OVERLAY_ROW_INPUT_CLASS, 'tabular-nums')} />
+                  <span className="shrink-0 text-sm text-muted-foreground" aria-hidden>%</span>
+                  <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 rounded-xl" aria-label={C.rateDown} onClick={() => onChange({ rate: Math.max(0, Math.round((draft.rate - 0.5) * 10) / 10) })}>
                     <Minus className="size-4" aria-hidden />
                   </Button>
-                  <Button type="button" variant="outline" size="icon" className="size-10 rounded-xl" aria-label={C.rateUp} onClick={() => onChange({ rate: Math.round((draft.rate + 0.5) * 10) / 10 })}>
+                  <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 rounded-xl" aria-label={C.rateUp} onClick={() => onChange({ rate: Math.round((draft.rate + 0.5) * 10) / 10 })}>
                     <Plus className="size-4" aria-hidden />
                   </Button>
                 </div>
@@ -197,7 +199,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
           <button
             type="button"
             onClick={() => onChange({ knownPayment: draft.knownPayment == null ? Math.round(result?.plan.regularPayment ?? 0) || 1000 : null })}
-            className="self-start px-1 text-xs font-semibold text-primary-text underline underline-offset-4"
+            className="min-h-11 self-start px-1 text-xs font-semibold text-primary-text underline underline-offset-4"
           >
             {draft.knownPayment == null ? C.knowPayment : C.useRate}
           </button>
@@ -213,7 +215,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
       {fieldError && fieldError.field !== 'total' && fieldError.field !== 'date' ? <OverlayWarning>{fieldError.message}</OverlayWarning> : null}
 
       {onSeeImpact ? (
-        <Button type="button" className="h-11 w-full rounded-xl md:hidden" onClick={onSeeImpact} disabled={!(draft.total > 0)}>
+        <Button type="button" className="h-11 w-full rounded-xl md:hidden" onClick={onSeeImpact} disabled={!(draft.total > 0) || fieldError != null}>
           {C.seeImpact}
         </Button>
       ) : null}

@@ -2,6 +2,7 @@
 
 import { Undo2 } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { GLASS_TAB_TRACK_CLASS } from '@/components/monthly/monthly-panel-shell';
 import { SegmentedControl } from '@/components/segmented-control';
 import {
   formatCustomChartRangeLabel,
@@ -81,6 +82,7 @@ export const LiquidityRangeToggle = ({
         ariaLabel="Meses que muestra la gráfica"
         className="w-full min-w-0"
         stretch
+        frameClassName={cn('flex min-w-0 items-center rounded-xl p-1', GLASS_TAB_TRACK_CLASS)}
         wrapperClassName="min-w-0 flex-1"
         listClassName="w-full"
         triggerClassName="px-2.5"
@@ -88,16 +90,16 @@ export const LiquidityRangeToggle = ({
       />
       {isCustom && isMobile ? (
         <div
-          className="flex items-center justify-between gap-2 px-1 text-caption text-muted-foreground"
+          className="flex flex-col items-start px-1 text-caption text-muted-foreground"
           aria-live="polite"
         >
-          <span className="min-w-0 truncate">
+          <span>
             Mostrando <span className="font-semibold text-foreground">{customLabel}</span>
           </span>
           <button
             type="button"
             onClick={() => onChartRangeChange(lastPreset)}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 font-semibold text-foreground transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/45"
+            className="-ml-2 inline-flex h-11 items-center gap-1 rounded-full px-2 font-semibold text-foreground transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <Undo2 className="size-3.5" aria-hidden />
             Volver a {lastPresetLabel}

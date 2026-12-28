@@ -31,6 +31,16 @@ describe('verdictCopy', () => {
     expect(copy.sentence).toMatch(/Las otras \d+ quincenas siguen con dinero\./);
   });
 
+  it('amber speaks of one other quincena in singular, and of none when all are red (05-29)', () => {
+    const { plan, rows } = series((m) => (m === 12 || m === 1 ? 16250 : 14700), 6000);
+    const facts = verdictFacts(rows, 0);
+    const one = verdictCopy({ ...facts, quincenas: facts.redKeys.length + 1 }, rows, plan, null, NOW).sentence;
+    expect(one).toContain('La otra quincena sigue con dinero.');
+    const none = verdictCopy({ ...facts, quincenas: facts.redKeys.length }, rows, plan, null, NOW).sentence;
+    expect(none).not.toMatch(/otra/);
+    expect(verdictCopy({ ...facts, quincenas: 1 }, rows, plan, null, NOW).scope).toMatch(/· 1 quincena$/);
+  });
+
   it('green says the tightest quincena', () => {
     const { plan, rows } = series(() => 14700, 6000);
     const copy = verdictCopy(verdictFacts(rows, 0), rows, plan, null, NOW);

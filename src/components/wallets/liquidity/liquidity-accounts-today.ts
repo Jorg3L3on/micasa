@@ -7,6 +7,7 @@ import {
   inferLenderProviderIconKey,
   isFonacotLenderName,
 } from '@/lib/finance/lender-identity';
+import type { ChipTone } from '@/components/glass/StatusChip';
 import type { WalletListItem } from '@/types/catalog';
 import type { LoanListItem } from '@/types/loans';
 
@@ -23,15 +24,17 @@ export type AccountLiveFigures = {
   isCredit: boolean;
   debt: number | null;
   free: number | null;
+  /** Used part of a card's limit. */
   utilizationPct: number | null;
+  /** Loans: what is already paid, and its share of the total. */
+  paid?: number;
+  paidPct?: number;
   isUnrated: boolean;
 };
 
-export type AccountTodayRiskTone = 'emerald' | 'amber' | 'destructive' | 'muted';
-
 export type AccountTodayBadge = {
   label: string;
-  tone: AccountTodayRiskTone;
+  tone: ChipTone;
 };
 
 export type AccountTodayWalletRow = {
@@ -128,7 +131,9 @@ export const getLoanLiveFigures = (
     isCredit: true,
     debt: remaining,
     free: null,
-    utilizationPct: Math.min(100, (remaining / total) * 100),
+    utilizationPct: null,
+    paid: Math.max(0, total - remaining),
+    paidPct: Math.min(100, Math.max(0, ((total - remaining) / total) * 100)),
     isUnrated: false,
   };
 };
@@ -139,16 +144,27 @@ export const loanTypeLabel = (type: LoanListItem['type']): string =>
 const cuotaLabel = (remainingPayments: number): string =>
   remainingPayments === 1 ? '1 cuota' : `${remainingPayments} cuotas`;
 
+/** Neutral while the loan is on time; red only when a cuota is overdue. */
 export const getLoanProgressLabel = (
   remainingPayments: number,
-  utilizationPct: number | null,
+  isOverdue: boolean,
 ): AccountTodayBadge => {
-  if (remainingPayments <= 0) return { label: 'Saldo pendiente', tone: 'muted' };
-  const label = cuotaLabel(remainingPayments);
-  if (utilizationPct == null) return { label, tone: 'muted' };
-  if (utilizationPct > 80) return { label, tone: 'destructive' };
-  if (utilizationPct > 50) return { label, tone: 'amber' };
-  return { label, tone: 'emerald' };
+  if (isOverdue) return { label: 'Con atraso', tone: 'overdue' };
+  if (remainingPayments <= 0) return { label: 'Saldo pendiente', tone: 'neutral' };
+  return { label: cuotaLabel(remainingPayments), tone: 'neutral' };
+};
+
+const RISK_CHIP_TONE = {
+  emerald: 'success',
+  amber: 'pending',
+  destructive: 'overdue',
+  muted: 'neutral',
+} as const satisfies Record<string, ChipTone>;
+
+const cardRiskBadge = (figures: AccountLiveFigures): AccountTodayBadge | null => {
+  if (!figures.isCredit) return null;
+  const { label, tone } = getCardRiskLabel(figures.utilizationPct, figures.isUnrated);
+  return { label, tone: RISK_CHIP_TONE[tone] };
 };
 
 export const isActiveLoanToday = (loan: LoanListItem): boolean =>
@@ -209,9 +225,7 @@ export const toAccountTodayView = (row: AccountTodayRow): AccountTodayView => {
       providerIconKey: resolveWalletProviderIconKey(row.wallet),
       isFonacot: false,
       figures,
-      badge: figures.isCredit
-        ? getCardRiskLabel(figures.utilizationPct, figures.isUnrated)
-        : null,
+      badge: cardRiskBadge(figures),
     };
   }
 
@@ -226,6 +240,6 @@ export const toAccountTodayView = (row: AccountTodayRow): AccountTodayView => {
     providerIconKey: inferLenderProviderIconKey(row.loan.lender),
     isFonacot: isFonacotLenderName(row.loan.lender),
     figures,
-    badge: getLoanProgressLabel(remainingPayments, figures.utilizationPct),
+    badge: getLoanProgressLabel(remainingPayments, row.loan.overduePayment != null),
   };
 };

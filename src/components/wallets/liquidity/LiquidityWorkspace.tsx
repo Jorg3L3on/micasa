@@ -63,7 +63,7 @@ export const LiquidityWorkspace = () => {
         value={tab}
         onValueChange={setTab}
         ariaLabel="Análisis"
-        className="flex flex-col gap-4 sm:gap-5"
+        className="flex flex-col gap-5"
         stretch
         frameClassName={cn(
           MONTHLY_LIQUID_PANEL_CLASS,
@@ -114,9 +114,7 @@ export const LiquidityWorkspace = () => {
         </TabsContent>
         <TabsContent value="deudas" className="mt-0 outline-none">
           <LiquidityDebtsTab
-            data={data}
-            loading={loading}
-            error={error}
+            fundingTotal={data?.summary.funding_total}
             onReload={() => void reload()}
             refreshToken={refreshToken}
           />
