@@ -93,6 +93,16 @@ describe('createUserToHouseTransferInTx wallet types', () => {
     expect(tx.wallet.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['with a house wallet', 2, true],
+    ['without a house wallet', null, false],
+  ])('marks the house income as credited only %s', async (_label, houseWalletId, credited) => {
+    await createUserToHouseTransferInTx(tx as unknown as Tx, { ...baseInput, houseWalletId });
+    expect(tx.income.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ wallet_id: houseWalletId, wallet_credited: credited }),
+    });
+  });
+
   it('stores received_at as the calendar instant of the transfer day', async () => {
     await createUserToHouseTransferInTx(tx as unknown as Tx, {
       ...baseInput,
