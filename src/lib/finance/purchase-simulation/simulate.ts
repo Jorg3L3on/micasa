@@ -41,7 +41,7 @@ export type SimulationBaseline = {
   created_keys: string[];
   card_consumption: { walletId: number; name: string; amount: number }[];
   /** Cash in efectivo and débito accounts today; the simulation starts from it. */
-  opening_balance?: number | null;
+  opening_balance: number;
 };
 
 export type PurchaseSimulationResult = {
@@ -175,7 +175,7 @@ export function simulatePurchase(
     baseline: baseline.flows,
     purchase: purchaseFlows(plan, name, until),
     createdKeys: new Set(baseline.created_keys),
-    openingBalance: baseline.opening_balance ?? null,
+    openingBalance: baseline.opening_balance,
   });
   return {
     as_of: baseline.as_of,

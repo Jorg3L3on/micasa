@@ -81,7 +81,7 @@ describe('WalletForm with a balance below zero', () => {
     ['CREDIT_CARD', { credit_limit: 5000, cutoff_day: 15, due_day: 5 }],
     ['GOAL', { goal_amount: 500, goal_due_date: '2027-12-01' }],
   ] as const)('renames a %s without sending its balance', async (type, extra) => {
-    const onSave = vi.fn(async (_values: { name: string; amount?: number }) => {});
+    const onSave = vi.fn<(values: { name: string; amount?: number }) => Promise<void>>().mockResolvedValue();
     render(
       <WalletForm
         open onOpenChange={noop} onSave={onSave} mode="edit" allowedTypes={[type]}

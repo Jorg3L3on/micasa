@@ -99,11 +99,11 @@ export function kpiTiles(result: PurchaseSimulationResult): Tile[] {
     },
     {
       label: 'La más justa',
-      amount: verdict.tightestQueda,
-      subtitle: `${quincenaShort(tight)} · sin la compra ${formatMoney(tight.sinCompra)}`,
+      amount: verdict.tightestSaldo,
+      subtitle: `${quincenaShort(tight)} · sin la compra ${formatMoney(verdict.tightestSaldoSin)}`,
       icon: TrendingDown,
-      tone: verdict.tightestQueda < 0 ? 'overdue' : verdict.justaKeys.length > 0 ? 'pending' : 'success',
-      badge: verdict.tightestQueda < 0 ? 'Falta' : verdict.justaKeys.length > 0 ? 'Justa' : 'Holgada',
+      tone: verdict.tightestSaldo < 0 ? 'overdue' : verdict.justaKeys.length > 0 ? 'pending' : 'success',
+      badge: verdict.tightestSaldo < 0 ? 'Falta' : verdict.justaKeys.length > 0 ? 'Justa' : 'Holgada',
     },
     walletTile(plan, wallets, verdict.overLimitBy),
   ];

@@ -69,10 +69,10 @@ export function verdictCopy(
   let sentence: string;
   if (facts.level === 'green') {
     headline = 'Sí te alcanza';
-    sentence = `${facts.quincenas === 1 ? 'Tu quincena no queda en rojo' : `Ninguna de tus ${facts.quincenas} quincenas queda en rojo`}. Lo más justo es la ${mid(facts.tightestKey)}: te quedarían ${formatMoney(facts.tightestQueda)}.`;
+    sentence = `${facts.quincenas === 1 ? 'Tu quincena no queda en rojo' : `Ninguna de tus ${facts.quincenas} quincenas queda en rojo`}. Lo más justo es la ${mid(facts.tightestKey)}: te quedarían ${formatMoney(facts.tightestSaldo)} en tus cuentas.`;
   } else if (facts.level === 'amber') {
     headline = `Te alcanza, pero aprieta ${n === 1 ? '1 quincena' : `${n} quincenas`}`;
-    sentence = `${cap(joinNames(facts.redKeys.map(mid)))} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo: te faltarían hasta ${formatMoney(-facts.tightestQueda)}.${othersWithMoney(facts.quincenas - n)}`;
+    sentence = `${cap(joinNames(facts.redKeys.map(mid)))} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo: te faltarían hasta ${formatMoney(-facts.tightestSaldo)}.${othersWithMoney(facts.quincenas - n)}`;
   } else {
     const card = cardName ?? 'la tarjeta';
     const parts: string[] = [];
@@ -88,7 +88,7 @@ export function verdictCopy(
       headline = 'No te alcanza';
     }
     if (n > 0) {
-      parts.push(`${n} de ${countQuincenas(facts.quincenas)} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo; la peor, la ${mid(facts.tightestKey)}, con ${formatMoney(facts.tightestQueda)}.`);
+      parts.push(`${n} de ${countQuincenas(facts.quincenas)} ${n === 1 ? 'quedaría' : 'quedarían'} en rojo; la peor, la ${mid(facts.tightestKey)}, con ${formatMoney(facts.tightestSaldo)} en tus cuentas.`);
     }
     sentence = parts.join(' ');
   }
@@ -129,8 +129,11 @@ export type ChartUnit = {
   entra: number;
   comprometido: number;
   compra: number;
+  /** Money in the accounts when the unit closes, with and without the purchase. */
+  saldo: number;
+  saldoSin: number;
+  /** What the unit adds or takes by itself. */
   queda: number;
-  sinCompra: number;
   estimated: boolean;
   redCount: number;
 };
@@ -147,10 +150,11 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       entra: r.entra,
       comprometido: r.comprometido,
       compra: r.compra,
+      saldo: r.saldo,
+      saldoSin: r.saldoSin,
       queda: r.queda,
-      sinCompra: r.sinCompra,
       estimated: r.estimated,
-      redCount: r.queda < 0 ? 1 : 0,
+      redCount: r.saldo < 0 ? 1 : 0,
     }));
   }
   const groups = new Map<string, QuincenaRow[]>();
@@ -161,10 +165,11 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
   const step = g === 'mes' ? (groups.size <= 60 ? 3 : 6) : groups.size <= 15 ? 1 : 5;
   return [...groups.entries()].map(([key, list], i) => {
     const first = list[0];
-    const tight = list.reduce((a, b) => (b.queda < a.queda ? b : a));
-    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra' | 'queda' | 'sinCompra'>) =>
+    const last = list.at(-1)!;
+    const tight = list.reduce((a, b) => (b.saldo < a.saldo ? b : a));
+    const sum = (f: keyof Pick<QuincenaRow, 'entra' | 'comprometido' | 'compra' | 'queda'>) =>
       Math.round(list.reduce((s, r) => s + r[f], 0) * 100) / 100;
-    const redCount = list.filter((r) => r.queda < 0).length;
+    const redCount = list.filter((r) => r.saldo < 0).length;
     const label = g === 'mes' ? `${formatMonthTitle(first.month)} ${first.year}` : String(first.year);
     const showAxis = g === 'mes' ? (first.month - 1) % step === 0 : i % step === 0;
     return {
@@ -177,8 +182,9 @@ export function groupUnits(rows: QuincenaRow[], g: Granularity, now = new Date()
       entra: sum('entra'),
       comprometido: sum('comprometido'),
       compra: sum('compra'),
+      saldo: last.saldo,
+      saldoSin: last.saldoSin,
       queda: sum('queda'),
-      sinCompra: sum('sinCompra'),
       estimated: list.every((r) => r.estimated),
       redCount,
     };
