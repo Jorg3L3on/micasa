@@ -460,6 +460,16 @@ export async function getFortnightPlanningBudgetRemaining(
   return period === 'FIRST' ? panel.first.available : panel.second.available;
 }
 
+/** What is left in the month: the remainder of its two quincenas. */
+export async function getMonthPlanningBudgetRemaining(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<number> {
+  const { first, second } = await getMonthlyBudgetPanel(ownerFilter, year, month);
+  return first.available + second.available;
+}
+
 function emptyScope(): MonthlyBudgetScope {
   return {
     totalBudget: 0,

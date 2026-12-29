@@ -6,6 +6,7 @@ import {
   unionPaidAtRangeFromFortnights,
 } from '@/lib/finance/planning-credit-card-payments';
 import { sumPlannerCardDueForPeriodScope } from '@/lib/finance/credit-card-statement.service';
+import { effectiveIncomeAcrossFortnights } from '@/lib/finance/monthly-chart-income';
 import { mergePlanningCardTotalsIntoExpenseSummary } from '@/lib/finance/planning-period-card-totals';
 import { partitionLoanPaymentsForPlanningTotals } from '@/lib/finance/planning-period-loan-totals';
 import { aggregateLoanPaymentsForFortnights } from '@/lib/finance/loan.service';
@@ -240,11 +241,7 @@ export const getAlerts = async (
       aggregateLoanPaymentsForFortnights(ownerFilter, fortnightsCurrent),
     ]);
 
-  const overrideIncome = incomeCurrent.find((i) => i.source === '__OVERRIDE__');
-  const regularIncome = incomeCurrent.filter((i) => i.source !== '__OVERRIDE__');
-  const totalIncomeCurrent = overrideIncome
-    ? Number(overrideIncome.amount)
-    : regularIncome.reduce((s, i) => s + Number(i.amount), 0);
+  const totalIncomeCurrent = effectiveIncomeAcrossFortnights(incomeCurrent);
 
   const baseExpenseCurrent = expenses.reduce(
     (s, e) => s + Number(e.amount),

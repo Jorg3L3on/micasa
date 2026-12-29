@@ -109,6 +109,19 @@ describe('listScheduledHistoryForOwner', () => {
     expect(result?.map((e) => e.status)).toEqual(['expected', 'received']);
   });
 
+  it('day 30 of the 1ª of July is late from 1 jul, not from 31 jul', async () => {
+    expenseTemplates.push({ id: 13, ...HOUSE_A });
+    expenses.push({
+      id: 7, expense_template_id: 13, ...HOUSE_A, amount: 80, is_paid: false, due_day: 30,
+      fortnight: fortnight(2026, 7, 'FIRST'),
+    });
+    const statusOn = async (day: string) =>
+      (await listScheduledHistoryForOwner(HOUSE_A, 'expense', 13, new Date(`${day}T18:00:00.000Z`)))?.[0]?.status;
+    expect(await statusOn('2026-06-30')).toBe('pending');
+    expect(await statusOn('2026-07-01')).toBe('overdue');
+    expect(await statusOn('2026-07-20')).toBe('overdue');
+  });
+
   it('returns an empty list for an owned item with no records', async () => {
     expenseTemplates.push({ id: 12, ...HOUSE_A });
     await expect(listScheduledHistoryForOwner(HOUSE_A, 'expense', 12, NOW)).resolves.toEqual([]);
@@ -126,9 +139,22 @@ describe('status rules', () => {
     expect(expenseHistoryStatus(false, '2026-11-20', '2026-11-12')).toBe('pending');
   });
 
-  it('due day clamps to the month and falls back to the quincena end', () => {
-    expect(expenseDueYmd(30, fortnight(2026, 2, 'SECOND'))).toBe('2026-02-28');
+  it.each([
+    [30, 2026, 7, 'FIRST', '2026-06-30'],
+    [31, 2026, 7, 'FIRST', '2026-06-30'],
+    [31, 2026, 6, 'FIRST', '2026-05-31'],
+    [31, 2027, 1, 'FIRST', '2026-12-31'],
+    [30, 2026, 3, 'FIRST', '2026-02-28'],
+    [30, 2026, 7, 'SECOND', '2026-07-30'],
+    [5, 2026, 7, 'FIRST', '2026-07-05'],
+  ] as const)('due day %i of %i-%i %s is %s', (day, year, month, period, ymd) => {
+    expect(expenseDueYmd(day, fortnight(year, month, period))).toBe(ymd);
+  });
+
+  it('without a day inside the quincena it is the quincena end', () => {
     expect(expenseDueYmd(null, fortnight(2026, 11, 'FIRST'))).toBe('2026-11-14');
+    expect(expenseDueYmd(20, fortnight(2026, 11, 'FIRST'))).toBe('2026-11-14');
+    expect(expenseDueYmd(30, fortnight(2026, 2, 'SECOND'))).toBe('2026-02-27');
   });
 
   it('income: Recibido once credited', () => {

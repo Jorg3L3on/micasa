@@ -114,6 +114,52 @@ describe('getAlerts', () => {
     expect(data.alerts.some((a) => a.type === 'high_commitment')).toBe(true);
   });
 
+  describe('an adjusted income replaces only its own quincena', () => {
+    const alertTypes = async (
+      view: 'month' | 'biweekly',
+      incomes: { fortnight_id: number; amount: number; source: string | null }[],
+    ) => {
+      mockQueries.fetchFortnightsCurrent.mockResolvedValue(
+        view === 'month'
+          ? [fortnightCurrent, { ...fortnightCurrent, id: 11, period: 'SECOND' as const }]
+          : [fortnightCurrent],
+      );
+      mockQueries.fetchAlertExpenses.mockResolvedValue([
+        { amount: 8000, is_paid: true, due_day: null, fortnight: { month: 6, year: 2026, period: 'FIRST' } },
+      ]);
+      mockQueries.fetchIncomeCurrent.mockResolvedValue(incomes);
+      const { alerts } = await getAlerts({ ownerFilter, view, month: '6', year: '2026', period: 'FIRST' });
+      return alerts.map((alert) => alert.type);
+    };
+    const adjusted = [
+      { fortnight_id: 10, amount: 6000, source: 'job' },
+      { fortnight_id: 10, amount: 9000, source: '__OVERRIDE__' },
+    ];
+
+    it('the month adds the other quincena: 8,000 of 16,000 is not a high commitment', async () => {
+      expect(await alertTypes('month', [...adjusted, { fortnight_id: 11, amount: 7000, source: null }])).toEqual([]);
+    });
+
+    it('two adjusted quincenas both count', async () => {
+      expect(
+        await alertTypes('month', [...adjusted, { fortnight_id: 11, amount: 7000, source: '__OVERRIDE__' }]),
+      ).toEqual([]);
+    });
+
+    it('a quincena adjusted to zero does not hide the income of the other', async () => {
+      expect(
+        await alertTypes('month', [
+          { fortnight_id: 10, amount: 0, source: '__OVERRIDE__' },
+          { fortnight_id: 11, amount: 20000, source: null },
+        ]),
+      ).toEqual([]);
+    });
+
+    it('one quincena is as before: 8,000 of 9,000 is a high commitment', async () => {
+      expect(await alertTypes('biweekly', adjusted)).toEqual(['high_commitment']);
+    });
+  });
+
   it('overdue alert describes wallet and payroll loan obligations separately', async () => {
     mockQueries.fetchFortnightsCurrent.mockResolvedValue([fortnightCurrent]);
     vi.useFakeTimers();

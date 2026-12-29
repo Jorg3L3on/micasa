@@ -1,9 +1,6 @@
 import prisma from '@/lib/prisma';
-import {
-  formatCalendarDate,
-  todayCalendarDate,
-  ymdForDayInMonth,
-} from '@/lib/calendar-dates';
+import { formatCalendarDate, todayCalendarDate } from '@/lib/calendar-dates';
+import { dueYmdInFortnight } from '@/lib/fortnight-calendar';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
 /**
@@ -40,20 +37,16 @@ type FortnightRef = {
 };
 
 /**
- * Civil day an expense is due: its own day in the quincena's month (clamped
- * to the month's last day), or the quincena's last day when it has none.
+ * Civil day an expense is due inside its quincena: day 30 of the 1ª of July is
+ * Jun 30. Without a day, or with one the quincena does not have, it is due when
+ * the quincena ends.
  */
 export const expenseDueYmd = (
   dueDay: number | null,
-  fortnight: FortnightRef,
-): string => {
-  if (dueDay !== null && dueDay > 0) {
-    const monthKey = `${fortnight.year}-${String(fortnight.month).padStart(2, '0')}`;
-    const ymd = ymdForDayInMonth(monthKey, dueDay);
-    if (ymd) return ymd;
-  }
-  return formatCalendarDate(fortnight.end_date);
-};
+  { year, month, period, end_date }: FortnightRef,
+): string =>
+  (dueDay !== null && dueDay > 0 && dueYmdInFortnight(dueDay, year, month, period)) ||
+  formatCalendarDate(end_date);
 
 /** Pagado when paid; Vencido when unpaid and its day has passed; else Pendiente. */
 export const expenseHistoryStatus = (

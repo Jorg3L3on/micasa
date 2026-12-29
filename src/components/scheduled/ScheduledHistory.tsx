@@ -79,10 +79,11 @@ export const ScheduledHistory = ({ kind, id }: ScheduledHistoryProps) => {
           return (
             <li
               key={entry.id}
-              className="flex min-h-11 items-center justify-between gap-3 px-3 text-sm"
+              // The label is never cut: on a narrow phone the amount and status go below it.
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
             >
-              <span className="min-w-0 truncate">{historyLabel(entry)}</span>
-              <span className="flex shrink-0 items-center gap-2.5">
+              <span className="whitespace-nowrap">{historyLabel(entry)}</span>
+              <span className="ml-auto flex shrink-0 items-center gap-2.5">
                 <Money
                   value={entry.amount}
                   size="row"
