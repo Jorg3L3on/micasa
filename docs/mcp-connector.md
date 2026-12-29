@@ -173,7 +173,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `get_loan` | Detalle + calendario de un préstamo. |
 | `list_upcoming` | Pagos unificados: tarjetas (revolving + MSI) y préstamos. Filtros: `year`/`month`, `period`, `from`/`to`. |
 | `get_liquidity` | “Me alcanza hasta…” (misma lógica que Liquidez en la app). |
-| `get_period_summary` | Totales de una quincena (con `period`) o del mes. `include_movements: true` (requiere `period`) agrega la quincena y sus gastos. |
+| `get_period_summary` | Totales de una quincena (con `period`) o del mes: la suma de sus dos quincenas, con tarjetas y préstamos por pagar y el resto del presupuesto. `include_movements: true` (requiere `period`) agrega la quincena y sus gastos. |
 | `get_alerts` | Alertas del periodo (ingreso faltante, compromiso alto, vencidos). |
 
 ### Escritura (scope `write`)

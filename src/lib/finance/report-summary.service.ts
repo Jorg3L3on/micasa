@@ -11,8 +11,15 @@ import {
   buildFortnightWhereForReport,
   unionPaidAtRangeFromFortnights,
 } from '@/lib/finance/planning-credit-card-payments';
-import { sumPlannerCardDueForFortnight } from '@/lib/finance/credit-card-statement.service';
-import { sumPlannerLoanDueForFortnight } from '@/lib/finance/loan.service';
+import {
+  sumPlannerCardDueForFortnight,
+  sumPlannerCardDueForMonth,
+} from '@/lib/finance/credit-card-statement.service';
+import {
+  sumPlannerLoanDueForFortnight,
+  sumPlannerLoanDueForMonth,
+} from '@/lib/finance/loan.service';
+import { effectiveFortnightIncome } from '@/lib/finance/monthly-chart-income';
 import { mergePlanningCardTotalsIntoExpenseSummary } from '@/lib/finance/planning-period-card-totals';
 import { applyWalletLoanDueToExpenseTotals } from '@/lib/finance/planning-period-loan-totals';
 import {
@@ -20,7 +27,10 @@ import {
   parseFortnightPeriod,
 } from '@/lib/finance/report-helpers';
 import type { FundingWalletBreakdownRow } from '@/lib/finance/funding-wallet-breakdown';
-import { getFortnightPlanningBudgetRemaining } from '@/lib/finance/monthly-budget-panel.service';
+import {
+  getFortnightPlanningBudgetRemaining,
+  getMonthPlanningBudgetRemaining,
+} from '@/lib/finance/monthly-budget-panel.service';
 
 export type ReportSummaryResult = {
   totalIncome: number;
@@ -98,6 +108,10 @@ export type GetReportSummaryParams = {
   fundingWalletBreakdown?: FundingWalletBreakdownRow[];
 };
 
+/**
+ * Totals of one quincena, or of the whole month without `period`: its two
+ * quincenas added up. Wallet balances are today's money, so they count once.
+ */
 export const getReportSummary = async (
   params: GetReportSummaryParams,
 ): Promise<ReportSummaryResult> => {
@@ -230,28 +244,17 @@ export const getReportSummary = async (
   let planningWalletLoanDueCount = 0;
   let planningPayrollLoanDeductionTotal = 0;
   let planningPayrollLoanDeductionCount = 0;
-  if (
-    excludeCreditInstallment &&
-    year &&
-    month &&
-    parseFortnightPeriod(period)
-  ) {
+  if (excludeCreditInstallment && year && month) {
     const parsedYear = parseInt(year, 10);
     const parsedMonth = parseInt(month, 10);
-    const parsedPeriod = parseFortnightPeriod(period)!;
+    const parsedPeriod = parseFortnightPeriod(period);
     const [cardDue, loanDue] = await Promise.all([
-      sumPlannerCardDueForFortnight(
-        ownerFilter,
-        parsedYear,
-        parsedMonth,
-        parsedPeriod,
-      ),
-      sumPlannerLoanDueForFortnight(
-        ownerFilter,
-        parsedYear,
-        parsedMonth,
-        parsedPeriod,
-      ),
+      parsedPeriod
+        ? sumPlannerCardDueForFortnight(ownerFilter, parsedYear, parsedMonth, parsedPeriod)
+        : sumPlannerCardDueForMonth(ownerFilter, parsedYear, parsedMonth),
+      parsedPeriod
+        ? sumPlannerLoanDueForFortnight(ownerFilter, parsedYear, parsedMonth, parsedPeriod)
+        : sumPlannerLoanDueForMonth(ownerFilter, parsedYear, parsedMonth),
     ]);
     planningCardStatementDueTotal = cardDue.total;
     planningCardStatementDueCardCount = cardDue.cardCount;
@@ -290,12 +293,17 @@ export const getReportSummary = async (
   totalPaid = withLoanTotals.totalPaid;
   const totalUnpaid = withLoanTotals.totalUnpaid;
 
-  const overrideIncome = incomeRows.find((inc) => inc.source === '__OVERRIDE__');
-  const regularIncome = incomeRows.filter((inc) => inc.source !== '__OVERRIDE__');
-
-  const totalIncome = overrideIncome
-    ? Number(overrideIncome.amount)
-    : regularIncome.reduce((sum, inc) => sum + Number(inc.amount), 0);
+  // An adjusted income replaces the ones of its own quincena only.
+  const incomeRowsByFortnight = new Map<number, { amount: number; source: string | null }[]>();
+  for (const { fortnight_id, amount, source } of incomeRows) {
+    const rows = incomeRowsByFortnight.get(fortnight_id) ?? [];
+    rows.push({ amount: Number(amount), source });
+    incomeRowsByFortnight.set(fortnight_id, rows);
+  }
+  const totalIncome = [...incomeRowsByFortnight.values()].reduce(
+    (sum, rows) => sum + effectiveFortnightIncome(rows),
+    0,
+  );
 
   const yearNum = year != null && year !== '' ? Number.parseInt(year, 10) : NaN;
   const monthNum =
@@ -305,17 +313,13 @@ export const getReportSummary = async (
   if (
     excludeCreditInstallment &&
     Number.isFinite(yearNum) &&
-    Number.isFinite(monthNum) &&
-    parsedPeriod
+    Number.isFinite(monthNum)
   ) {
     planningBudgetRemaining =
       precomputedBudgetRemaining ??
-      (await getFortnightPlanningBudgetRemaining(
-        ownerFilter,
-        yearNum,
-        monthNum,
-        parsedPeriod,
-      ));
+      (await (parsedPeriod
+        ? getFortnightPlanningBudgetRemaining(ownerFilter, yearNum, monthNum, parsedPeriod)
+        : getMonthPlanningBudgetRemaining(ownerFilter, yearNum, monthNum)));
   }
 
   const balance = planningBalance({
