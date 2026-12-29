@@ -29,6 +29,7 @@ export const fetchAlertExpenses = async (where: Prisma.ExpenseWhereInput) =>
         select: {
           month: true,
           year: true,
+          period: true,
         },
       },
     },

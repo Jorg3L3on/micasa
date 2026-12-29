@@ -18,6 +18,7 @@ export const mapPendingCardDueToTransactionRow = (
   return {
     id: -item.walletId,
     date: dueDate,
+    statement_due_date: item.statementDueDate,
     description: `Pago tarjeta: ${item.walletName}`,
     amount,
     category: 'Pago a tarjeta',

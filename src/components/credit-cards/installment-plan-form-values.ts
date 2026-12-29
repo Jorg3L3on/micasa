@@ -1,5 +1,6 @@
 import type { CreditCardInstallmentPlanItem } from '@/types/catalog';
 import { todayCalendarDate } from '@/lib/calendar-dates';
+import { nextDueYmd } from '@/lib/fortnight-calendar';
 
 export type InstallmentPlanFormValues = {
   name: string;
@@ -30,17 +31,7 @@ export const defaultNextDueDate = (
 ): string => {
   const today = todayCalendarDate();
   if (dueDay == null || dueDay < 1) return today;
-  const [year, month, day] = today.split('-').map(Number);
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const clamped = Math.min(dueDay, lastDay);
-  if (day <= clamped) {
-    return `${year}-${String(month).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
-  }
-  const nextMonth = month === 12 ? 1 : month + 1;
-  const nextYear = month === 12 ? year + 1 : year;
-  const nextLast = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
-  const nextClamped = Math.min(dueDay, nextLast);
-  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(nextClamped).padStart(2, '0')}`;
+  return nextDueYmd(dueDay, today);
 };
 
 /**

@@ -1,4 +1,5 @@
 import { isCreditOrStoreCardWalletType } from '@/domain/payment-method';
+import { calendarDayCountInclusive, nextDueYmd } from '@/lib/fortnight-calendar';
 import type { WalletListItem } from '@/types/catalog';
 
 /** Days ahead that put a card payment in the "Requiere atención" block. */
@@ -127,16 +128,9 @@ export const summarizeWallets = (wallets: WalletListItem[]): WalletTotals => {
   return totals;
 };
 
-/** Days until the next `dueDay`, given today's day of month and month length. */
-export const daysUntilDueDay = (
-  dueDay: number,
-  today: { day: number; daysInMonth: number },
-): number => {
-  const due = Math.min(dueDay, today.daysInMonth);
-  return due >= today.day
-    ? due - today.day
-    : today.daysInMonth - today.day + dueDay;
-};
+/** Days from today until the next `dueDay`; 0 when it is today. */
+export const daysUntilDueDay = (dueDay: number, todayYmd: string): number =>
+  calendarDayCountInclusive(todayYmd, nextDueYmd(dueDay, todayYmd)) - 1;
 
 export type WalletAttentionReason =
   | 'due-soon'
@@ -152,7 +146,7 @@ export type WalletAttentionItem = {
 
 export const buildAttentionItems = (
   wallets: WalletListItem[],
-  today: { day: number; daysInMonth: number },
+  todayYmd: string,
 ): WalletAttentionItem[] => {
   const items: WalletAttentionItem[] = [];
   for (const wallet of wallets) {
@@ -167,7 +161,7 @@ export const buildAttentionItems = (
           items.push({ wallet, reason: 'missing-due-day', daysUntilDue: null });
         }
       } else if (amount > 0) {
-        const days = daysUntilDueDay(wallet.due_day, today);
+        const days = daysUntilDueDay(wallet.due_day, todayYmd);
         if (days <= WALLET_ATTENTION_DUE_DAYS) {
           items.push({ wallet, reason: 'due-soon', daysUntilDue: days });
         }

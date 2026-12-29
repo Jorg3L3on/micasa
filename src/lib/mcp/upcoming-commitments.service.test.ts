@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   getDuePaymentsForPlannerMonth,
   listInstallmentPlanPaymentsForPlannerMonth,
-  listLoanPaymentsDueInPlannerMonth,
+  listLoanPaymentsDueInMonth,
   listLoanPaymentsForPlannerMonth,
   getLiquidityProjection,
 } = vi.hoisted(() => ({
   getDuePaymentsForPlannerMonth: vi.fn(),
   listInstallmentPlanPaymentsForPlannerMonth: vi.fn(),
-  listLoanPaymentsDueInPlannerMonth: vi.fn(),
+  listLoanPaymentsDueInMonth: vi.fn(),
   listLoanPaymentsForPlannerMonth: vi.fn(),
   getLiquidityProjection: vi.fn(),
 }));
@@ -23,7 +23,7 @@ vi.mock('@/lib/finance/credit-card-installment-plan.service', () => ({
 }));
 
 vi.mock('@/lib/finance/loan.service', () => ({
-  listLoanPaymentsDueInPlannerMonth,
+  listLoanPaymentsDueInMonth,
   listLoanPaymentsForPlannerMonth,
 }));
 
@@ -49,7 +49,7 @@ const ownerFilter = { user_id: 1, house_id: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listLoanPaymentsDueInPlannerMonth.mockResolvedValue({ first: [], second: [] });
+  listLoanPaymentsDueInMonth.mockResolvedValue([]);
   listLoanPaymentsForPlannerMonth.mockResolvedValue({ first: [], second: [] });
   listInstallmentPlanPaymentsForPlannerMonth.mockResolvedValue([]);
   getLiquidityProjection.mockResolvedValue({ milestones: [] });
@@ -218,20 +218,17 @@ describe('listUpcomingCommitmentsForMonth', () => {
       ],
       second: [],
     });
-    listLoanPaymentsDueInPlannerMonth.mockResolvedValue({
-      first: [
-        {
-          id: 900,
-          loanName: 'Préstamo auto',
-          lender: 'Banco',
-          amount: 2500,
-          dueDate: '2026-07-10',
-          status: 'SCHEDULED',
-          lenderId: 4,
-        },
-      ],
-      second: [],
-    });
+    listLoanPaymentsDueInMonth.mockResolvedValue([
+      {
+        id: 900,
+        loanName: 'Préstamo auto',
+        lender: 'Banco',
+        amount: 2500,
+        dueDate: '2026-07-10',
+        status: 'SCHEDULED',
+        lenderId: 4,
+      },
+    ]);
 
     const result = await listUpcomingCommitmentsForMonth(ownerFilter, 2026, 7);
 

@@ -9,6 +9,20 @@ import { defineOwnerTool } from '@/lib/mcp/define-tool';
 import { McpToolError } from '@/lib/mcp/errors';
 import { month, period, year } from '@/lib/mcp/schemas';
 import { out } from '@/lib/mcp/shapes';
+import type { TransactionRow } from '@/types/catalog';
+
+/**
+ * Only expenses keep their number: it is the `expense_id` of the other tools. The
+ * other rows come from other tables, so their number could be that of an expense, and
+ * a card has one row per statement.
+ */
+const movementId = (row: TransactionRow): number | string => {
+  if (row.planning_row_kind === 'loan_payment') return `loan_payment:${row.id}`;
+  if (row.planning_row_kind !== 'card_payment') return row.id;
+  return row.statement_due_date
+    ? `card:${-row.id}:${row.statement_due_date}`
+    : `card_payment:${row.id}`;
+};
 
 export function registerReportTools(server: McpServer) {
   defineOwnerTool(server, {
@@ -97,7 +111,7 @@ export function registerReportTools(server: McpServer) {
             }
           : null,
         expenses: expenses.map((row) => ({
-          id: row.id,
+          id: movementId(row),
           date: row.date,
           description: row.description,
           amount: row.amount,

@@ -147,6 +147,20 @@ export function dueYmdInFortnight(
   return null;
 }
 
+/**
+ * Next civil day a monthly `dueDay` falls on, `fromYmd` included. A day the month
+ * lacks falls on its last day.
+ */
+export function nextDueYmd(dueDay: number, fromYmd: string): string {
+  const { year, month } = parseYmdParts(fromYmd);
+  const inMonth = (y: number, m: number): string =>
+    toYmd(y, m, Math.min(dueDay, getDaysInCalendarMonth(y, m)));
+  const current = inMonth(year, month);
+  if (current >= fromYmd) return current;
+  const next = shiftCalendarMonth(year, month, 1);
+  return inMonth(next.year, next.month);
+}
+
 /** Today when it sits in the quincena; otherwise the quincena start day. */
 export function getDefaultDateForFortnight(
   year: number,

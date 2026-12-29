@@ -4,6 +4,7 @@ import {
   parseCalendarDate,
   todayCalendarDate,
 } from '@/lib/calendar-dates';
+import { nextDueYmd } from '@/lib/fortnight-calendar';
 import { allocateUnpaidInstallmentAmounts } from '@/lib/finance/credit-card-msi-period-due';
 
 export type GeneratedInstallmentPlanPayment = {
@@ -32,17 +33,7 @@ function addMonthsClamped(date: Date, months: number): Date {
 export const defaultNextDueDateForCard = (
   dueDay: number,
   asOfYmd: string = todayCalendarDate(),
-): string => {
-  const [year, month, day] = asOfYmd.split('-').map(Number);
-  const clampedDay = Math.min(dueDay, lastDayOfMonth(year, month));
-  if (day <= clampedDay) {
-    return `${year}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
-  }
-  const next = addMonthsClamped(parseCalendarDate(asOfYmd), 1);
-  const [ny, nm] = formatCalendarDate(next).split('-').map(Number);
-  const nextClamped = Math.min(dueDay, lastDayOfMonth(ny, nm));
-  return `${ny}-${String(nm).padStart(2, '0')}-${String(nextClamped).padStart(2, '0')}`;
-};
+): string => nextDueYmd(dueDay, asOfYmd);
 
 export const generateInstallmentPlanPayments = (input: {
   installmentAmount: number;
