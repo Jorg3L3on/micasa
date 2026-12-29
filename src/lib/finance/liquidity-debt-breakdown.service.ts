@@ -1,3 +1,4 @@
+import { latestRegisteredCuotas } from '@/lib/finance/card-statement-cuotas';
 import { calendarDayRange, formatCalendarDate, isInDateRange } from '@/lib/calendar-dates';
 import { resolveCreditCardStatementWindow } from '@/lib/finance/credit-card-statement.service';
 import { expenseEffectiveDate } from '@/lib/finance/expense-effective-date';
@@ -74,6 +75,7 @@ export const getLiquidityDebtBreakdown = async (
         created_at: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        installments_settled_at: true,
       },
     }),
     prisma.creditCardInstallmentPlan.findMany({
@@ -119,7 +121,7 @@ export const getLiquidityDebtBreakdown = async (
 
   const cardAccounts = wallets.map((wallet) => {
     const walletExpenses = expensesByWallet.get(wallet.id) ?? [];
-    const msi: CardMsiInput[] = walletExpenses.flatMap((expense) => {
+    const msi: CardMsiInput[] = latestRegisteredCuotas(walletExpenses).flatMap((expense) => {
       const current = expense.credit_installment_current;
       const total = expense.credit_installment_total;
       if (current == null || total == null || current >= total) return [];

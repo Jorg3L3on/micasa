@@ -4,6 +4,7 @@ import { updateLoanPaymentForOwner } from '@/lib/finance/loan.service';
 import { reportApiError } from '@/lib/observability/report-error';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { updateLoanPaymentSchema } from '@/schemas/loan.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function PATCH(
   request: NextRequest,
@@ -47,7 +48,7 @@ export async function PATCH(
       );
     }
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al actualizar el pago del préstamo';
     if (

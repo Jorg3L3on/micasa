@@ -38,6 +38,8 @@ export type MonthlyBudgetItem = {
   spent: number;
   /** Still reserved: Σ max(0, budgeted − spent) per category. */
   remaining: number;
+  /** A one-time budget cancelled in this quincena: it only counts what it had spent. */
+  cancelled: boolean;
   adjustment: MonthlyBudgetAdjustment | null;
   categories: Array<{
     categoryId: number;

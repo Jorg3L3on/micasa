@@ -109,6 +109,7 @@ export const FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, Field
     payment_date: { label: 'Fecha de pago', kind: 'date' },
     credit_installment_current: { label: 'Mensualidad actual', kind: 'number' },
     credit_installment_total: { label: 'Mensualidades totales', kind: 'number' },
+    installments_settled_at: { label: 'Terminada de pagar el', kind: 'date' },
     expense_template_id: { label: 'Gasto recurrente', kind: 'ref' },
     loan_payment_id: { label: 'Pago de préstamo', kind: 'ref' },
     statement_import_id: { label: 'Estado de cuenta', kind: 'ref' },
@@ -200,6 +201,7 @@ export const FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, Field
   },
   CreditCardInstallmentPlanPayment: {
     plan_id: { label: 'Compra a meses', kind: 'ref' },
+    settled_at: { label: 'Terminada de pagar el', kind: 'date' },
   },
   CreditCardStatementImport: {
     provider: { label: 'Emisor', kind: 'enum' },

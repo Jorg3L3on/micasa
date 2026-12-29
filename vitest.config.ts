@@ -54,6 +54,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'isolated',
+          setupFiles: ['./src/test/finish-dom-timers.ts'],
           include: INCLUDE,
           exclude: [...EXCLUDE, ...sharedWorkerTests],
         },

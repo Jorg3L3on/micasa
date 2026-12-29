@@ -264,7 +264,7 @@ describe('listPaymentsCalendarForMonth', () => {
       name: 'Internet',
       amount: 650,
       sourceId: 9,
-      typeLabel: 'Plantilla',
+      typeLabel: 'Gasto fijo',
     });
   });
 
@@ -368,7 +368,7 @@ describe('pendingDatesFromCalendarItems / itemsForCalendarDate', () => {
       name: 'C',
       amount: 30,
       sourceId: 3,
-      typeLabel: 'Cuota',
+      typeLabel: 'Cuota de tarjeta',
     },
   ];
 

@@ -9,13 +9,9 @@ import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
 import { WalletSelect } from '@/components/glass/WalletSelect';
 import { Money } from '@/components/money';
 import {
-  DateStepper,
-  FormAmountHero,
-  FormGroupedRow,
   GroupedRow,
   OVERLAY_GROUPED_CARD_CLASS,
   OVERLAY_PRIMARY_BUTTON_CLASS,
-  OVERLAY_ROW_INPUT_CLASS,
   OVERLAY_SECONDARY_BUTTON_CLASS,
   OverlayErrorBanner,
   OverlayHint,
@@ -23,20 +19,25 @@ import {
 import { ResponsiveOverlay } from '@/components/overlay/responsive-overlay';
 import {
   transferBalanceChanges,
+  transferNegativeWarnings,
   undoTransferCopy,
+  wholeAmount,
+  type TransferWallet,
 } from '@/components/transfers/house-transfer-copy';
+import { HouseTransferForm } from '@/components/transfers/HouseTransferForm';
+import {
+  loadFundingWallets,
+  toSelectable,
+  toTransferWallet,
+} from '@/components/transfers/house-transfer-wallets';
 import { Button } from '@/components/ui/button';
-import { Form, FormControl, FormField } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
 import { useFinanceContext } from '@/context/finance-context';
-import { isGoalWalletType, isTransferableWalletType } from '@/domain/payment-method';
 import {
   correctHouseTransfer,
   getHouseTransfer,
   receiveHouseTransfer,
   undoHouseTransfer,
 } from '@/lib/api/house-transfers';
-import { getPaymentMethodOptions } from '@/lib/api/wallets';
 import { userFacingErrorMessage } from '@/lib/user-facing-error';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import {
@@ -62,7 +63,18 @@ const toFormValues = (transfer: HouseTransferDetailDto): HouseTransferFormValues
   amount: transfer.amount,
   date: transfer.date,
   note: transfer.note ?? '',
+  userWalletId: transfer.personal?.walletId ?? null,
+  houseWalletId: transfer.house?.walletId ?? null,
 });
+
+/** The wallet the transfer has stays in the menu even if it is archived or of another type. */
+const withCurrent = (
+  options: PaymentMethodOption[],
+  current: TransferWallet | null,
+): PaymentMethodOption[] =>
+  current == null || options.some(({ id }) => id === current.walletId)
+    ? options
+    : [{ id: current.walletId, name: current.walletName, amount: current.balance }, ...options];
 
 /** A member-to-house transfer, from either side: what it is, plus Corregir, Deshacer and Recibir. */
 export const HouseTransferDialogs = ({
@@ -75,6 +87,7 @@ export const HouseTransferDialogs = ({
   const [step, setStep] = useState<Step>('view');
   const [transfer, setTransfer] = useState<HouseTransferDetailDto | null>(null);
   const [wallets, setWallets] = useState<PaymentMethodOption[] | null>(null);
+  const [ownWallets, setOwnWallets] = useState<PaymentMethodOption[]>([]);
   const [walletId, setWalletId] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,13 +95,17 @@ export const HouseTransferDialogs = ({
   const [attempt, setAttempt] = useState(0);
   const form = useForm<HouseTransferFormValues>({
     resolver: zodResolver(houseTransferFormSchema),
-    defaultValues: { amount: 0, date: '', note: '' },
+    defaultValues: { amount: 0, date: '', note: '', userWalletId: null, houseWalletId: null },
   });
-  const formAmount = useWatch({ control: form.control, name: 'amount' });
+  const [formAmount, formUserWalletId, formHouseWalletId] = useWatch({
+    control: form.control,
+    name: ['amount', 'userWalletId', 'houseWalletId'],
+  });
 
   const forget = () => {
     setTransfer(null);
     setWallets(null);
+    setOwnWallets([]);
     setWalletId(null);
     setLoadError(null);
     setError(null);
@@ -109,15 +126,16 @@ export const HouseTransferDialogs = ({
     const load = async () => {
       try {
         const loaded = await getHouseTransfer(transferId, context);
-        const options = loaded.canReceive
-          ? await getPaymentMethodOptions({ type: 'house', id: loaded.houseId })
-          : [];
+        const [funding, own] = await Promise.all([
+          loaded.canReceive || loaded.canChange
+            ? loadFundingWallets('house', loaded.houseId)
+            : [],
+          loaded.canChange ? loadFundingWallets('user', loaded.userId) : [],
+        ]);
         if (cancelled) return;
-        const funding = options.filter(
-          ({ type }) => isTransferableWalletType(type) && !isGoalWalletType(type),
-        );
         form.reset(toFormValues(loaded));
-        setWallets(funding);
+        setWallets(withCurrent(funding, loaded.house));
+        setOwnWallets(withCurrent(own, loaded.personal));
         setWalletId(funding.length === 1 ? funding[0].id : null);
         setTransfer(loaded);
       } catch (err) {
@@ -165,6 +183,12 @@ export const HouseTransferDialogs = ({
       ...(values.amount !== before.amount ? { amount: values.amount } : {}),
       ...(values.date !== before.date ? { date: values.date } : {}),
       ...(values.note !== before.note ? { note: values.note } : {}),
+      ...(values.userWalletId != null && values.userWalletId !== before.userWalletId
+        ? { user_wallet_id: values.userWalletId }
+        : {}),
+      ...(values.houseWalletId != null && values.houseWalletId !== before.houseWalletId
+        ? { house_wallet_id: values.houseWalletId }
+        : {}),
     };
     if (Object.keys(changes).length === 0) {
       onClose();
@@ -199,7 +223,13 @@ export const HouseTransferDialogs = ({
 
   const isIncome = context.type === 'house';
   const isSaving = form.formState.isSubmitting;
-  const balanceChanges = transfer ? transferBalanceChanges(transfer, Number(formAmount) || 0) : [];
+  const target = {
+    amount: Number(formAmount) || 0,
+    personal: toTransferWallet(ownWallets, formUserWalletId),
+    house: toTransferWallet(wallets ?? [], formHouseWalletId),
+  };
+  const balanceChanges = transfer ? transferBalanceChanges(transfer, target) : [];
+  const negativeWarnings = transfer ? transferNegativeWarnings(transfer, target) : [];
   const receiver = wallets?.find(({ id }) => id === walletId) ?? null;
 
   return (
@@ -318,64 +348,29 @@ export const HouseTransferDialogs = ({
         open={open && step === 'correct'}
         onOpenChange={closeWhenDone}
         title="Corregir transferencia"
-        description="Cambia el monto, la fecha o la nota en tu cuenta y en la casa."
+        description="Cambia el monto, la fecha, la nota o las billeteras en tu cuenta y en la casa."
         busy={isSaving}
       >
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleCorrect)} className="flex flex-col gap-3">
-            {error ? <OverlayErrorBanner>{error}</OverlayErrorBanner> : null}
-            <FormField
-              control={form.control}
-              name="amount"
-              render={({ field }) => (
-                <FormAmountHero value={field.value} onChange={field.onChange} />
-              )}
-            />
-            <div className={OVERLAY_GROUPED_CARD_CLASS}>
-              <FormField
-                control={form.control}
-                name="note"
-                render={({ field }) => (
-                  <FormGroupedRow label="Nota">
-                    <FormControl>
-                      <Input
-                        placeholder="Ej. renta, súper"
-                        autoCapitalize="sentences"
-                        autoComplete="off"
-                        enterKeyHint="done"
-                        spellCheck
-                        className={OVERLAY_ROW_INPUT_CLASS}
-                        {...field}
-                      />
-                    </FormControl>
-                  </FormGroupedRow>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="date"
-                render={({ field }) => (
-                  <FormGroupedRow label="Fecha">
-                    <DateStepper value={field.value} onChange={field.onChange} />
-                  </FormGroupedRow>
-                )}
-              />
-            </div>
-            <OverlayHint role="status">
-              {balanceChanges.length > 0
-                ? balanceChanges.join(' ')
-                : 'Se corrige en tu cuenta y en la casa. Con otra fecha, pasa a la quincena de ese día.'}
-            </OverlayHint>
-            <Button
-              type="submit"
-              disabled={isSaving}
-              aria-busy={isSaving}
-              className={OVERLAY_PRIMARY_BUTTON_CLASS}
-            >
-              {isSaving ? 'Guardando…' : 'Guardar'}
-            </Button>
-          </form>
-        </Form>
+        <HouseTransferForm
+          form={form}
+          onSubmit={handleCorrect}
+          error={error}
+          ownWallets={ownWallets}
+          houseWallets={wallets ?? []}
+          ownWalletNote={
+            transfer && transfer.personal == null && formUserWalletId == null ? (
+              <OverlayHint>
+                No salió de ninguna billetera tuya. Elige una solo si falta descontarle el dinero.
+              </OverlayHint>
+            ) : null
+          }
+          warnings={negativeWarnings}
+          summary={
+            balanceChanges.length > 0
+              ? balanceChanges.join(' ')
+              : 'Se corrige en tu cuenta y en la casa. Con otra fecha, pasa a la quincena de ese día.'
+          }
+        />
       </ResponsiveOverlay>
 
       <ResponsiveOverlay
@@ -394,13 +389,7 @@ export const HouseTransferDialogs = ({
           ) : (
             <WalletSelect
               label="Billetera de la casa"
-              wallets={(wallets ?? []).map((wallet) => ({
-                id: wallet.id,
-                name: wallet.name,
-                isCard: false,
-                providerIconKey: wallet.provider_icon_key ?? null,
-                balance: wallet.amount,
-              }))}
+              wallets={(wallets ?? []).map(toSelectable)}
               value={walletId}
               onChange={setWalletId}
               showInfo={false}
@@ -408,7 +397,7 @@ export const HouseTransferDialogs = ({
           )}
           {transfer && receiver ? (
             <OverlayHint role="status">
-              {`Entran ${formatCurrency(transfer.amount)}: ${receiver.name} pasa de ${formatCurrency(receiver.amount ?? 0)} a ${formatCurrency((receiver.amount ?? 0) + transfer.amount)}.`}
+              {`Entran ${wholeAmount(transfer.amount)}: ${receiver.name} pasa de ${wholeAmount(receiver.amount ?? 0)} a ${wholeAmount((receiver.amount ?? 0) + transfer.amount)}.`}
             </OverlayHint>
           ) : null}
           <Button

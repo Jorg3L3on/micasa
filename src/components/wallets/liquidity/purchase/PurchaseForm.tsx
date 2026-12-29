@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { MSI_MONTH_OPTIONS } from '@/lib/finance/purchase-simulation/constants';
 import type { PurchaseSimulationResult, SimulationWallet } from '@/lib/finance/purchase-simulation/simulate';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, wholeAmount } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { PURCHASE_COPY as C } from '@/components/wallets/liquidity/purchase/copy';
 import { roomiestCard, type PurchaseDraft, type PurchaseMode } from '@/components/wallets/liquidity/purchase/use-purchase-simulation';
@@ -198,7 +198,7 @@ export const PurchaseForm = ({ wallets, draft, onChange, result, fieldError, onS
       ) : null}
 
       {shortBy > 0 && selected ? (
-        <OverlayWarning>Tu saldo en {selected.name} es {formatMoney(selected.balance ?? 0)}: tendrías que pasarle {formatMoney(shortBy)} de otra billetera antes de pagar.</OverlayWarning>
+        <OverlayWarning>Tu saldo en {selected.name} es {wholeAmount(selected.balance ?? 0)}: tendrías que pasarle {formatMoney(shortBy)} de otra billetera antes de pagar.</OverlayWarning>
       ) : null}
       {result?.plan.dataGaps.map((g) => (
         <OverlayWarning key={g.walletId}>A {g.walletName} le falta el día de corte o de pago. Mientras tanto suponemos corte el {g.assumedCutoffDay} y pago el {g.assumedDueDay}: las cuotas podrían caer en otra quincena.</OverlayWarning>

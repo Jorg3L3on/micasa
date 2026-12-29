@@ -24,7 +24,7 @@ npm run validate:metric-strips      # Check metric strip consistency (no tinted 
 ## Architecture
 
 ### Stack
-- **Next.js 16.1** (App Router) + **React 19** + **TypeScript**
+- **Next.js 16.3** (App Router) + **React 19** + **TypeScript**
 - **PostgreSQL** via **Prisma 7** — `@prisma/adapter-neon` in production, `@prisma/adapter-pg` in development (see `src/lib/prisma.ts`)
 - **NextAuth v5** (beta) with JWT strategy, credentials provider
 - **Tailwind CSS v4** + **Radix UI** components + **@tanstack/react-table** for data tables
@@ -56,24 +56,18 @@ The active context is managed client-side in `src/context/finance-context.tsx` a
 src/
   app/
     (app)/               # Protected UI pages; each page.tsx does server-side data fetch
-      budgets/           # Budget management
-      categories/        # Expense/income categories
-      credit-cards/      # Credit card tracking
-      expense-templates/ # Recurring expense templates
-      expenses/          # Expense entry & listing
+      credit-cards/      # Credit card detail
       fortnight/         # Single fortnight detail view
-      fortnights/        # Fortnight list
-      house-users/       # Household member management
-      income-templates/  # Recurring income templates
+      settings/          # Account, budgets, categories, expense/income templates, house users, metas, connections, activity
       monthly/           # Panel financiero (app home / primary planning UI)
       loans/             # Loan tracking and schedules
-      transactions/      # Transaction log
+      transactions/      # Operaciones: expenses, incomes and transfers
       wallets/           # Wallet management
     api/                 # REST API route handlers
       account/ auth/ alerts/ budgets/ categories/ credit-cards/
       expense-templates/ expenses/ fortnights/
       house-users/ houses/ income-templates/ incomes/ loans/
-      onboarding/ reports/ transactions/ transfers/ users/ wallets/
+      onboarding/ reports/ transactions/ transfers/ wallets/
   components/            # React components; ui/ contains Radix UI primitives
   context/               # finance-context.tsx — active owner context (user vs house)
   lib/
@@ -86,7 +80,7 @@ src/
     finance/             # Domain service layer
       *.service.ts       # budget, credit-card, expense, fortnight, wallet, transfer, template services
       liquidity-projection*.ts   # Cash flow / liquidity projection logic
-      credit-card-statement*.ts  # Statement parsing & ledger logic
+      credit-card-statement*.ts  # Statement cycle & ledger logic
       wallet-accounting.ts       # Wallet balance calculations
     house/
       house.service.ts   # House domain queries
@@ -94,23 +88,19 @@ src/
       finance-log.ts     # Structured JSON finance event logging
     server/
       get-owner-context.ts       # Auth + owner resolution for route handlers
-      credit-card-statement/     # Server-side statement import services & parsers
-        statement-import.service.ts
-        parse-mercado-pago-statement.ts
-        parse-ca-departamental-statement.ts
-        parse-ca-efectivo-statement.ts
+      credit-card-statement/     # Undo of statements imported in the past
         rollback-statement-import.service.ts
-        mercado-pago-statement-import.service.ts
+        card-debt-lock.ts
   schemas/               # Zod schemas per domain (one file per resource)
   types/                 # TypeScript types/DTOs
   generated/prisma/      # Auto-generated Prisma client (do not edit)
 prisma/
-  schema.prisma          # ~31 models (see below)
+  schema.prisma          # 40 models (main ones below)
   migrations/
   seed.ts
 ```
 
-### Prisma Models (24)
+### Prisma Models (main ones)
 **Auth & household:** `User`, `House`, `HouseMember`  
 **Planning:** `Fortnight`, `Category`, `Expense`, `ExpenseTemplate`, `Income`, `IncomeTemplate`, `Budget`, `BudgetPeriod`, `BudgetAllocation`, `Transfer`  
 **Wallets & cards:** `Wallet`, `CreditCardPayment`, `CreditCardStatementImport`  
@@ -120,12 +110,12 @@ prisma/
 Generated to `src/generated/prisma` (not the default location). Always use the singleton from `src/lib/prisma.ts` (`import prisma from '@/lib/prisma'`). The former duplicate `db.ts` was removed — auth and all services share this one extended client. After schema changes, run `npx prisma generate`.
 
 The `prisma.ts` singleton switches adapters by environment:
-- **Production**: `PrismaNeon` (serverless-safe, uses Neon's HTTP protocol)
+- **Production**: `PrismaNeon` (serverless-safe, one connection pool per instance)
 - **Development**: `PrismaPg` with a connection pool
 
 ### API Route Pattern
 All route handlers follow this standard pattern:
-1. Call `getOwnerContext(request)` from `src/lib/server/get-owner-context.ts` — resolves auth, validates house membership, returns `{ ownerFilter, ownerType, ownerId, role }`.
+1. Wrap the handler in `withOwnerContext(request, handler)` from `src/lib/server/with-owner-context.ts` — resolves auth, validates house membership, passes `{ ownerFilter, ownerType, ownerId, role }` to the handler.
 2. Use `ownerFilter` (either `{ user_id, house_id: null }` or `{ user_id: null, house_id }`) directly in Prisma `where` clauses to scope queries.
 3. Validate request body with the domain Zod schema from `src/schemas/`.
 
@@ -153,7 +143,7 @@ Cash outflow from credit cards enters the fortnights as either:
 ### Key Domain Enums
 ```
 FortnightPeriod:    FIRST | SECOND
-PaymentMethodType:  CASH | DEBIT_CARD | CREDIT_CARD | DEPARTMENT_STORE_CARD
+PaymentMethodType:  CASH | DEBIT_CARD | CREDIT_CARD | DEPARTMENT_STORE_CARD | GOAL
 HouseRole:          OWNER | ADMIN | MEMBER
 TransferType:       USER_TO_HOUSE
 BudgetFrequency:    DAILY | WEEKLY | BIWEEKLY | CUSTOM
@@ -166,16 +156,16 @@ BudgetFrequency:    DAILY | WEEKLY | BIWEEKLY | CUSTOM
 `src/lib/finance/liquidity-projection*.ts` projects cash flow 180 days forward (configurable via `DEFAULT_PROJECTION_HORIZON_DAYS`). It accounts for recurring expenses, credit card statement cycles, **scheduled loan payments**, and wallet balances. Surfaced via `/wallets/liquidity` and the `/api/wallets/liquidity-projection` endpoint.
 
 ### App home
-Post-login home is **Panel financiero** (`/monthly/{year}/{month}` via `getAppHomeHref()` / `getCurrentMonthlyPanelHref()`). Legacy `/dashboard` bookmarks redirect in middleware. Header alerts use `GET /api/alerts`. Liquidity annual chart uses `GET /api/wallets/liquidity/monthly-summary`.
+Post-login home is **Panel financiero** (`/monthly/{year}/{month}` via `getAppHomeHref()` / `getCurrentMonthlyPanelHref()`). Legacy `/dashboard` bookmarks redirect in `src/proxy.ts`. Header alerts use `GET /api/alerts`. Liquidity annual chart uses `GET /api/wallets/liquidity/monthly-summary`.
 
 ### Audit log
 Every write to an audited model must run under an actor scope, or it throws outside production: routes use `withOwnerContext` / `withSessionActor` / `withAdmin`, server components that write use `withPageActor`, MCP tools get it from `runAgentTool`, scripts use `runWithAuditActor`. Postgres triggers write `AuditLog`; the app writes `AuthEvent` via `recordAuthEvent`. New models go in `src/lib/server/audit/audited-models.ts` (audited or excluded) — `npm run validate:audit-coverage` enforces it. See `docs/audit-log.md`.
 
 ### Credit Card Statement Import
-Supports importing CSV/PDF statements from **Mercado Pago**, **CA Departamental**, **CA Efectivo**, and **DiDi Card**. Parsers live in `src/lib/server/credit-card-statement/`. Imports create `CreditCardStatementImport` records and can be rolled back.
+Importing statements, and the card and wallet exports, were removed (MIC-22). Statements imported before that stay as `CreditCardStatementImport` records: the card page lists them, downloads the saved PDF and can undo them (`src/lib/server/credit-card-statement/`).
 
 ### Auth
-NextAuth is configured in `src/lib/auth.ts`. Session includes `userId`. Protected routes use middleware or layout-level session checks. The onboarding flow (`/onboarding`) runs once after registration.
+NextAuth is configured in `src/lib/auth.ts`. The session carries the user id as `session.user.id`. Protected routes use `src/proxy.ts` or layout-level session checks. The onboarding flow (`/onboarding`) runs once after registration.
 
 ### Environment Variables
 ```
@@ -191,7 +181,7 @@ PRD → issues → PR workflow: [docs/agents/workflow.md](docs/agents/workflow.m
 
 ### Design system
 
-Visual contract (Orion dark, no third-party mockups): [`DESIGN.md`](DESIGN.md). App page anatomy: [`.claude/skills/dashboard-ui/SKILL.md`](.claude/skills/dashboard-ui/SKILL.md). Toolbar chrome migrations: [`.claude/skills/toolbar-page/SKILL.md`](.claude/skills/toolbar-page/SKILL.md) (`/toolbar-page`) + PRD [`tasks/prd-app-header-toolbar.md`](tasks/prd-app-header-toolbar.md). Overlay Dialog/Sheet standard: [`DESIGN.md` → Overlays](DESIGN.md) (reference: Agregar gasto, `src/components/quick-capture/QuickExpenseSheet.tsx`; kit: `src/components/overlay/overlay-form.tsx`) + recipe [`.claude/skills/responsive-overlay/SKILL.md`](.claude/skills/responsive-overlay/SKILL.md) (`/responsive-overlay`). Cursor rules: `.cursor/rules/ui-consistency.mdc` (always), `.cursor/rules/app-header-toolbar.mdc` (always), `.cursor/rules/responsive-overlays.mdc` (always), and `.cursor/rules/fintech-ui-design-system.mdc` (UI globs).
+Visual contract (Orion dark, no third-party mockups): [`DESIGN.md`](DESIGN.md). App page anatomy: [`.claude/skills/dashboard-ui/SKILL.md`](.claude/skills/dashboard-ui/SKILL.md). Overlay Dialog/Sheet standard: [`DESIGN.md` → Overlays](DESIGN.md) (reference: Agregar gasto, `src/components/quick-capture/QuickExpenseSheet.tsx`; kit: `src/components/overlay/overlay-form.tsx`) + recipe [`.claude/skills/responsive-overlay/SKILL.md`](.claude/skills/responsive-overlay/SKILL.md) (`/responsive-overlay`). Cursor rules: `.cursor/rules/ui-consistency.mdc` (always), `.cursor/rules/responsive-overlays.mdc` (always), and `.cursor/rules/fintech-ui-design-system.mdc` (UI globs).
 
 ### Issue tracker
 

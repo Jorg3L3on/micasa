@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ChevronDown, MoreVertical, Pencil, Trash2, TrendingUp } from 'lucide-react';
+import { CheckCircle2, ChevronDown, MoreVertical, Pencil, Trash2, TrendingUp } from 'lucide-react';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { GlassInset } from '@/components/glass/GlassInset';
 import { PageState } from '@/components/glass/PageState';
@@ -24,7 +24,7 @@ import { todayCalendarDate } from '@/lib/calendar-dates';
 import {
   buildUpcomingCreditCardPaymentSources,
   buildUpcomingCreditCardPaymentsChart,
-  type SettledCardStatement,
+  type PaidCardStatement,
   type UpcomingPaymentSourceRow,
   type UpcomingPaymentsChartPoint,
 } from '@/lib/finance/credit-card-upcoming-payments-chart';
@@ -104,12 +104,15 @@ const SourceRow = ({
   scheduled,
   onEdit,
   onDelete,
+  onSettle,
 }: {
   row: UpcomingPaymentSourceRow;
   scheduled?: CreditCardScheduledPaymentItem;
   onEdit?: (item: CreditCardScheduledPaymentItem) => void;
   onDelete?: (item: CreditCardScheduledPaymentItem) => void;
+  onSettle?: (row: UpcomingPaymentSourceRow) => void;
 }) => {
+  const canSettle = row.purchaseId != null && onSettle != null;
   const body = (
     <>
       <span className="min-w-0 flex-1">
@@ -138,7 +141,7 @@ const SourceRow = ({
       ) : (
         <div className={bodyClass}>{body}</div>
       )}
-      {scheduled && onEdit && onDelete ? (
+      {canSettle || (scheduled && onEdit && onDelete) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -152,14 +155,24 @@ const SourceRow = ({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onEdit(scheduled)}>
-              <Pencil aria-hidden />
-              Editar
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={() => onDelete(scheduled)}>
-              <Trash2 aria-hidden />
-              Eliminar
-            </DropdownMenuItem>
+            {canSettle ? (
+              <DropdownMenuItem onClick={() => onSettle(row)}>
+                <CheckCircle2 aria-hidden />
+                Ya la terminé de pagar
+              </DropdownMenuItem>
+            ) : null}
+            {scheduled && onEdit && onDelete ? (
+              <>
+                <DropdownMenuItem onClick={() => onEdit(scheduled)}>
+                  <Pencil aria-hidden />
+                  Editar
+                </DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onClick={() => onDelete(scheduled)}>
+                  <Trash2 aria-hidden />
+                  Eliminar
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -172,7 +185,7 @@ type Props = {
   installmentActivePurchases: CreditCardStatementPurchaseItem[];
   cutoffDay: number;
   dueDay: number;
-  settledStatement?: SettledCardStatement | null;
+  paidStatement?: PaidCardStatement | null;
   scheduledPayments?: CreditCardScheduledPaymentItem[];
   installmentPlans?: CreditCardInstallmentPlanItem[];
   ownerQueryString?: string;
@@ -180,6 +193,8 @@ type Props = {
   actions?: ReactNode;
   onEditScheduled?: (item: CreditCardScheduledPaymentItem) => void;
   onDeleteScheduled?: (item: CreditCardScheduledPaymentItem) => void;
+  /** A purchase a meses the user finished paying early. */
+  onSettlePurchase?: (row: UpcomingPaymentSourceRow) => void;
 };
 
 export const CreditCardPaymentsChart = ({
@@ -187,13 +202,14 @@ export const CreditCardPaymentsChart = ({
   installmentActivePurchases,
   cutoffDay,
   dueDay,
-  settledStatement,
+  paidStatement,
   scheduledPayments = [],
   installmentPlans = [],
   ownerQueryString = '',
   actions,
   onEditScheduled,
   onDeleteScheduled,
+  onSettlePurchase,
 }: Props) => {
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
   const [showAllMonths, setShowAllMonths] = useState(false);
@@ -209,7 +225,7 @@ export const CreditCardPaymentsChart = ({
       installmentActivePurchases,
       cutoffDay,
       dueDay,
-      settledStatement,
+      paidStatement,
       scheduledPayments,
       installmentPlans,
       fromMonthKey,
@@ -219,7 +235,7 @@ export const CreditCardPaymentsChart = ({
       installmentActivePurchases,
       cutoffDay,
       dueDay,
-      settledStatement,
+      paidStatement,
       scheduledPayments,
       installmentPlans,
       fromMonthKey,
@@ -403,6 +419,7 @@ export const CreditCardPaymentsChart = ({
                                   }
                                   onEdit={onEditScheduled}
                                   onDelete={onDeleteScheduled}
+                                  onSettle={onSettlePurchase}
                                 />
                               ))}
                           </ul>

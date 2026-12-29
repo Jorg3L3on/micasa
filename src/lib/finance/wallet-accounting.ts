@@ -147,7 +147,7 @@ export const ensureCreditWalletType = (wallet: WalletTypeLike) => {
     return;
   }
 
-  throw new DomainError('INVALID_CREDIT_CARD', 'Wallet is not a credit card');
+  throw new DomainError('INVALID_CREDIT_CARD', 'La billetera no es una tarjeta de crédito');
 };
 
 export const ensureFundingWalletType = (wallet: WalletTypeLike) => {
@@ -155,5 +155,5 @@ export const ensureFundingWalletType = (wallet: WalletTypeLike) => {
     return;
   }
 
-  throw new DomainError('INVALID_PAYMENT_SOURCE_WALLET', 'Wallet cannot be used as a payment source');
+  throw new DomainError('INVALID_PAYMENT_SOURCE_WALLET', 'Solo se puede pagar con una billetera de efectivo o débito');
 };

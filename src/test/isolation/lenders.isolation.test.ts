@@ -50,20 +50,21 @@ import { POST as mergeLender } from '@/app/api/lenders/[id]/merge/route';
 import { POST as splitLender } from '@/app/api/lenders/[id]/split/route';
 import { DELETE as undoPayment } from '@/app/api/lenders/[id]/payments/[paymentId]/route';
 import { GET as listLenders } from '@/app/api/lenders/route';
+import { DomainError } from '@/lib/finance/domain-error';
 
 describe('isolation: lenders', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getOwnerContext.mockResolvedValue(contextUserB);
-    getLenderByIdForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
-    payLenderForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
-    payoffLenderForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
+    getLenderByIdForOwner.mockRejectedValue(new DomainError('NOT_FOUND', 'Prestamista no encontrado'));
+    payLenderForOwner.mockRejectedValue(new DomainError('NOT_FOUND', 'Prestamista no encontrado'));
+    payoffLenderForOwner.mockRejectedValue(new DomainError('NOT_FOUND', 'Prestamista no encontrado'));
     undoLenderPaymentForOwner.mockRejectedValue(
-      new Error('Pago del prestamista no encontrado'),
+      new DomainError('NOT_FOUND', 'Pago del prestamista no encontrado'),
     );
     listLendersByOwner.mockResolvedValue([]);
-    mergeLendersForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
-    splitLenderForOwner.mockRejectedValue(new Error('Prestamista no encontrado'));
+    mergeLendersForOwner.mockRejectedValue(new DomainError('NOT_FOUND', 'Prestamista no encontrado'));
+    splitLenderForOwner.mockRejectedValue(new DomainError('NOT_FOUND', 'Prestamista no encontrado'));
   });
 
   it('GET /api/lenders/[id] → 404 for another owner', async () => {

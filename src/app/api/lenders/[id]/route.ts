@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { reportApiError } from '@/lib/observability/report-error';
 import { getLenderByIdForOwner } from '@/lib/finance/lender.service';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function GET(
   request: NextRequest,
@@ -36,7 +37,7 @@ export async function GET(
     });
   } catch (error) {
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al obtener el prestamista';
     if (message === 'Prestamista no encontrado') {

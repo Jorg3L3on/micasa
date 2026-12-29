@@ -12,6 +12,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching budget templates:', error);
-    return NextResponse.json({ error: 'Failed to fetch budget templates' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron cargar las plantillas de presupuesto' }, { status: 500 });
   }
 }

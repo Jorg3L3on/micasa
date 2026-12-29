@@ -34,7 +34,7 @@ export async function POST(
       const walletId = Number(id);
       if (!Number.isFinite(walletId) || walletId <= 0) {
         return NextResponse.json(
-          { error: 'Invalid wallet id' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -44,7 +44,7 @@ export async function POST(
       });
       if (!wallet) {
         return NextResponse.json(
-          { error: 'Wallet not found' },
+          { error: 'Billetera no encontrada' },
           { status: 404 },
         );
       }
@@ -123,13 +123,13 @@ export async function POST(
     }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
     console.error('Error creating wallet income:', error);
     return NextResponse.json(
-      { error: 'Failed to create income' },
+      { error: 'No se pudo registrar el ingreso' },
       { status: 500 },
     );
   }

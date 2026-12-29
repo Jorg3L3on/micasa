@@ -14,7 +14,7 @@ export const createTransactionFieldsSchema = z.object({
   card_id: positiveIntSchema.nullable().optional(),
   payment_method_id: positiveIntSchema.optional(),
   category_id: positiveIntSchema,
-  description: z.string().trim().min(1, 'Description is required'),
+  description: z.string().trim().min(1, 'La descripción es requerida'),
   amount: positiveAmountSchema,
   is_paid: defaultBooleanSchema,
   payment_date: dateStringSchema.nullable().optional(),

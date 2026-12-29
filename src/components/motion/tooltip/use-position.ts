@@ -36,7 +36,7 @@ export function useTooltipPosition({
   onPosition: () => void;
   pointer: ReturnType<typeof useTooltipPointer>;
 }) {
-  const { cursor, onMove } = pointer;
+  const { cursor, onMove: onMoveRef } = pointer;
   const cursorSide = useRef<Placement | null>(null);
   useLayoutEffect(() => {
     cursorSide.current = open ? side : null;
@@ -54,11 +54,11 @@ export function useTooltipPosition({
     });
   }, []);
   useLayoutEffect(() => {
-    onMove.current = schedule;
+    onMoveRef.current = schedule;
     return () => {
-      onMove.current = null;
+      onMoveRef.current = null;
     };
-  }, [onMove, schedule]);
+  }, [onMoveRef, schedule]);
   const pointX = anchorPoint?.x;
   const pointY = anchorPoint?.y;
 

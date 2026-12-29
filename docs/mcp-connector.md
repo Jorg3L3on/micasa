@@ -119,7 +119,7 @@ La pertenencia a la casa se valida en cada llamada (mismas reglas que `getOwnerC
 
 ## Tools v3
 
-`serverInfo.version` **3.0.0**: 41 tools (antes 70). Convenciones comunes:
+`serverInfo.version` **3.0.0**: 43 tools (antes 70). Convenciones comunes:
 
 - **Contexto.** Todas las tools (excepto `list_houses`) requieren `owner_type` + `owner_id`, tal como los devuelve `list_houses`. Durante v3 se aceptan también `ownerType` / `ownerId` como alias de entrada (si llegan ambos, gana la clave snake_case); el alias no aparece en `tools/list` y **se retira en v4.0.0, no antes del 31 de enero de 2027**.
 - **Referencias.** Billeteras y categorías se indican por **id o nombre** (`wallet_id` / `wallet_name`, `category_id` / `category_name`). Nombre ambiguo → `AMBIGUOUS_REF` con `candidates` (`id`, `name`).
@@ -173,7 +173,7 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `get_loan` | Detalle + calendario de un préstamo. |
 | `list_upcoming` | Pagos unificados: tarjetas (revolving + MSI) y préstamos. Filtros: `year`/`month`, `period`, `from`/`to`. |
 | `get_liquidity` | “Me alcanza hasta…” (misma lógica que Liquidez en la app). |
-| `get_period_summary` | Totales de una quincena (con `period`) o del mes. `include_movements: true` (requiere `period`) agrega la quincena y sus gastos. |
+| `get_period_summary` | Totales de una quincena (con `period`) o del mes: la suma de sus dos quincenas, con tarjetas y préstamos por pagar y el resto del presupuesto. `include_movements: true` (requiere `period`) agrega la quincena y sus gastos. |
 | `get_alerts` | Alertas del periodo (ingreso faltante, compromiso alto, vencidos). |
 
 ### Escritura (scope `write`)
@@ -184,7 +184,9 @@ Toda tool responde los errores como `{"error": "…", "code": "…", "hint"?: "�
 | `update_wallet` | Edita nombre, estado, liquidez, límites, corte/pago o meta | Solo los campos del tipo de la billetera. |
 | `adjust_balance` | Fija saldo (efectivo/débito/meta) o deuda (tarjeta) al del banco | `confirm: true`. |
 | `transfer` | Entre billeteras de activo y metas | Aportar a / retirar de una meta. No es pago de tarjeta. |
-| `transfer_to_house` | Aporte personal → casa (`USER_TO_HOUSE`) | Crea gasto personal + ingreso en la casa. |
+| `transfer_to_house` | Aporte personal → casa (`USER_TO_HOUSE`) | Crea gasto personal + ingreso en la casa. Si la billetera personal queda en negativo, lo dice en `warning`. |
+| `update_house_transfer` | Corrige monto, fecha, nota o billeteras de un aporte a la casa | Solo quien lo hizo; la conexión debe tener autorizados los dos contextos. Se indica con `transfer_id`, `expense_id` o `income_id`. |
+| `undo_house_transfer` | Deshace un aporte a la casa y regresa el dinero | Mismas reglas. `confirm: true`. |
 | `add_expense` | Gasto en cualquier billetera | En tarjeta es compra (sube deuda); `installment_current` / `installment_total` para MSI. `is_paid`, `already_in_balance`. |
 | `update_expense` | Corrige un gasto o lo marca pagado/pendiente | Con solo `is_paid` usa el mismo camino que el toggle de la app. |
 | `add_income` / `update_income` | Ingreso en billetera de activo | |

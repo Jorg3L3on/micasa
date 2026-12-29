@@ -121,7 +121,6 @@ export type ComputeNextDuePaymentInput = {
   /** Payment calendar and installment plan cuotas of this statement, before payments. */
   datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
   currentCycleEndYmd?: string;
   allowOutstandingBalanceFallback?: boolean;
@@ -143,7 +142,6 @@ export type BuildCardStatementObligationInput = {
   projectedStatementInstallmentsTotal?: number;
   datedInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   asOfYmd?: string;
   plannedGrossAmount?: number | null;
   allowOutstandingBalanceFallback?: boolean;
@@ -178,7 +176,6 @@ export const resolveStatementPayoff = ({
   projectedStatementInstallmentsTotal = 0,
   datedInstallmentsTotal = 0,
   currentCyclePurchasesTotal = 0,
-  currentCyclePaymentsTotal = 0,
   asOfYmd,
   currentCycleEndYmd,
   allowOutstandingBalanceFallback = true,
@@ -193,7 +190,7 @@ export const resolveStatementPayoff = ({
     asOfYmd != null &&
     currentCycleEndYmd != null &&
     asOfYmd <= currentCycleEndYmd
-      ? Math.max(currentCyclePurchasesTotal - currentCyclePaymentsTotal, 0)
+      ? Math.max(currentCyclePurchasesTotal - paymentsAppliedToStatement, 0)
       : 0;
 
   if (importedTotalDue != null) {
@@ -281,20 +278,13 @@ const resolvePreviousOrSameCutoff = (asOf: Date, cutoffDay: number) => {
   return addMonths(currentMonthCutoff, -1, cutoffDay);
 };
 
-const resolveDueDate = (statementEnd: Date, dueDay: number) => {
-  const [year, month] = formatCalendarDate(statementEnd).split('-').map(Number);
-  const candidate = createCalendarDate(
-    year,
-    month,
-    clampDayToMonth(year, month, dueDay),
-  );
-
-  if (candidate > statementEnd) {
-    return candidate;
-  }
-
-  return addMonths(candidate, 1, dueDay);
-};
+/**
+ * Same month when the due day comes after the cutoff day, else the next one. By the
+ * card's days and not by the dates: corte 30 and pago 31 are both Jun 30 in June, and
+ * comparing dates would give the June and July statements the same Jul 31.
+ */
+const resolveDueDate = (statementEnd: Date, cutoffDay: number, dueDay: number) =>
+  addMonths(statementEnd, dueDay > cutoffDay ? 0 : 1, dueDay);
 
 /**
  * Pago que cuenta contra el corte: después del cierre y hasta el siguiente corte
@@ -328,7 +318,7 @@ export const resolveCreditCardStatementWindow = (
   const statementStart = addDays(previousCutoff, 1);
   const currentCycleStart = addDays(statementEnd, 1);
   const currentCycleEnd = addMonths(statementEnd, 1, cutoffDay);
-  const statementDueDate = resolveDueDate(statementEnd, dueDay);
+  const statementDueDate = resolveDueDate(statementEnd, cutoffDay, dueDay);
 
   return {
     statementStart,
@@ -385,7 +375,6 @@ export const deriveObligationAmountSource = (input: {
   cutoffDay: number;
   projectedStatementInstallmentsTotal?: number;
   currentCyclePurchasesTotal?: number;
-  currentCyclePaymentsTotal?: number;
   paymentsAppliedToStatement?: number;
   asOfYmd?: string;
   currentCycleEndYmd?: string;
@@ -401,7 +390,6 @@ export const deriveObligationAmountSource = (input: {
     cutoffDay: input.cutoffDay,
     projectedStatementInstallmentsTotal: input.projectedStatementInstallmentsTotal,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal,
-    currentCyclePaymentsTotal: input.currentCyclePaymentsTotal,
     asOfYmd: input.asOfYmd,
     currentCycleEndYmd: input.currentCycleEndYmd,
     allowOutstandingBalanceFallback: input.allowOutstandingBalanceFallback,
@@ -562,7 +550,6 @@ export const buildCardStatementObligation = (
       input.projectedStatementInstallmentsTotal ?? 0,
     datedInstallmentsTotal: input.datedInstallmentsTotal ?? 0,
     currentCyclePurchasesTotal: input.currentCyclePurchasesTotal ?? 0,
-    currentCyclePaymentsTotal: input.currentCyclePaymentsTotal ?? 0,
     asOfYmd: input.asOfYmd ?? todayCalendarDate(),
     currentCycleEndYmd,
     allowOutstandingBalanceFallback:

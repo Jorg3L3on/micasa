@@ -741,6 +741,26 @@ exports[`MCP tool registry > tools/list coincide con el snapshot (nombres, anota
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": false,
+    },
+    "name": "undo_house_transfer",
+    "properties": [
+      "confirm",
+      "expense_id",
+      "income_id",
+      "owner_id",
+      "owner_type",
+      "transfer_id",
+    ],
+    "required": [
+      "owner_id",
+      "owner_type",
+    ],
+    "strict": true,
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
@@ -784,6 +804,33 @@ exports[`MCP tool registry > tools/list coincide con el snapshot (nombres, anota
     ],
     "required": [
       "expense_id",
+      "owner_id",
+      "owner_type",
+    ],
+    "strict": true,
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+    },
+    "name": "update_house_transfer",
+    "properties": [
+      "amount",
+      "expense_id",
+      "house_wallet_id",
+      "house_wallet_name",
+      "income_id",
+      "note",
+      "owner_id",
+      "owner_type",
+      "transfer_date",
+      "transfer_id",
+      "user_wallet_id",
+      "user_wallet_name",
+    ],
+    "required": [
       "owner_id",
       "owner_type",
     ],

@@ -28,7 +28,7 @@ export async function PUT(
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validation error', details: error.issues }, { status: 400 });
+      return NextResponse.json({ error: 'Error de validación', details: error.issues }, { status: 400 });
     }
     if (error && typeof error === 'object' && 'code' in error) {
       const errorWithCode = error as ErrorWithCode;
@@ -48,6 +48,6 @@ export async function PUT(
       }
     }
     console.error('Error updating budget allocations:', error);
-    return NextResponse.json({ error: 'Failed to update allocations' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudieron guardar las asignaciones' }, { status: 500 });
   }
 }

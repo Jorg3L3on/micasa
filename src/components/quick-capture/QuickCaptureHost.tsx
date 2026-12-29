@@ -41,6 +41,12 @@ const QuickIncomeSheet = dynamic(
   { ssr: false },
 );
 
+// Only for who has a house: it loads when it opens.
+const HouseTransferCreate = dynamic(
+  () => import('@/components/transfers/HouseTransferCreate').then((m) => m.HouseTransferCreate),
+  { ssr: false },
+);
+
 /** Long after the screen settles, so the first "+" opens at once without slowing the load. */
 const PRELOAD_DELAY_MS = 4_000;
 
@@ -53,6 +59,8 @@ const preloadSheets = () => {
 type QuickCaptureContextValue = {
   openExpense: () => void;
   openIncome: () => void;
+  /** From a personal wallet to the house. Offer it only to who has a house. */
+  openHouseTransfer: () => void;
 };
 
 const QuickCaptureContext = createContext<QuickCaptureContextValue | null>(
@@ -115,6 +123,8 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
   const [incomeOpen, setIncomeOpen] = useState(false);
   const expenseSheetMounted = useOpenedOnce(expenseOpen);
   const incomeSheetMounted = useOpenedOnce(incomeOpen);
+  /** `session` counts the times it opened: each one starts empty. */
+  const [houseTransfer, setHouseTransfer] = useState({ open: false, session: 0 });
   const [expenseError, setExpenseError] = useState<string | null>(null);
   const [incomeError, setIncomeError] = useState<string | null>(null);
   const router = useRouter();
@@ -180,9 +190,13 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
     setIncomeOpen(true);
   }, []);
 
+  const openHouseTransfer = useCallback(() => {
+    setHouseTransfer(({ session }) => ({ open: true, session: session + 1 }));
+  }, []);
+
   const value = useMemo(
-    () => ({ openExpense, openIncome }),
-    [openExpense, openIncome],
+    () => ({ openExpense, openIncome, openHouseTransfer }),
+    [openExpense, openIncome, openHouseTransfer],
   );
 
   const handleSaveExpense = async (values: QuickExpenseFormValues) => {
@@ -279,6 +293,12 @@ export function QuickCaptureHost({ children }: QuickCaptureHostProps) {
         }}
         onSave={handleSaveIncome}
         error={incomeError}
+      /> : null}
+      {houseTransfer.session > 0 ? <HouseTransferCreate
+        open={houseTransfer.open}
+        session={houseTransfer.session}
+        onClose={() => setHouseTransfer((now) => ({ ...now, open: false }))}
+        onChanged={() => void refreshAfterMutation()}
       /> : null}
     </QuickCaptureContext.Provider>
   );

@@ -78,6 +78,8 @@ export type TransactionRow = {
   type?: 'income' | 'expense';
   is_paid: boolean;
   due_day?: number | null;
+  /** Card statement still to pay: its due date. `date` can be the day of one of its cuotas. */
+  statement_due_date?: string;
   /** Civil day the expense was marked paid. Empty while it is still pending. */
   paid_at?: string | null;
 };
@@ -218,8 +220,13 @@ export type BudgetPeriodItem = {
   allocated_amount: number;
   /** Template amount; differs from allocated_amount when this quincena is adjusted. */
   template_amount?: number;
-  /** One-quincena adjustment (MIC-I19), only on a period that is a whole quincena. */
-  adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null } | null;
+  /** One-time budget cancelled early: `end_date` is that day. */
+  cancelled?: boolean;
+  /**
+   * One-quincena adjustment (MIC-I19) that changed this period's amount.
+   * `this_quincena`: it is for the quincena in progress, so it can be removed.
+   */
+  adjustment?: { kind: 'PAUSE' | 'AMOUNTS'; note: string | null; this_quincena: boolean } | null;
   spent_amount: number;
   remaining_amount: number;
   active: boolean;
@@ -675,7 +682,7 @@ export type CreditCardStatementResponse = {
   /** Single period obligation. `amount: null` is the corte gap, not $0. */
   period_obligation?: import('@/lib/finance/card-period-obligation').CardPeriodObligation;
   /** Today's statement when nothing is left to pay on it, whatever cycle is shown. */
-  settled_statement?: import('@/lib/finance/credit-card-upcoming-payments-chart').SettledCardStatement | null;
+  paid_statement?: import('@/lib/finance/credit-card-upcoming-payments-chart').PaidCardStatement | null;
   /** User declared this statement cycle is $0. Distinct from a missing corte. */
   declared_zero?: boolean;
   minimum_payment: number | null;
@@ -728,6 +735,15 @@ export type CreditCardInstallmentPlanItem = {
   endMonthLabel: string;
   nextDueDate: string | null;
   payments: CreditCardInstallmentPlanPaymentItem[];
+};
+
+/** A purchase a meses or a plan the user marked as paid off. */
+export type SettledInstallmentItem = {
+  kind: 'purchase' | 'plan';
+  id: number;
+  name: string;
+  monthlyAmount: number;
+  settledOn: string;
 };
 
 export type CreditCardInstallmentPlansResponse = {

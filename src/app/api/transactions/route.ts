@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { DomainError } from '@/lib/finance/domain-error';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import {
   createTransactionSchema,
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching transactions:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch transactions' },
+      { error: 'No se pudieron cargar los movimientos' },
       { status: 500 },
     );
   }
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
 
       if (validatedData.amount <= 0) {
         return NextResponse.json(
-          { error: 'Amount must be greater than 0' },
+          { error: 'El monto debe ser mayor a 0' },
           { status: 400 },
         );
       }
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
       });
       if (!category) {
         return NextResponse.json(
-          { error: 'Category not found' },
+          { error: 'Categoría no encontrada' },
           { status: 404 },
         );
       }
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
       });
       if (!fortnight) {
         return NextResponse.json(
-          { error: 'Fortnight not found' },
+          { error: 'Quincena no encontrada' },
           { status: 404 },
         );
       }
@@ -138,7 +139,7 @@ export async function POST(request: NextRequest) {
         });
         if (!wallet) {
           return NextResponse.json(
-            { error: 'Wallet not found' },
+            { error: 'Billetera no encontrada' },
             { status: 404 },
           );
         }
@@ -176,7 +177,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -203,7 +204,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            error instanceof Error ? error.message : 'Invalid transaction',
+            error instanceof Error ? error.message : 'Movimiento no válido',
           code: (error as { code: string }).code,
         },
         { status: 400 },
@@ -212,7 +213,7 @@ export async function POST(request: NextRequest) {
 
     console.error('Error creating transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to create transaction' },
+      { error: 'No se pudo registrar el movimiento' },
       { status: 500 },
     );
   }
@@ -247,7 +248,7 @@ export async function PUT(request: NextRequest) {
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -257,7 +258,7 @@ export async function PUT(request: NextRequest) {
 
       if (validatedData.amount !== undefined && validatedData.amount <= 0) {
         return NextResponse.json(
-          { error: 'Amount must be greater than 0' },
+          { error: 'El monto debe ser mayor a 0' },
           { status: 400 },
         );
       }
@@ -270,7 +271,7 @@ export async function PUT(request: NextRequest) {
 
       if (!existing) {
         return NextResponse.json(
-          { error: 'Transaction not found' },
+          { error: 'Movimiento no encontrado' },
           { status: 404 },
         );
       }
@@ -286,7 +287,7 @@ export async function PUT(request: NextRequest) {
         });
 
         if (!fortnight) {
-          return NextResponse.json({ error: 'Fortnight not found' }, { status: 404 });
+          return NextResponse.json({ error: 'Quincena no encontrada' }, { status: 404 });
         }
       }
 
@@ -301,7 +302,7 @@ export async function PUT(request: NextRequest) {
         });
 
         if (!category) {
-          return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+          return NextResponse.json({ error: 'Categoría no encontrada' }, { status: 404 });
         }
       }
 
@@ -312,7 +313,7 @@ export async function PUT(request: NextRequest) {
         });
 
         if (!wallet) {
-          return NextResponse.json({ error: 'Wallet not found' }, { status: 404 });
+          return NextResponse.json({ error: 'Billetera no encontrada' }, { status: 404 });
         }
       }
 
@@ -347,7 +348,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -358,7 +359,7 @@ export async function PUT(request: NextRequest) {
       (error as { code: string }).code === 'P2025'
     ) {
       return NextResponse.json(
-        { error: 'Transaction not found' },
+        { error: 'Movimiento no encontrado' },
         { status: 404 },
       );
     }
@@ -384,7 +385,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            error instanceof Error ? error.message : 'Invalid transaction',
+            error instanceof Error ? error.message : 'Movimiento no válido',
           code: (error as { code: string }).code,
         },
         { status: 400 },
@@ -399,7 +400,7 @@ export async function PUT(request: NextRequest) {
     }
     console.error('Error updating transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to update transaction' },
+      { error: 'No se pudo actualizar el movimiento' },
       { status: 500 },
     );
   }
@@ -415,7 +416,7 @@ export async function DELETE(request: NextRequest) {
 
       if (!id || isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -436,7 +437,7 @@ export async function DELETE(request: NextRequest) {
 
       if (!existing) {
         return NextResponse.json(
-          { error: 'Transaction not found' },
+          { error: 'Movimiento no encontrado' },
           { status: 404 },
         );
       }
@@ -490,9 +491,12 @@ export async function DELETE(request: NextRequest) {
       (error as { code: string }).code === 'P2025'
     ) {
       return NextResponse.json(
-        { error: 'Transaction not found' },
+        { error: 'Movimiento no encontrado' },
         { status: 404 },
       );
+    }
+    if (error instanceof DomainError && error.code === 'EXPENSE_TRANSFER_LOCKED') {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     if (
       error &&
@@ -524,7 +528,7 @@ export async function DELETE(request: NextRequest) {
     }
     console.error('Error deleting transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to delete transaction' },
+      { error: 'No se pudo eliminar el movimiento' },
       { status: 500 },
     );
   }

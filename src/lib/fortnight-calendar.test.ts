@@ -20,6 +20,7 @@ import {
   getNextCalendarFortnight,
   getSuggestedFortnightPeriodForMonth,
   isCalendarFortnightNext,
+  nextDueYmd,
   ymdFallsInFortnight,
 } from '@/lib/fortnight-calendar';
 
@@ -414,5 +415,19 @@ describe('getDefaultDateForFortnight', () => {
     expect(getDefaultDateForFortnight(2026, 6, 'FIRST', '2026-06-20')).toBe(
       '2026-05-31',
     );
+  });
+});
+
+describe('nextDueYmd', () => {
+  it.each([
+    [15, '2026-03-10', '2026-03-15'],
+    [15, '2026-03-15', '2026-03-15'],
+    [15, '2026-03-20', '2026-04-15'],
+    [31, '2026-04-30', '2026-04-30'],
+    [5, '2026-12-31', '2027-01-05'],
+    [30, '2027-01-31', '2027-02-28'],
+    [30, '2028-01-31', '2028-02-29'],
+  ])('due day %i from %s is %s', (dueDay, from, expected) => {
+    expect(nextDueYmd(dueDay, from)).toBe(expected);
   });
 });

@@ -16,7 +16,7 @@ export async function POST(
 
       if (!id || Number.isNaN(Number(id))) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -45,7 +45,7 @@ export async function POST(
     }
     console.error('Error regenerating fortnight from templates:', error);
     return NextResponse.json(
-      { error: 'Failed to regenerate fortnight from templates' },
+      { error: 'No se pudo actualizar la quincena con lo programado' },
       { status: 500 },
     );
   }

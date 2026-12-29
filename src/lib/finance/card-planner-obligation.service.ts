@@ -12,10 +12,12 @@ import {
 import { applyPeriodObligation } from '@/lib/finance/card-period-obligation';
 import {
   selectActivePlannedOverride,
-  statementCycleForDate,
+  statementCycleForDueDate,
   toStoredPaymentPlanWrite,
 } from '@/lib/finance/card-payment-plan-scope';
-import { parseCalendarDate, todayCalendarDate } from '@/lib/calendar-dates';
+import { parseCalendarDate, todayCalendarDate, wallClockDayRange } from '@/lib/calendar-dates';
+import { lastPaymentDayOfQuincena } from '@/lib/finance/card-payment-statement';
+import { getCalendarFortnightRefForYmd, type CalendarFortnightRef } from '@/lib/fortnight-calendar';
 import {
   buildCardPlannerObligation,
   derivePlannerStatus,
@@ -34,14 +36,26 @@ const creditPaymentOwnerWhereSql = (ownerFilter: OwnerFilter) => {
   return Prisma.sql`p."house_id" = ${ownerFilter.house_id} AND p."user_id" IS NULL`;
 };
 
+/** Card payments registered in a quincena for the statement due there. */
 export const sumPaymentsAppliedToFortnightByWallet = async (
   fortnightId: number,
-  walletIds: number[],
+  quincena: CalendarFortnightRef,
+  cards: ReadonlyArray<{ walletId: number; cutoffDay: number; dueDay: number }>,
   ownerFilter: OwnerFilter,
 ): Promise<Map<number, number>> => {
-  if (walletIds.length === 0) {
+  if (cards.length === 0) {
     return new Map();
   }
+  const walletIds = cards.map((card) => card.walletId);
+  // Later ones cover the next statement (see cardPaymentCoversStatement).
+  const limits = cards.flatMap(({ walletId, cutoffDay, dueDay }) => {
+    const lastDay = lastPaymentDayOfQuincena(quincena, cutoffDay, dueDay);
+    if (lastDay == null) return [];
+    const day = parseCalendarDate(lastDay);
+    return [
+      Prisma.sql`AND NOT (p."credit_card_wallet_id" = ${walletId} AND p."paid_at" > ${wallClockDayRange(day, day).lte})`,
+    ];
+  });
 
   const ownerSql = creditPaymentOwnerWhereSql(ownerFilter);
   const rows = await prisma.$queryRaw<
@@ -53,6 +67,7 @@ export const sumPaymentsAppliedToFortnightByWallet = async (
     WHERE e."fortnight_id" = ${fortnightId}
       AND p."credit_card_wallet_id" IN (${Prisma.join(walletIds)})
       AND ${ownerSql}
+      ${limits.length > 0 ? Prisma.join(limits, ' ') : Prisma.empty}
     GROUP BY p."credit_card_wallet_id"
   `;
 
@@ -103,29 +118,7 @@ export async function applyPlannerLayerToDueItems(
 ): Promise<void> {
   const todayYmd = todayCalendarDate();
 
-  if (items.length === 0 || fortnightId == null) {
-    for (const item of items) {
-      item.plannedPayment = null;
-      item.paymentsAppliedToFortnight = 0;
-      item.remainingPlannerAmount = item.nextDuePayment;
-      item.effectiveAmount = item.nextDuePayment;
-      item.visibleDueDate = item.statementDueDate;
-      item.targetAmount = item.nextDuePayment;
-      item.plannerStatus = derivePlannerStatus({
-        remainingPlannerAmount: item.nextDuePayment,
-        paymentsAppliedToFortnight: 0,
-        paymentsAppliedToStatement: item.paymentsAppliedToStatement,
-        targetAmount: item.nextDuePayment,
-        outstandingBalance: item.outstandingBalance,
-        visibleDueDate: item.statementDueDate,
-        todayYmd,
-      });
-      item.isStaleFullyCoveredPlan = false;
-      item.hasStatementImport = item.obligationAmountSource === 'import';
-      applyPeriodObligation(item);
-    }
-    return;
-  }
+  if (items.length === 0) return;
 
   const walletIds = items.map((item) => item.walletId);
   const [plans, fortnightPayments] = await Promise.all([
@@ -148,11 +141,20 @@ export async function applyPlannerLayerToDueItems(
         fortnight: { select: { year: true, month: true } },
       },
     }),
-    sumPaymentsAppliedToFortnightByWallet(
-      fortnightId,
-      walletIds,
-      ownerFilter,
-    ),
+    // Nothing can be registered in a quincena that does not exist yet, but an amount
+    // saved in another one can be for the statement due in it.
+    fortnightId == null
+      ? new Map<number, number>()
+      : sumPaymentsAppliedToFortnightByWallet(
+          fortnightId,
+          getCalendarFortnightRefForYmd(items[0]!.statementDueDate),
+          items.map((item) => ({
+            walletId: item.walletId,
+            cutoffDay: item.cutoff_day,
+            dueDay: item.dueDay,
+          })),
+          ownerFilter,
+        ),
   ]);
 
   const writesByWallet = new Map<number, ReturnType<typeof toStoredPaymentPlanWrite>[]>();
@@ -163,8 +165,8 @@ export async function applyPlannerLayerToDueItems(
   }
 
   for (const item of items) {
-    const target = statementCycleForDate(
-      parseCalendarDate(item.statementDueDate),
+    const target = statementCycleForDueDate(
+      item.statementDueDate,
       item.cutoff_day,
       item.dueDay,
     );
@@ -183,7 +185,7 @@ export async function applyPlannerLayerToDueItems(
       fortnightPayments.get(item.walletId) ?? 0;
 
     const seed = statementSeeds?.get(item.walletId);
-    if (seed != null) {
+    if (seed != null && fortnightId != null) {
       const fields = buildPlannerFieldsFromStatement({
         fortnightId,
         statement: seed,

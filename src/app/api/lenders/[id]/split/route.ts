@@ -4,6 +4,7 @@ import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { reportApiError } from '@/lib/observability/report-error';
 import { splitLenderForOwner } from '@/lib/finance/lender.service';
 import { splitLenderSchema } from '@/schemas/lender.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function POST(
   request: NextRequest,
@@ -48,7 +49,7 @@ export async function POST(
       );
     }
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al separar el prestamista';
     const notFound = message === 'Prestamista no encontrado';

@@ -1,28 +1,28 @@
 # Deployment (Vercel)
 
-**`main` is production.** Merging to `main` deploys production.
+**`main` is production.** Merging to `main` deploys production. Work reaches it through **`sandbox`**.
 
-Slice work from **`ship-feature`** uses **`feat/<feature-slug>`** so incomplete PRDs do not hit prod.
+| Step | Pull request | Deploy |
+| ---- | ------------ | ------ |
+| Work | work branch → `sandbox` | None |
+| Publish (Jorge only) | `sandbox` → `main` | Production |
 
-| Step | Branch | Deploy |
-| ---- | ------ | ------ |
-| Slice PRs | `feat/<slug>` | Preview |
-| Release | PR `feat/<slug>` → `main` | Production (once) |
+- Start every work branch from `sandbox` and open its pull request into `sandbox`, never into `main`.
+- Several pieces of work can wait together in `sandbox`. Jorge publishes them all with one pull request from `sandbox` to `main`.
+- A large feature may still collect its slices in a `feat/<feature-slug>` branch. That branch also goes into `sandbox`.
 
-Agents open slice PRs into `feat/<slug>`, **merge those slice PRs** once CI is green, and open the final PR to `main`. **You merge only** the final PR to `main` (production).
+## Checks
 
-## Per PRD
+`.github/workflows/ci.yml` runs on every pull request, whatever its base, and on pushes to `main`. It does **not** run on pushes to `sandbox`: after a merge there, the result of several branches together is first checked by the `sandbox` → `main` pull request. Run the checks locally on `sandbox` when merged branches touch the same area.
 
-~1 preview per slice merge on `feat/<slug>`; **1** prod deploy when you merge the feature PR to `main`.
+## Before publishing
 
-## Before prod merge
-
-- Run `npm run ci` on the feature branch when possible
-- Migrations apply themselves on the production build (see **Migrations on deploy**); do not run them by hand.
+- The checks on the `sandbox` → `main` pull request pass.
+- The production deploy applies pending database changes by itself (see **Migrations on deploy**); do not run them by hand. If there are any, take a Neon backup first.
 
 ## Vercel
 
-Keep **Production Branch = `main`**.
+Keep **Production Branch = `main`**. `vercel.json` turns off deploys for every other branch, so work branches and `sandbox` have no preview: look at them locally.
 
 Unexpected API failures log a JSON line (`event: api.unexpected_error`) with `route`, `owner_type`, and `owner_id`. User id only — no email in the line. Vercel runtime logs are the place to read them.
 
@@ -34,7 +34,7 @@ Migrations read the same `DATABASE_URL` (`prisma.config.ts`). PgBouncer in trans
 
 ## Migrations on deploy
 
-`npm run build` runs `scripts/migrate-on-deploy.ts` before `next build`. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local, CI and preview builds skip it (the script prints "skipped" and exits 0).
+`npm run build` runs `scripts/migrate-on-deploy.ts` before `next build`. Only when `VERCEL_ENV=production` it runs `prisma migrate deploy` against `DATABASE_URL_UNPOOLED`. Local and CI builds, and any other Vercel build, skip it (the script prints "skipped" and exits 0).
 
 - **Build command:** `vercel.json` sets `buildCommand` to `npm run build`, which overrides the Build Command in Vercel's project settings. Keep it. Any other command, such as `prisma generate && next build`, skips the migrations and the build still succeeds, so production runs new code on the old database (this broke the Panel on 2026-12-24).
 - **Variable:** set `DATABASE_URL_UNPOOLED` in Vercel (Production) to Neon's **direct** host, the same URL as `DATABASE_URL` without `-pooler`. There is no fallback to `DATABASE_URL`: Prisma's advisory lock needs a direct connection. If the variable is missing, is not a `postgresql://` URL, or points at a `-pooler` host, the build fails with a message naming the variable (never its value).

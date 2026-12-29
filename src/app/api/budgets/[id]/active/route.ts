@@ -27,7 +27,7 @@ export async function PATCH(
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validation error', details: error.issues }, { status: 400 });
+      return NextResponse.json({ error: 'Error de validación', details: error.issues }, { status: 400 });
     }
     if (
       error &&
@@ -40,6 +40,6 @@ export async function PATCH(
       return NextResponse.json({ error: (error as ErrorWithCode).message }, { status });
     }
     console.error('Error updating budget active state:', error);
-    return NextResponse.json({ error: 'Failed to update budget' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo actualizar el presupuesto' }, { status: 500 });
   }
 }

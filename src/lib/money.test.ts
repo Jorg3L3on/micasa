@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   formatAxisMoney,
   formatMoney,
+  keepSign,
   MONEY_SIZE_CLASS,
   MONEY_TONE_CLASS,
   resolveMoneyTone,
+  wholeAmount,
 } from '@/lib/money';
 
 describe('formatMoney', () => {
@@ -54,5 +56,17 @@ describe('formatAxisMoney', () => {
     expect(formatAxisMoney(12_000_000)).toBe('$12M');
     expect(formatAxisMoney(-1500)).toBe('-$1.5k');
     expect(formatAxisMoney(Number.NaN)).toBe('');
+  });
+});
+
+describe('amounts that must not split after the minus', () => {
+  it('joins the minus to the amount and leaves the rest alone', () => {
+    expect(wholeAmount(-200)).toBe('-\u2060$200.00');
+    expect(wholeAmount(200)).toBe('$200.00');
+    expect(keepSign('Del 1-2: -$5.00 y -$6.00')).toBe('Del 1-2: -\u2060$5.00 y -\u2060$6.00');
+  });
+
+  it('does not touch formatMoney, which other texts reuse', () => {
+    expect(formatMoney(-200)).toBe('-$200.00');
   });
 });

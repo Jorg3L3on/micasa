@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
       );
       if (!parsed.success) {
         return NextResponse.json(
-          { error: 'Validation error', details: parsed.error.issues },
+          { error: 'Error de validación', details: parsed.error.issues },
           { status: 400 },
         );
       }

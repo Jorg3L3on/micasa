@@ -4,6 +4,7 @@ import { batchUpdateLoanPaymentsForOwner } from '@/lib/finance/loan.service';
 import { reportApiError } from '@/lib/observability/report-error';
 import { withOwnerContext } from '@/lib/server/with-owner-context';
 import { batchUpdateLoanPaymentsSchema } from '@/schemas/loan.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function POST(request: NextRequest) {
   const route = 'POST /api/loans/payments/batch';
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const message =
-      error instanceof Error
+      error instanceof DomainError
         ? error.message
         : 'Error al actualizar los pagos del préstamo';
     console.error('Error batch updating loan payments:', error);

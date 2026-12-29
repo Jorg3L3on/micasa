@@ -780,6 +780,8 @@ describe('getLiquidityProjection', () => {
         id: 55,
         description: 'Lavadora',
         amount: '450.25',
+        payment_date: parseCalendarDate('2026-02-05'),
+        created_at: parseCalendarDate('2026-02-05'),
         credit_installment_current: 2,
         credit_installment_total: 6,
       },

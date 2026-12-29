@@ -68,7 +68,9 @@ export const FortnightBudgetBreakdown = ({
   const { allocations } = scope;
   const { context } = useFinanceContext();
   const [restoring, setRestoring] = useState(false);
-  const adjustedBudgets = (scope.budgets ?? []).filter((b) => b.adjustment != null);
+  const adjustedBudgets = (scope.budgets ?? []).filter(
+    (b) => b.adjustment != null && !b.cancelled,
+  );
   const canRestore =
     adjust != null && adjustedBudgets.length > 0 && canAdjustQuincena(adjust.quincena);
   const templateTotal = adjustedBudgets.reduce((sum, b) => sum + b.templateTotal, 0);

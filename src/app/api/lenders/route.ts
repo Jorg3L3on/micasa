@@ -7,6 +7,7 @@ import {
   listLendersByOwner,
 } from '@/lib/finance/lender.service';
 import { createLenderSchema } from '@/schemas/lender.schema';
+import { DomainError } from '@/lib/finance/domain-error';
 
 export async function GET(request: NextRequest) {
   const route = 'GET /api/lenders';
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const message =
-      error instanceof Error ? error.message : 'Error al crear el prestamista';
+      error instanceof DomainError ? error.message : 'Error al crear el prestamista';
     console.error('Error creating lender:', error);
     reportApiError(error, { route, owner });
     return NextResponse.json({ error: message }, { status: 400 });

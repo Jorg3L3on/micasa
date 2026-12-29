@@ -11,7 +11,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       const walletId = Number(id);
       if (!id || !Number.isFinite(walletId) || walletId <= 0) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -22,7 +22,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     console.error('Error fetching credit card payment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch credit card payment plan' },
+      { error: 'No se pudo cargar el pago planeado' },
       { status: 500 },
     );
   }

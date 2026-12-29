@@ -145,18 +145,29 @@ describe('summarizeWallets', () => {
 });
 
 describe('daysUntilDueDay', () => {
-  const today = { day: 25, daysInMonth: 30 };
-  it('counts within the month', () => {
-    expect(daysUntilDueDay(28, today)).toBe(3);
-    expect(daysUntilDueDay(25, today)).toBe(0);
-  });
-  it('wraps to next month', () => {
-    expect(daysUntilDueDay(2, today)).toBe(7);
+  it.each([
+    // [due day, today, days]
+    [28, '2026-06-25', 3],
+    [25, '2026-06-25', 0],
+    [2, '2026-06-25', 7],
+    [31, '2026-06-25', 5],
+    [31, '2026-06-30', 0],
+    [31, '2026-12-31', 0],
+    [2, '2026-12-31', 2],
+    [30, '2026-12-31', 30],
+    // The next month is shorter: its last day, not a day it does not have.
+    [30, '2027-01-31', 28],
+    [29, '2027-01-30', 29],
+    [29, '2028-01-30', 30],
+    [30, '2028-01-31', 29],
+    [30, '2027-03-31', 30],
+  ])('due day %i seen on %s is in %i days', (dueDay, today, days) => {
+    expect(daysUntilDueDay(dueDay, today)).toBe(days);
   });
 });
 
 describe('buildAttentionItems', () => {
-  const today = { day: 25, daysInMonth: 30 };
+  const today = '2026-06-25';
   it('flags cards due soon, over limit and negative funding wallets', () => {
     const items = buildAttentionItems(
       [

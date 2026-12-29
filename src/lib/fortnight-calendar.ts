@@ -114,7 +114,7 @@ export function ymdFallsInFortnight(
 }
 
 /**
- * True when a card/loan due_day occurs as a civil day inside the fortnight.
+ * True when a due_day falls inside the fortnight (see {@link dueYmdInFortnight}).
  * Example: due_day 31 matches June FIRST (May 31–Jun 14), not June SECOND.
  */
 export function dueDayFallsInFortnight(
@@ -126,20 +126,39 @@ export function dueDayFallsInFortnight(
   return dueYmdInFortnight(dueDay, year, month, period) != null;
 }
 
-/** Civil YYYY-MM-DD of `dueDay` inside a named quincena, if it occurs. */
+/**
+ * Civil YYYY-MM-DD of `dueDay` inside a named quincena, if it occurs. A day the
+ * month lacks falls on its last day, so due_day 31 is Jun 30 in July FIRST. Every
+ * month's due day is in exactly one quincena. A month can hold two of them: with
+ * due_day 30, July has Jun 30 (FIRST) and Jul 30 (SECOND), and June has none.
+ */
 export function dueYmdInFortnight(
   dueDay: number,
   year: number,
   month: number,
   period: CalendarFortnightPeriod,
 ): string | null {
-  const { startYmd, endYmd } = getFortnightYmdBounds(year, month, period);
-  let cursor = startYmd;
-  while (cursor <= endYmd) {
-    if (Number(cursor.slice(8, 10)) === dueDay) return cursor;
-    cursor = addCalendarDays(cursor, 1);
+  const months = [{ year, month }];
+  if (period === 'FIRST') months.unshift(shiftCalendarMonth(year, month, -1));
+  for (const { year: y, month: m } of months) {
+    const ymd = toYmd(y, m, Math.min(dueDay, getDaysInCalendarMonth(y, m)));
+    if (ymdFallsInFortnight(ymd, year, month, period)) return ymd;
   }
   return null;
+}
+
+/**
+ * Next civil day a monthly `dueDay` falls on, `fromYmd` included. A day the month
+ * lacks falls on its last day.
+ */
+export function nextDueYmd(dueDay: number, fromYmd: string): string {
+  const { year, month } = parseYmdParts(fromYmd);
+  const inMonth = (y: number, m: number): string =>
+    toYmd(y, m, Math.min(dueDay, getDaysInCalendarMonth(y, m)));
+  const current = inMonth(year, month);
+  if (current >= fromYmd) return current;
+  const next = shiftCalendarMonth(year, month, 1);
+  return inMonth(next.year, next.month);
 }
 
 /** Today when it sits in the quincena; otherwise the quincena start day. */

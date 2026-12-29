@@ -15,7 +15,7 @@ import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import { resolveFortnightIdForDate } from '@/lib/finance/credit-card-payment-plan.service';
 import {
   isStalePastDueGap,
-  plannerAsOfForCardMonth,
+  asOfForCardInFortnight,
 } from '@/lib/finance/card-obligation-cycle';
 import {
   BANK_CHARGES_ESTIMATE_KEY,
@@ -34,13 +34,16 @@ import {
   buildCardStatementObligation,
   isPastStatementWindow,
   resolveStatementPayoff,
-  paymentAppliesToStatementPeriod,
   resolveCreditCardStatementWindow,
   toDuePaymentItemFields,
   type CardObligationAmountSource,
   type ComputeNextDuePaymentInput,
   type CreditCardStatementWindow,
 } from '@/lib/finance/card-statement-obligation';
+import {
+  cardPaymentCoversStatement,
+  type CardPaymentRef,
+} from '@/lib/finance/card-payment-statement';
 import {
   cuotasForStatement,
   latestRegisteredCuotas,
@@ -60,16 +63,16 @@ import {
   isCreditWalletType,
 } from '@/lib/finance/wallet-accounting';
 import {
-  dueDayFallsInFortnight,
   getCalendarFortnightRefForYmd,
   ymdFallsInFortnight,
   getCurrentCalendarFortnightRef,
-  getDaysInCalendarMonth,
   isCalendarFortnightCurrent,
   isCalendarFortnightNext,
+  type CalendarFortnightPeriod,
+  type CalendarFortnightRef,
 } from '@/lib/fortnight-calendar';
 import type { DuePaymentItem } from '@/types/catalog';
-import type { SettledCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
+import type { PaidCardStatement } from '@/lib/finance/credit-card-upcoming-payments-chart';
 import { loadLoanOutstandingByWallet } from '@/lib/finance/wallet-loan-outstanding';
 
 export {
@@ -108,12 +111,12 @@ const addMonths = (date: Date, months: number, targetDay: number) => {
   return createCalendarDate(year, month, clampDayToMonth(year, month, targetDay));
 };
 
-async function loadSettledStatement(
+async function loadPaidStatement(
   creditCardId: number,
   ownerFilter: OwnerFilter,
   today: Date,
-): Promise<SettledCardStatement | null> {
-  return (await getCreditCardStatementByOwner(creditCardId, ownerFilter, today)).settled_statement;
+): Promise<PaidCardStatement | null> {
+  return (await getCreditCardStatementByOwner(creditCardId, ownerFilter, today)).paid_statement;
 }
 
 export async function getCreditCardStatementByOwner(
@@ -200,6 +203,7 @@ export async function getCreditCardStatementByOwner(
         created_at: true,
         credit_installment_current: true,
         credit_installment_total: true,
+        installments_settled_at: true,
         category: { select: { name: true, icon: true } },
         fortnight: {
           select: { id: true, year: true, month: true, period: true },
@@ -228,6 +232,8 @@ export async function getCreditCardStatementByOwner(
         [creditCardId],
         window,
         ownerFilter,
+        card.cutoff_day,
+        card.due_day,
       ).then((m) => m.get(creditCardId) ?? 0),
       prisma.creditCardPayment.aggregate({
         where: {
@@ -380,7 +386,6 @@ export async function getCreditCardStatementByOwner(
     dueDay: card.due_day,
     cutoffDay: card.cutoff_day,
     currentCyclePurchasesTotal,
-    currentCyclePaymentsTotal,
     asOfYmd: toDateOnlyString(normalizedAsOf),
     currentCycleEndYmd: toDateOnlyString(window.currentCycleEnd),
     allowOutstandingBalanceFallback:
@@ -426,13 +431,21 @@ export async function getCreditCardStatementByOwner(
     card.cutoff_day,
     card.due_day,
   ).statementEnd;
-  const settledStatement: SettledCardStatement | null =
+  // Known only when it is settled or something was paid: otherwise every cuota is due.
+  const statementRemaining =
+    periodObligation.amount === 0
+      ? 0
+      : paymentsAppliedToStatementTotal > 0
+        ? statementPayoff.amount
+        : null;
+  const paidStatement: PaidCardStatement | null =
     formatCalendarDate(todayStatementEnd) !== formatCalendarDate(window.statementEnd)
-      ? await loadSettledStatement(creditCardId, ownerFilter, today)
-      : periodObligation.amount === 0
+      ? await loadPaidStatement(creditCardId, ownerFilter, today)
+      : statementRemaining != null
         ? {
             statement_end: formatCalendarDate(window.statementEnd),
             cycle_end: formatCalendarDate(window.currentCycleEnd),
+            remaining: statementRemaining,
           }
         : null;
   const nextDuePayment =
@@ -484,7 +497,7 @@ export async function getCreditCardStatementByOwner(
     imported_statement_total: importedTotalDue,
     next_due_payment: nextDuePayment,
     period_obligation: periodObligation,
-    settled_statement: settledStatement,
+    paid_statement: paidStatement,
     declared_zero: declaredZero,
     minimum_payment: importedMinimumPayment,
     current_cycle_purchases: currentCyclePurchasesTotal,
@@ -547,8 +560,7 @@ export type CardLedgerExpenseRow = {
 export type CardLedgerPaymentRow = {
   credit_card_wallet_id: number;
   amount: number;
-  paid_at: Date;
-};
+} & CardPaymentRef;
 
 export type CreditCardStatementObligationWithCycle =
   CreditCardStatementObligationBreakdown & {
@@ -660,23 +672,18 @@ export const resolveImportedMinimumPaymentForStatementWindow = (
 const ledgerDayRanges = (window: CreditCardStatementWindow) => ({
   statementDays: calendarDayRange(window.statementStart, window.statementEnd),
   cycleDays: calendarDayRange(window.currentCycleStart, window.currentCycleEnd),
-  cyclePaymentDays: wallClockDayRange(
-    window.currentCycleStart,
-    window.currentCycleEnd,
-  ),
 });
 
 const aggregateLedgerActivityForCard = (
-  walletId: number,
+  { walletId, cutoffDay, dueDay }: CardObligationFromLedgerInput,
   window: CreditCardStatementWindow,
-  { statementDays, cycleDays, cyclePaymentDays }: ReturnType<typeof ledgerDayRanges>,
+  { statementDays, cycleDays }: ReturnType<typeof ledgerDayRanges>,
   expenses: CardLedgerExpenseRow[],
   payments: CardLedgerPaymentRow[],
 ) => {
 
   let lastStatementBalance = 0;
   let currentCyclePurchases = 0;
-  let currentCyclePayments = 0;
   for (const e of expenses) {
     if (e.wallet_id !== walletId) continue;
     if (isInDateRange(e.effectiveAt, statementDays)) {
@@ -689,18 +696,8 @@ const aggregateLedgerActivityForCard = (
   let paymentsAppliedToStatement = 0;
   for (const p of payments) {
     if (p.credit_card_wallet_id !== walletId) continue;
-    if (
-      paymentAppliesToStatementPeriod(
-        p.paid_at,
-        window.statementEnd,
-        window.statementDueDate,
-        window.currentCycleEnd,
-      )
-    ) {
+    if (cardPaymentCoversStatement(p, window, cutoffDay, dueDay)) {
       paymentsAppliedToStatement += p.amount;
-    }
-    if (isInDateRange(p.paid_at, cyclePaymentDays)) {
-      currentCyclePayments += p.amount;
     }
   }
 
@@ -708,7 +705,6 @@ const aggregateLedgerActivityForCard = (
     lastStatementBalance,
     paymentsAppliedToStatement,
     currentCyclePurchases,
-    currentCyclePayments,
   };
 };
 
@@ -750,9 +746,8 @@ export const buildCardObligationsFromLedger = (
       lastStatementBalance,
       paymentsAppliedToStatement,
       currentCyclePurchases,
-      currentCyclePayments,
     } = aggregateLedgerActivityForCard(
-      card.walletId,
+      card,
       window,
       dayRanges,
       expenses,
@@ -774,7 +769,6 @@ export const buildCardObligationsFromLedger = (
       projectedStatementInstallmentsTotal: card.cuotas?.projected ?? 0,
       datedInstallmentsTotal: card.cuotas?.dated ?? 0,
       currentCyclePurchasesTotal: currentCyclePurchases,
-      currentCyclePaymentsTotal: currentCyclePayments,
       asOfYmd,
       plannedGrossAmount: null,
       allowOutstandingBalanceFallback,
@@ -808,6 +802,35 @@ const creditPaymentOwnerWhereSql = (ownerFilter: OwnerFilter) => {
   return Prisma.sql`p."user_id" IS NULL AND p."house_id" = ${ownerFilter.house_id}`;
 };
 
+type CardPaymentSqlRow = {
+  credit_card_wallet_id: number;
+  amount: unknown;
+  paid_at: Date;
+  year: number | null;
+  month: number | null;
+  period: CalendarFortnightPeriod | null;
+};
+
+/** Card payments with the quincena they were registered in, for {@link cardPaymentCoversStatement}. */
+const loadCardPayments = async (where: Prisma.Sql): Promise<CardLedgerPaymentRow[]> => {
+  const rows = await prisma.$queryRaw<CardPaymentSqlRow[]>`
+    SELECT p."credit_card_wallet_id", p."amount", p."paid_at", f."year", f."month", f."period"::text
+    FROM "CreditCardPayment" p
+    LEFT JOIN "Expense" e ON e."id" = p."expense_id"
+    LEFT JOIN "Fortnight" f ON f."id" = e."fortnight_id"
+    WHERE ${where}
+  `;
+  return rows.map((row) => ({
+    credit_card_wallet_id: row.credit_card_wallet_id,
+    amount: Number(row.amount),
+    paid_at: row.paid_at,
+    quincena:
+      row.year != null && row.month != null && row.period != null
+        ? { year: row.year, month: row.month, period: row.period }
+        : null,
+  }));
+};
+
 /**
  * Carga compras pagadas y pagos a TC en un rango; {@link computeObligationBreakdownFromLedger}
  * reproduce la misma lógica que las agregaciones por ventana.
@@ -830,7 +853,7 @@ export async function loadCreditCardActivityLedger(
   const purchaseDays = calendarDayRange(rangeStart, rangeEnd);
   const paymentDays = wallClockDayRange(rangeStart, rangeEnd);
 
-  const [expenseRows, paymentRows] = await Promise.all([
+  const [expenseRows, payments] = await Promise.all([
     prisma.$queryRaw<
       Array<{ wallet_id: number; amount: unknown; eff: Date }>
     >`
@@ -843,16 +866,12 @@ export async function loadCreditCardActivityLedger(
         AND ${EXPENSE_EFFECTIVE_AT_SQL} <= ${purchaseDays.lte}
         AND ${ownerExpense}
     `,
-    prisma.$queryRaw<
-      Array<{ credit_card_wallet_id: number; amount: unknown; paid_at: Date }>
-    >`
-      SELECT p."credit_card_wallet_id", p."amount", p."paid_at"
-      FROM "CreditCardPayment" p
-      WHERE p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
+    loadCardPayments(
+      Prisma.sql`p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
         AND p."paid_at" >= ${paymentDays.gte}
         AND p."paid_at" <= ${paymentDays.lte}
-        AND ${ownerPayment}
-    `,
+        AND ${ownerPayment}`,
+    ),
   ]);
 
   return {
@@ -861,11 +880,7 @@ export async function loadCreditCardActivityLedger(
       amount: Number(r.amount),
       effectiveAt: r.eff,
     })),
-    payments: paymentRows.map((r) => ({
-      credit_card_wallet_id: r.credit_card_wallet_id,
-      amount: Number(r.amount),
-      paid_at: r.paid_at,
-    })),
+    payments,
   };
 }
 
@@ -915,6 +930,8 @@ export async function getStatementObligationBreakdownByWallet(
   cardIds: number[],
   window: CreditCardStatementWindow,
   ownerFilter: OwnerFilter,
+  cutoffDay: number,
+  dueDay: number,
 ): Promise<Map<number, CreditCardStatementObligationBreakdown>> {
   if (cardIds.length === 0) {
     return new Map();
@@ -922,7 +939,7 @@ export async function getStatementObligationBreakdownByWallet(
 
   const [purchases, payments] = await Promise.all([
     sumStatementPurchasesByWallet(cardIds, window, ownerFilter),
-    sumPaymentsAppliedToStatementByWallet(cardIds, window, ownerFilter),
+    sumPaymentsAppliedToStatementByWallet(cardIds, window, ownerFilter, cutoffDay, dueDay),
   ]);
 
   const result = new Map<number, CreditCardStatementObligationBreakdown>();
@@ -1000,69 +1017,32 @@ const sumCurrentCyclePurchasesByWallet = async (
   return map;
 };
 
-const sumCurrentCyclePaymentsByWallet = async (
-  cardIds: number[],
-  window: CreditCardStatementWindow,
-  ownerFilter: OwnerFilter,
-) => {
-  if (cardIds.length === 0) {
-    return new Map<number, number>();
-  }
-
-  const ownerSql = creditPaymentOwnerWhereSql(ownerFilter);
-  const days = wallClockDayRange(window.currentCycleStart, window.currentCycleEnd);
-  const rows = await prisma.$queryRaw<
-    Array<{ credit_card_wallet_id: number; total: unknown }>
-  >`
-    SELECT p."credit_card_wallet_id", COALESCE(SUM(p."amount"), 0) AS total
-    FROM "CreditCardPayment" p
-    WHERE p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
-      AND p."paid_at" >= ${days.gte}
-      AND p."paid_at" <= ${days.lte}
-      AND ${ownerSql}
-    GROUP BY p."credit_card_wallet_id"
-  `;
-
-  const map = new Map<number, number>();
-  for (const row of rows) {
-    map.set(row.credit_card_wallet_id, Number(row.total));
-  }
-  return map;
-};
-
 const sumPaymentsAppliedToStatementByWallet = async (
   cardIds: number[],
   window: CreditCardStatementWindow,
   ownerFilter: OwnerFilter,
+  cutoffDay: number,
+  dueDay: number,
 ) => {
-  if (cardIds.length === 0) {
-    return new Map<number, number>();
-  }
-
-  const ownerSql = creditPaymentOwnerWhereSql(ownerFilter);
-  const rows = await prisma.$queryRaw<
-    Array<{ credit_card_wallet_id: number; total: unknown }>
-  >`
-    SELECT p."credit_card_wallet_id", COALESCE(SUM(p."amount"), 0) AS total
-    FROM "CreditCardPayment" p
-    WHERE p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
-      AND p."paid_at" <= ${window.currentCycleEnd}
-      AND (
-        (p."paid_at" AT TIME ZONE 'UTC')::date
-          > (${window.statementEnd} AT TIME ZONE 'UTC')::date
-        OR (
-          (p."paid_at" AT TIME ZONE 'UTC')::date
-            = (${window.statementEnd} AT TIME ZONE 'UTC')::date
-          AND p."paid_at" > ${window.statementEnd}
-        )
-      )
-      AND ${ownerSql}
-    GROUP BY p."credit_card_wallet_id"
-  `;
-
   const map = new Map<number, number>();
-  for (const row of rows) {
-    map.set(row.credit_card_wallet_id, Number(row.total));
+  if (cardIds.length === 0) return map;
+
+  // Candidates by day or by quincena; `cardPaymentCoversStatement` decides.
+  const due = getCalendarFortnightRefForYmd(formatCalendarDate(window.statementDueDate));
+  const days = wallClockDayRange(window.statementEnd, window.currentCycleEnd);
+  const payments = await loadCardPayments(
+    Prisma.sql`p."credit_card_wallet_id" IN (${Prisma.join(cardIds)})
+      AND (
+        (p."paid_at" >= ${days.gte} AND p."paid_at" <= ${days.lte})
+        OR (f."year" = ${due.year} AND f."month" = ${due.month})
+      )
+      AND ${creditPaymentOwnerWhereSql(ownerFilter)}`,
+  );
+
+  for (const payment of payments) {
+    if (!cardPaymentCoversStatement(payment, window, cutoffDay, dueDay)) continue;
+    const id = payment.credit_card_wallet_id;
+    map.set(id, (map.get(id) ?? 0) + payment.amount);
   }
   return map;
 };
@@ -1073,7 +1053,6 @@ type DuePaymentsAsOfOptions = {
    * Always includes `cutoff_day` on each item.
    */
   includeZeroObligation?: boolean;
-  asOfForCard?: (card: { due_day: number; cutoff_day: number }) => Date;
   allowOutstandingBalanceFallback?: boolean;
 };
 
@@ -1106,13 +1085,10 @@ const applyCuotaDueDates = (items: DuePaymentItem[]) => {
   }
 };
 
-/**
- * Cards with statement activity and due-day matching `dueDayPredicate`, as of `asOf`.
- */
-async function getDuePaymentsWithAsOf(
+/** Cards due in a quincena, each with the statement whose due date is inside it. */
+async function getDuePaymentsForQuincena(
   ownerFilter: OwnerFilter,
-  asOf: Date,
-  dueDayPredicate: (dueDay: number) => boolean,
+  quincena: CalendarFortnightRef,
   options?: DuePaymentsAsOfOptions,
 ): Promise<DuePaymentItem[]> {
   const cards = await prisma.wallet.findMany({
@@ -1135,24 +1111,23 @@ async function getDuePaymentsWithAsOf(
     },
   });
 
-  const dueCards = cards.filter((card) => {
-    const dueDay = card.due_day!;
-    if (!dueDayPredicate(dueDay)) return false;
-    if (options?.includeZeroObligation) return true;
-    if (Number(card.amount) <= 0) return false;
-    return true;
-  });
+  const asOfByCard = new Map<number, Date>();
+  for (const card of cards) {
+    const asOf = asOfForCardInFortnight(quincena, card.cutoff_day!, card.due_day!);
+    if (asOf != null) asOfByCard.set(card.id, asOf);
+  }
+  const dueCards = cards.filter(
+    (card) =>
+      asOfByCard.has(card.id) &&
+      (options?.includeZeroObligation || Number(card.amount) > 0),
+  );
 
   if (dueCards.length === 0) return [];
 
   const groups = new Map<string, { asOf: Date; cards: typeof dueCards }>();
   for (const card of dueCards) {
-    const cardAsOf =
-      options?.asOfForCard?.({
-        due_day: card.due_day!,
-        cutoff_day: card.cutoff_day!,
-      }) ?? asOf;
-    const key = `${card.cutoff_day}-${card.due_day}-${cardAsOf.toISOString()}`;
+    const cardAsOf = asOfByCard.get(card.id)!;
+    const key = `${card.cutoff_day}-${card.due_day}`;
     const existing = groups.get(key);
     if (existing) {
       existing.cards.push(card);
@@ -1164,7 +1139,6 @@ async function getDuePaymentsWithAsOf(
   const purchaseSums = new Map<number, number>();
   const paymentSums = new Map<number, number>();
   const currentCyclePurchaseSums = new Map<number, number>();
-  const currentCyclePaymentSums = new Map<number, number>();
   const importedTotalByWallet = new Map<number, number>();
   const importedMinimumByWallet = new Map<number, number>();
   const hasAlignedImportByWallet = new Map<number, boolean>();
@@ -1219,23 +1193,23 @@ async function getDuePaymentsWithAsOf(
       }
 
       const needsCycleSums = head.due_day! < head.cutoff_day!;
-      const [purchases, payments, cyclePurchases, cyclePayments] =
+      const [purchases, payments, cyclePurchases] =
         await Promise.all([
           sumStatementPurchasesByWallet(cardIds, window, ownerFilter),
-          sumPaymentsAppliedToStatementByWallet(cardIds, window, ownerFilter),
+          sumPaymentsAppliedToStatementByWallet(
+            cardIds,
+            window,
+            ownerFilter,
+            head.cutoff_day!,
+            head.due_day!,
+          ),
           needsCycleSums
             ? sumCurrentCyclePurchasesByWallet(cardIds, window, ownerFilter)
-            : emptySums,
-          needsCycleSums
-            ? sumCurrentCyclePaymentsByWallet(cardIds, window, ownerFilter)
             : emptySums,
         ]);
 
       for (const [id, value] of cyclePurchases) {
         currentCyclePurchaseSums.set(id, value);
-      }
-      for (const [id, value] of cyclePayments) {
-        currentCyclePaymentSums.set(id, value);
       }
 
       for (const wid of cardIds) {
@@ -1294,7 +1268,7 @@ async function getDuePaymentsWithAsOf(
     const outstandingBalance = Number(card.amount);
     const window = windowByWallet.get(card.id)!;
     const cuotas = cuotasByWallet.get(card.id) ?? NO_STATEMENT_CUOTAS;
-    const asOfYmd = asOfYmdByWallet.get(card.id) ?? toDateOnlyString(asOf);
+    const asOfYmd = asOfYmdByWallet.get(card.id)!;
     // Historical fortnights pass false. Total card debt is never the corte.
     // Without a statement, ledger, or open-cycle figure, statementPayoff stays null.
     const allowOutstandingBalanceFallback =
@@ -1317,7 +1291,6 @@ async function getDuePaymentsWithAsOf(
       projectedStatementInstallmentsTotal: cuotas.projected,
       datedInstallmentsTotal: cuotas.dated,
       currentCyclePurchasesTotal: currentCyclePurchaseSums.get(card.id) ?? 0,
-      currentCyclePaymentsTotal: currentCyclePaymentSums.get(card.id) ?? 0,
       asOfYmd,
       plannedGrossAmount: null,
       allowOutstandingBalanceFallback,
@@ -1362,17 +1335,7 @@ export async function getDuePaymentsForCurrentFortnight(
   const now = new Date();
   const current = getCurrentCalendarFortnightRef(now);
   const [items, fortnightId] = await Promise.all([
-    getDuePaymentsWithAsOf(
-      ownerFilter,
-      now,
-      (dueDay) =>
-        dueDayFallsInFortnight(
-          dueDay,
-          current.year,
-          current.month,
-          current.period,
-        ),
-    ),
+    getDuePaymentsForQuincena(ownerFilter, current),
     resolveFortnightIdForDate(ownerFilter, now),
   ]);
   await applyPlannerLayerToDueItems(items, fortnightId, ownerFilter);
@@ -1385,22 +1348,6 @@ async function getDuePaymentsForPlannerMonthImpl(
   year: number,
   month: number,
 ) {
-  const asOfForVisibleDueDate = (card: {
-    due_day: number;
-    cutoff_day: number;
-  }) =>
-    plannerAsOfForCardMonth({
-      year,
-      month,
-      cutoffDay: card.cutoff_day,
-      dueDay: card.due_day,
-    });
-
-  // Fallback only; planner rows use each card's visible due date so cards with
-  // due day before cutoff stay on the statement that is actually due this month.
-  const asOfFirst = createCalendarDate(year, month, 14);
-  const lastDay = getDaysInCalendarMonth(year, month);
-  const asOfSecond = createCalendarDate(year, month, lastDay - 1);
   const allowFirstDebtFallback =
     isCalendarFortnightCurrent(year, month, 'FIRST') ||
     isCalendarFortnightNext(year, month, 'FIRST');
@@ -1409,23 +1356,19 @@ async function getDuePaymentsForPlannerMonthImpl(
     isCalendarFortnightNext(year, month, 'SECOND');
 
   const [first, second, fortnightFirst, fortnightSecond] = await Promise.all([
-    getDuePaymentsWithAsOf(
+    getDuePaymentsForQuincena(
       ownerFilter,
-      asOfFirst,
-      (dueDay) => dueDayFallsInFortnight(dueDay, year, month, 'FIRST'),
+      { year, month, period: 'FIRST' },
       {
         includeZeroObligation: true,
-        asOfForCard: asOfForVisibleDueDate,
         allowOutstandingBalanceFallback: allowFirstDebtFallback,
       },
     ),
-    getDuePaymentsWithAsOf(
+    getDuePaymentsForQuincena(
       ownerFilter,
-      asOfSecond,
-      (dueDay) => dueDayFallsInFortnight(dueDay, year, month, 'SECOND'),
+      { year, month, period: 'SECOND' },
       {
         includeZeroObligation: true,
-        asOfForCard: asOfForVisibleDueDate,
         allowOutstandingBalanceFallback: allowSecondDebtFallback,
       },
     ),
@@ -1571,7 +1514,7 @@ export async function sumPlannerCardDueForFortnight(
   return sumCardDueItems(items);
 }
 
-/** Mes completo (vista mensual en panel): 1ª + 2ª quincena sin duplicar tarjetas (cada TC cae en una sola lista). */
+/** Mes completo (vista mensual en panel): 1ª + 2ª quincena sin duplicar pagos (cada corte cae en una sola quincena; con pago el día 30 un mes puede tener dos). */
 export async function sumPlannerCardDueForMonth(
   ownerFilter: OwnerFilter,
   year: number,

@@ -575,6 +575,7 @@ export default function WalletsPageClient() {
   useLayoutEffect(() => {
     if (!ownerKey) return;
     const stored = parseStoredFilters(ownerKey) ?? {};
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- puts back the filters saved for this owner
     setTypeFilter(stored.typeFilter ?? TYPE_FILTER_ALL);
     setStatusFilter(stored.statusFilter ?? STATUS_FILTER_ALL);
     setBalanceFilter(stored.balanceFilter ?? BALANCE_FILTER_ALL);
@@ -619,12 +620,14 @@ export default function WalletsPageClient() {
 
   useEffect(() => {
     if (!isHouseContext) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the person filter is only for a house
       setAssigneeFilter(ASSIGNEE_FILTER_ALL);
     }
   }, [isHouseContext]);
 
   useEffect(() => {
     if (context?.type !== 'house') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- a personal account has no members
       setHouseMembers([]);
       return;
     }
@@ -700,6 +703,7 @@ export default function WalletsPageClient() {
     const key = walletListOwnerKey(context);
     const hit = key ? getWalletListCache(key) : null;
     if (hit) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- shows the saved list while the new one loads
       setWallets(hit);
       setLoading(false);
       void fetchWallets({ soft: true, reuse: true });
@@ -772,11 +776,8 @@ export default function WalletsPageClient() {
     [displayWallets],
   );
   const attentionItems = useMemo(() => {
-    const [year, month, day] = todayCalendarDate().split('-').map(Number);
-    return buildAttentionItems(displayWallets, {
-      day,
-      daysInMonth: new Date(Date.UTC(year, month, 0)).getUTCDate(),
-    });
+    const todayYmd = todayCalendarDate();
+    return buildAttentionItems(displayWallets, todayYmd);
   }, [displayWallets]);
   const quickActions = useWalletQuickActions({
     wallets,

@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
 }
 
-/** Corrects amount, date or note on both halves at once. */
+/** Corrects amount, date, note or wallets on both halves at once. */
 export async function PATCH(request: Request, { params }: RouteParams) {
   try {
     return await withOwnerContext(request, async (context) => {

@@ -13,6 +13,7 @@ describe.skipIf(!DB_URL)('changing the frequency of a budget (DB)', () => {
     runWithAuditActor: typeof import('@/lib/server/audit/audit-context').runWithAuditActor
     budget: typeof import('@/lib/finance/budget.service')
     periods: typeof import('@/lib/finance/budget-period.service')
+    lists: typeof import('@/lib/finance/budget-period-list.service')
     panel: typeof import('@/lib/finance/monthly-budget-panel.service')
     windows: typeof import('@/lib/finance/budget-period-windows')
     dates: typeof import('@/lib/calendar-dates')
@@ -109,7 +110,7 @@ describe.skipIf(!DB_URL)('changing the frequency of a budget (DB)', () => {
     s.panel.getMonthlyBudgetPanel(owner, 2026, month)
 
   const openEverything = async (budget: TestBudget) => {
-    await s.periods.listActivePeriods(budget.owner, new Date())
+    await s.lists.listActivePeriods(budget.owner, new Date())
     for (const month of MONTHS) await openMonth(budget, month)
   }
 
@@ -158,6 +159,7 @@ describe.skipIf(!DB_URL)('changing the frequency of a budget (DB)', () => {
       runWithAuditActor: (await import('@/lib/server/audit/audit-context')).runWithAuditActor,
       budget: await import('@/lib/finance/budget.service'),
       periods: await import('@/lib/finance/budget-period.service'),
+      lists: await import('@/lib/finance/budget-period-list.service'),
       panel: await import('@/lib/finance/monthly-budget-panel.service'),
       windows: await import('@/lib/finance/budget-period-windows'),
       dates: await import('@/lib/calendar-dates'),

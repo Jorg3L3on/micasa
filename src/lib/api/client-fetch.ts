@@ -187,13 +187,12 @@ async function requestFromApi(
       if (error.details && Array.isArray(error.details)) {
         errorDetails = error.details;
         if (errorDetails && errorDetails.length > 0) {
-          failureReason = error.details
-            .map((detail) =>
-              typeof detail === 'string'
-                ? detail
-                : (detail.message ?? 'Error en los datos enviados'),
-            )
-            .join(', ');
+          const messages = error.details.map((detail) =>
+            typeof detail === 'string'
+              ? detail
+              : (detail.message ?? 'Error en los datos enviados'),
+          );
+          failureReason = [...new Set(messages)].join(', ');
         }
       }
     } catch {

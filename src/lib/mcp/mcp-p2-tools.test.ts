@@ -27,6 +27,7 @@ const {
   createUserToHouseTransfer,
   findFortnightByCalendarPeriod,
   getReportSummary,
+  listPlanningTransactions,
   getAlerts,
   getCreditCardReconciliationReport,
   getCreditCardStatementByOwner,
@@ -57,6 +58,7 @@ const {
   createUserToHouseTransfer: vi.fn(),
   findFortnightByCalendarPeriod: vi.fn(),
   getReportSummary: vi.fn(),
+  listPlanningTransactions: vi.fn(),
   getAlerts: vi.fn(),
   getCreditCardReconciliationReport: vi.fn(),
   getCreditCardStatementByOwner: vi.fn(),
@@ -109,6 +111,10 @@ vi.mock('@/lib/finance/transfer.service', () => ({
 
 vi.mock('@/lib/finance/report-summary.service', () => ({
   getReportSummary,
+}));
+
+vi.mock('@/lib/finance/planning-transactions.service', () => ({
+  listPlanningTransactions,
 }));
 
 vi.mock('@/features/alerts/server/alerts.service', () => ({
@@ -527,6 +533,37 @@ describe('registered report tools', () => {
     expect(parseResult(result)).toMatchObject({ total_income: 1000 });
   });
 
+  it('get_period_summary: every movement of the month has its own id; expenses keep theirs', async () => {
+    getReportSummary.mockResolvedValue({});
+    findFortnightByCalendarPeriod.mockResolvedValue({ id: 1, label: 'Q' });
+    const row = { description: 'x', amount: 1, is_paid: false };
+    const movements = async (period: 'FIRST' | 'SECOND', rows: object[]) => {
+      listPlanningTransactions.mockResolvedValue(rows.map((r) => ({ ...row, ...r })));
+      const result = await invokeTool('get_period_summary', {
+        ...houseArgs,
+        year: 2026,
+        month: 7,
+        period,
+        include_movements: true,
+      });
+      return (parseResult(result).expenses as Array<{ id: unknown }>).map((r) => r.id);
+    };
+
+    // Due day 30: 30 jun and 30 jul are both in july. The number 8 is in every table.
+    const first = await movements('FIRST', [
+      { id: 8, date: '2026-07-02', planning_row_kind: 'expense' },
+      { id: 8, date: '2026-07-02', planning_row_kind: 'card_payment', is_paid: true },
+      { id: 8, date: '2026-07-02', planning_row_kind: 'loan_payment' },
+      { id: -8, date: '2026-06-30', planning_row_kind: 'card_payment', statement_due_date: '2026-06-30' },
+    ]);
+    const second = await movements('SECOND', [
+      // Shown on the day of one of its cuotas: the id is still the statement's.
+      { id: -8, date: '2026-07-18', planning_row_kind: 'card_payment', statement_due_date: '2026-07-30' },
+    ]);
+    expect(first).toEqual([8, 'card_payment:8', 'loan_payment:8', 'card:8:2026-06-30']);
+    expect(second).toEqual(['card:8:2026-07-30']);
+  });
+
   it('get_alerts delegates to alerts service', async () => {
     getAlerts.mockResolvedValue({ period: { year: 2026, month: 8, period: 'FIRST' }, alerts: [] });
 
@@ -637,10 +674,14 @@ describe('registered card reconciliation tools', () => {
     });
   });
 
-  it('get_card include installments builds MSI exposure', async () => {
+  it('get_card include installments gives the MSI balance of the Cuotas tab', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-10T18:00:00Z') });
     getCreditCardByOwner.mockResolvedValue({ id: 8, name: 'Tarjeta prueba', amount: 900 });
     getCreditCardStatementByOwner.mockResolvedValue({
       name: 'Tarjeta prueba',
+      cutoff_day: 5,
+      due_day: 25,
+      paid_statement: { statement_end: '2026-10-05', cycle_end: '2026-11-05', remaining: 200 },
       installment_active_purchases: [
         {
           id: 1,
@@ -658,12 +699,18 @@ describe('registered card reconciliation tools', () => {
       card_id: 8,
       include: ['installments'],
     });
+    vi.useRealTimers();
 
     expect(result.isError).toBeFalsy();
     expect(parseResult(result)).toMatchObject({
       installment_plans: [],
       scheduled_payments: [],
-      installment_portfolio: { item_count: 1, total_exposure: 2000 },
+      // Cuota 3 was due in september. 200 of cuota 4 is left, then 5 and 6.
+      installment_portfolio: {
+        item_count: 1,
+        total_exposure: 1200,
+        items: [{ remaining_installments: 3, remaining_amount: 1200 }],
+      },
     });
     expect(parseResult(result).statement).toBeUndefined();
   });

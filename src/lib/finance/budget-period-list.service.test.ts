@@ -6,11 +6,11 @@ import {
 } from '@/lib/calendar-dates';
 import {
   generatePeriodsForMonth,
-  listActivePeriods,
   listBudgetPeriodExpensesByAllocation,
-  listHistoryPeriods,
   refreshFuturePeriodSnapshots,
 } from './budget-period.service';
+import { listActivePeriods } from './budget-period-list.service';
+import { listHistoryPeriods } from './budget-history.service';
 
 const mocks = vi.hoisted(() => ({
   budgetFindMany: vi.fn(),
@@ -71,6 +71,8 @@ vi.mock('@/lib/finance/budget-period-spend', async (importOriginal) => {
   return {
     ...actual,
     computePeriodSpendByAllocations: mocks.computePeriodSpendByAllocations,
+    computePeriodSpendsByAllocations: (_db: unknown, requests: unknown[]) =>
+      Promise.all(requests.map(() => mocks.computePeriodSpendByAllocations())),
   };
 });
 
@@ -171,7 +173,7 @@ describe('listActivePeriods', () => {
     const rows = await listActivePeriods(ownerFilter, asOf);
 
     expect(mocks.adjustmentFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { ...ownerFilter, year: 2026, month: 6, period: 'FIRST' } }),
+      expect.objectContaining({ where: { ...ownerFilter, budget_id: { in: [10] } } }),
     );
     expect(rows[0]).toMatchObject({
       allocated_amount: 0,
@@ -368,7 +370,7 @@ describe('refreshFuturePeriodSnapshots', () => {
         budget_id: 10,
         end_date: { gte: startOfCalendarDay(todayCalendarDate(asOf)) },
       },
-      select: { id: true },
+      select: { id: true, start_date: true, end_date: true },
     });
   });
 });

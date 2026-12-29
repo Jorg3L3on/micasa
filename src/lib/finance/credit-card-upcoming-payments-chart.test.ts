@@ -198,7 +198,7 @@ describe('a statement that is already paid', () => {
     dueDay: 21,
     fromMonthKey: '2026-12',
   };
-  const settledStatement = { statement_end: '2026-12-06', cycle_end: '2027-01-06' };
+  const paidStatement = { statement_end: '2026-12-06', cycle_end: '2027-01-06', remaining: 0 };
 
   it('asks for the cuotas of a statement that is still owed', () => {
     const [december] = buildUpcomingCreditCardPaymentsChart(input);
@@ -207,18 +207,32 @@ describe('a statement that is already paid', () => {
   });
 
   it('stops asking for them once it is paid, and keeps the next ones', () => {
-    const [december, january] = buildUpcomingCreditCardPaymentsChart({ ...input, settledStatement });
+    const [december, january] = buildUpcomingCreditCardPaymentsChart({ ...input, paidStatement });
     expect(december).toMatchObject({ monthKey: '2026-12', paid: 540, pending: 0 });
     expect(january).toMatchObject({ monthKey: '2027-01', msi: 450, plans: 60, pending: 510 });
-    const rows = buildUpcomingCreditCardPaymentSources({ ...input, settledStatement });
+    const rows = buildUpcomingCreditCardPaymentSources({ ...input, paidStatement });
     expect(rows.every((row) => row.monthKey > '2026-12')).toBe(true);
     expect(rows[0]?.subtitle).toBe('MSI · cuota 4 de 9');
+  });
+
+  it('lowers them, earliest first, when the statement is paid in part', () => {
+    // 600 of cuotas, 200 still owed: the payment covered 60 and 340 of the 450 + 90 of the 21st.
+    const partly = { ...input, paidStatement: { ...paidStatement, remaining: 200 } };
+    const [december, january] = buildUpcomingCreditCardPaymentsChart(partly);
+    expect(december).toMatchObject({ plans: 0, pending: 200 });
+    expect(january).toMatchObject({ msi: 450, plans: 60 });
+    expect(sumUpcomingMsi(partly)).toBe(2700 + december!.msi);
+  });
+
+  it('keeps them whole while the statement still asks for more than its cuotas', () => {
+    const partly = { ...input, paidStatement: { ...paidStatement, remaining: 900 } };
+    expect(buildUpcomingCreditCardPaymentsChart(partly)[0]).toMatchObject({ pending: 600 });
   });
 
   it('gives the balance a meses that the list adds up to', () => {
     // Cuotas 3 to 9, then 4 to 9 once december is paid.
     expect(sumUpcomingMsi(input)).toBe(3150);
-    expect(sumUpcomingMsi({ ...input, settledStatement })).toBe(2700);
+    expect(sumUpcomingMsi({ ...input, paidStatement })).toBe(2700);
   });
 
   it('puts a cuota in the month it is paid when the due day comes before the cutoff', () => {

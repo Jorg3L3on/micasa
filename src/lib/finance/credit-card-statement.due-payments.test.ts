@@ -99,7 +99,7 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     ]);
     queryRaw
       .mockResolvedValueOnce([{ wallet_id: 7, total: 500 }])
-      .mockResolvedValueOnce([{ credit_card_wallet_id: 7, total: 100 }]);
+      .mockResolvedValueOnce([{ credit_card_wallet_id: 7, amount: 100, paid_at: new Date('2026-03-18T12:00:00Z') }]);
 
     const result = await getDuePaymentsForCurrentFortnight(userOwner);
 
@@ -129,7 +129,7 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     ]);
     queryRaw
       .mockResolvedValueOnce([{ wallet_id: 1, total: 500 }])
-      .mockResolvedValueOnce([{ credit_card_wallet_id: 1, total: 100 }]);
+      .mockResolvedValueOnce([{ credit_card_wallet_id: 1, amount: 100, paid_at: new Date('2026-03-18T12:00:00Z') }]);
 
     const result = await getDuePaymentsForCurrentFortnight(userOwner);
 
@@ -163,8 +163,8 @@ describe('getDuePaymentsForCurrentFortnight', () => {
         { wallet_id: 2, total: 200 },
       ])
       .mockResolvedValueOnce([
-        { credit_card_wallet_id: 1, total: 50 },
-        { credit_card_wallet_id: 2, total: 0 },
+        { credit_card_wallet_id: 1, amount: 50, paid_at: new Date('2026-03-18T12:00:00Z') },
+        { credit_card_wallet_id: 2, amount: 0, paid_at: new Date('2026-03-18T12:00:00Z') },
       ]);
 
     const result = await getDuePaymentsForCurrentFortnight(userOwner);
@@ -221,7 +221,6 @@ describe('getDuePaymentsForCurrentFortnight', () => {
       },
     ]);
     queryRaw
-      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -302,7 +301,7 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     ]);
     queryRaw
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ credit_card_wallet_id: 26, total: 2500 }])
+      .mockResolvedValueOnce([{ credit_card_wallet_id: 26, amount: 2500, paid_at: new Date('2026-06-10T12:00:00Z') }])
       .mockResolvedValueOnce([]);
     findManyStatementImports.mockResolvedValue([
       {
@@ -349,7 +348,6 @@ describe('getDuePaymentsForCurrentFortnight', () => {
     ]);
     // Statement purchase/payment aggregates (no statement credit for late pay).
     queryRaw
-      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])

@@ -360,7 +360,8 @@ export async function updateBudget(
       ownerFilter,
       { recurrent },
     );
-  } else {
+  } else if (budget.active || budget.recurrent) {
+    // A cancelled one-time budget keeps the amounts it had.
     await refreshFuturePeriodSnapshots(budgetId);
   }
 
@@ -447,6 +448,10 @@ export async function setBudgetActive(
     );
   }
 
+  // A one-time budget edited while cancelled kept its old amounts until now,
+  // also when that edit made it repeat.
+  await refreshFuturePeriodSnapshots(budgetId);
+
   return updatedActive;
 }
 
@@ -481,7 +486,7 @@ export async function updateBudgetAllocations(
     });
     return tx.budget.findUnique({ where: { id: budgetId } });
   });
-  await refreshFuturePeriodSnapshots(budgetId);
+  if (budget.active || budget.recurrent) await refreshFuturePeriodSnapshots(budgetId);
   return updated;
 }
 

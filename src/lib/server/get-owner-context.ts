@@ -97,7 +97,7 @@ export async function getOwnerContext(
     if (Number.isNaN(ownerId)) {
       return {
         error: NextResponse.json(
-          { error: 'ownerId inválido' },
+          { error: 'Casa inválida' },
           { status: 400 },
         ),
       };
@@ -110,7 +110,7 @@ export async function getOwnerContext(
     });
     if (!membership) {
       return {
-        error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
+        error: NextResponse.json({ error: 'No tienes acceso a esta casa' }, { status: 403 }),
       };
     }
     const role: OwnerContextRole =
@@ -129,7 +129,7 @@ export async function getOwnerContext(
   if (Number.isNaN(ownerId)) ownerId = userId;
   if (ownerId !== userId) {
     return {
-      error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
+      error: NextResponse.json({ error: 'No tienes acceso a esta cuenta' }, { status: 403 }),
     };
   }
   const role: OwnerContextRole = 'owner';

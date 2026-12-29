@@ -118,6 +118,7 @@ const db = vi.hoisted(() => {
     },
     expense: {
       create: vi.fn(async ({ data }: { data: Row }) => insert('expense', data)),
+      findMany: vi.fn(async () => table('expense')),
     },
     creditCardPayment: {
       create: vi.fn(async ({ data }: { data: Row }) => {
@@ -179,6 +180,9 @@ const db = vi.hoisted(() => {
       }),
     },
     creditCardPaymentPlan: {
+      findFirst: vi.fn(async ({ where }: { where: Where }) =>
+        table('paymentPlan').find((p) => matches(p, where)) ?? null,
+      ),
       upsert: vi.fn(
         async ({
           where,
@@ -526,6 +530,29 @@ describe('upsert_installment_plan', () => {
       [5, 'SCHEDULED', '2027-01-05', 1000],
       [6, 'SCHEDULED', '2027-02-05', 1000],
     ]);
+  });
+
+  it('warns when the purchase is already registered cuota by cuota, and keeps both', async () => {
+    db.table('expense').push({
+      id: 1,
+      wallet_id: CARD_ID,
+      description: 'Lap 1 de 6',
+      amount: 1000,
+      created_at: new Date('2026-10-05T12:00:00Z'),
+      credit_installment_current: 1,
+      credit_installment_total: 6,
+    });
+    const { body } = await call('upsert_installment_plan', {
+      card_id: CARD_ID,
+      name: 'Laptop',
+      installment_amount: 1000,
+      total_installments: 6,
+      next_due_date: '2026-11-05',
+      already_in_balance: true,
+    });
+    expect(body.warning).toContain('Lap 1 de 6');
+    expect(db.table('installmentPlan')).toHaveLength(1);
+    expect(db.table('expense')).toHaveLength(1);
   });
 
   it('already_in_balance creates the plan without changing the debt', async () => {

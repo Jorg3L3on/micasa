@@ -6,12 +6,13 @@ import {
   unionPaidAtRangeFromFortnights,
 } from '@/lib/finance/planning-credit-card-payments';
 import { sumPlannerCardDueForPeriodScope } from '@/lib/finance/credit-card-statement.service';
+import { effectiveIncomeAcrossFortnights } from '@/lib/finance/monthly-chart-income';
 import { mergePlanningCardTotalsIntoExpenseSummary } from '@/lib/finance/planning-period-card-totals';
 import { partitionLoanPaymentsForPlanningTotals } from '@/lib/finance/planning-period-loan-totals';
 import { aggregateLoanPaymentsForFortnights } from '@/lib/finance/loan.service';
 import { summarizeOverdueLoans } from '@/lib/finance/lender-alert-copy';
 import * as alertsQueries from './alerts.queries';
-import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
+import { dueYmdInFortnight, getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar';
 import type {
   AlertsResponse,
   FinanceAlert,
@@ -85,7 +86,9 @@ const buildAlerts = (input: {
       const fort = e.fortnight;
       const dueDay = e.due_day ?? null;
       if (!dueDay || !fort) return null;
-      const dueYmd = `${fort.year}-${String(fort.month).padStart(2, '0')}-${String(Math.min(dueDay, 28)).padStart(2, '0')}`;
+      // As in the Panel: a day outside the expense's quincena is no date, so it is never late.
+      const dueYmd = dueYmdInFortnight(dueDay, fort.year, fort.month, fort.period);
+      if (!dueYmd) return null;
       return {
         amount: Number(e.amount),
         is_paid: e.is_paid,
@@ -238,11 +241,7 @@ export const getAlerts = async (
       aggregateLoanPaymentsForFortnights(ownerFilter, fortnightsCurrent),
     ]);
 
-  const overrideIncome = incomeCurrent.find((i) => i.source === '__OVERRIDE__');
-  const regularIncome = incomeCurrent.filter((i) => i.source !== '__OVERRIDE__');
-  const totalIncomeCurrent = overrideIncome
-    ? Number(overrideIncome.amount)
-    : regularIncome.reduce((s, i) => s + Number(i.amount), 0);
+  const totalIncomeCurrent = effectiveIncomeAcrossFortnights(incomeCurrent);
 
   const baseExpenseCurrent = expenses.reduce(
     (s, e) => s + Number(e.amount),

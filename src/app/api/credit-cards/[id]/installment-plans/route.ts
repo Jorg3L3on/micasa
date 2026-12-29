@@ -24,7 +24,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       const walletId = await parseWalletId(params);
       if (walletId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -39,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     console.error('Error listing installment plans:', error);
     return NextResponse.json(
-      { error: 'Failed to list installment plans' },
+      { error: 'No se pudieron cargar los planes a meses' },
       { status: 500 },
     );
   }
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const walletId = await parseWalletId(params);
       if (walletId == null) {
         return NextResponse.json(
-          { error: 'Valid id parameter is required' },
+          { error: 'ID inválido' },
           { status: 400 },
         );
       }
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Validation error', details: error.issues },
+        { error: 'Error de validación', details: error.issues },
         { status: 400 },
       );
     }
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     console.error('Error creating installment plan:', error);
     return NextResponse.json(
-      { error: 'Failed to create installment plan' },
+      { error: 'No se pudo crear el plan a meses' },
       { status: 500 },
     );
   }

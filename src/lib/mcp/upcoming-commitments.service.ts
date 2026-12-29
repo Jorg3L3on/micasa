@@ -8,7 +8,10 @@ import {
   dueItemToPeriodObligation,
   type CardPeriodObligationConfidence,
 } from '@/lib/finance/card-period-obligation';
-import { splitAggregatedDueAndInstallment } from '@/lib/finance/credit-card-msi-period-due';
+import {
+  roundMoney,
+  splitAggregatedDueAndInstallment,
+} from '@/lib/finance/credit-card-msi-period-due';
 import { getEffectiveCardPaymentAmount } from '@/lib/finance/credit-card-payment-plan.utils';
 import { listInstallmentPlanPaymentsForPlannerMonth } from '@/lib/finance/credit-card-installment-plan.service';
 import type { PlannerInstallmentPlanPaymentItem } from '@/lib/finance/credit-card-installment-plan.service';
@@ -21,15 +24,24 @@ import {
   defaultLiquidityUntilFromAsOf,
   getLiquidityProjection,
 } from '@/lib/finance/liquidity-projection.service';
-import { listLoanPaymentsDueInPlannerMonth } from '@/lib/finance/loan.service';
+import {
+  listLoanPaymentsDueInMonth,
+  listLoanPaymentsForPlannerMonth,
+} from '@/lib/finance/loan.service';
+import {
+  resolveCreditCardStatementWindow,
+  type CreditCardStatementWindow,
+} from '@/lib/finance/card-statement-obligation';
 import { groupDuePaymentsByLender } from '@/lib/finance/lender-payment-window';
 import {
   getCalendarFortnightRefForYmd,
   getCurrentCalendarFortnightRef,
   getNextCalendarFortnight,
+  shiftCalendarMonth,
 } from '@/lib/fortnight-calendar';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 import type { DuePaymentItem } from '@/types/catalog';
+import type { LoanDuePaymentItem } from '@/types/loans';
 
 export type UpcomingCommitmentItem = {
   date: string;
@@ -38,6 +50,8 @@ export type UpcomingCommitmentItem = {
   /** Null when the period payment is unknown. Not the same as 0. */
   amount: number | null;
   is_paid: boolean;
+  /** A loan cuota that was due before today. `date` is still its own due date. */
+  overdue?: boolean;
   source_id: number;
   wallet_or_loan: string;
   confidence?: CardPeriodObligationConfidence;
@@ -65,8 +79,9 @@ export type ListUpcomingCommitmentsInput = {
 const cardDueKey = (walletId: number, dueDateYmd: string): string =>
   `${walletId}:${dueDateYmd}`;
 
+/** The name tells a wallet loan from a payroll one of the same lender and day. */
 const itemDedupeKey = (item: UpcomingCommitmentItem): string =>
-  `${item.type}:${item.source_id}:${item.date}`;
+  `${item.type}:${item.source_id}:${item.date}:${item.name}`;
 
 const isUnpaidCardPlannerRow = (item: DuePaymentItem): boolean => {
   if (item.plannerStatus === 'pagado' || item.plannerStatus === 'sin_cargo') {
@@ -86,9 +101,116 @@ const sumMsiByWalletDate = (
   return totals;
 };
 
-/** Day of the row, inside its month: 30 jun is already the first quincena of july. */
-const commitmentDate = (payment: DuePaymentItem, monthPrefix: string): string =>
-  payment.visibleDueDate?.startsWith(monthPrefix)
+/** What the Panel asks for this card, after payments and the planned amount. */
+const askedByPanel = (item: DuePaymentItem): number =>
+  isUnpaidCardPlannerRow(item) ? getEffectiveCardPaymentAmount(item) : 0;
+
+/**
+ * Panel rows that can have a day in this civil month: its two quincenas and the 1ª of
+ * the next month, which starts on this month's last day.
+ */
+const listCardDuesAroundMonth = async (
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<DuePaymentItem[]> => {
+  const next = shiftCalendarMonth(year, month, 1);
+  const [current, following] = await Promise.all([
+    getDuePaymentsForPlannerMonth(ownerFilter, year, month),
+    getDuePaymentsForPlannerMonth(ownerFilter, next.year, next.month),
+  ]);
+  return [...current.first, ...current.second, ...following.first];
+};
+
+/** The statement that bills a plan cuota: it closed before the cuota is due. */
+const statementOfCuota = (dueDate: string, card: DuePaymentItem) =>
+  resolveCreditCardStatementWindow(
+    parseCalendarDate(addCalendarDays(dueDate, -1)),
+    card.cutoff_day,
+    card.dueDay,
+  );
+
+/**
+ * Plan cuotas of a month with what is still owed of each one. A partial payment,
+ * a smaller planned amount or a declared $0 lowers the statement in the Panel;
+ * the cuotas inside it never add up to more than that, earliest covered first.
+ */
+const listPendingPlanPayments = async (
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<PlannerInstallmentPlanPaymentItem[]> => {
+  const [rows, cardDue] = await Promise.all([
+    listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
+    listCardDuesAroundMonth(ownerFilter, year, month),
+  ]);
+  const cards = new Map(cardDue.map((item) => [item.walletId, item]));
+
+  const result: PlannerInstallmentPlanPaymentItem[] = [];
+  const coveredByStatement = new Map<string, Map<number, number>>();
+  for (const row of rows) {
+    const card = cards.get(row.walletId);
+    if (!card?.cutoff_day || !card.dueDay) {
+      result.push(row);
+      continue;
+    }
+    const window = statementOfCuota(row.dueDate, card);
+    const statementEnd = formatCalendarDate(window.statementEnd);
+    const key = `${row.walletId}:${statementEnd}`;
+    let covered = coveredByStatement.get(key);
+    if (!covered) {
+      covered = await coveredPlanPayments(ownerFilter, row.walletId, window);
+      coveredByStatement.set(key, covered);
+    }
+    const amount = roundMoney(row.amount - (covered.get(row.id) ?? 0));
+    if (amount > 0) result.push({ ...row, amount });
+  }
+  return result;
+};
+
+/** How much of each pending plan cuota of a statement is no longer asked for, by cuota id. */
+const coveredPlanPayments = async (
+  ownerFilter: OwnerFilter,
+  walletId: number,
+  window: CreditCardStatementWindow,
+): Promise<Map<number, number>> => {
+  const covered = new Map<number, number>();
+  const statementDue = formatCalendarDate(window.statementDueDate);
+  const planner = getCalendarFortnightRefForYmd(statementDue);
+  const due = await getDuePaymentsForPlannerMonth(ownerFilter, planner.year, planner.month);
+  const card = [...due.first, ...due.second].find(
+    (item) => item.walletId === walletId && item.statementDueDate === statementDue,
+  );
+  if (!card || card.installmentPlanDue == null) return covered;
+  if ((card.periodObligation ?? dueItemToPeriodObligation(card)).confidence === 'missing') {
+    return covered;
+  }
+  let left = roundMoney(card.installmentPlanDue - askedByPanel(card));
+  if (left <= 0) return covered;
+
+  const from = formatCalendarDate(window.statementEnd);
+  const to = formatCalendarDate(window.currentCycleEnd);
+  const months = await Promise.all(
+    monthsInRange(from, to).map(({ year, month }) =>
+      listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
+    ),
+  );
+  const cuotas = months
+    .flat()
+    .filter((row) => row.walletId === walletId && row.dueDate > from && row.dueDate <= to)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id);
+  for (const cuota of cuotas) {
+    if (left <= 0) break;
+    const part = Math.min(cuota.amount, left);
+    covered.set(cuota.id, part);
+    left = roundMoney(left - part);
+  }
+  return covered;
+};
+
+/** Day of the row, inside the month its statement is due, so it is in one month only. */
+const commitmentDate = (payment: DuePaymentItem): string =>
+  payment.visibleDueDate?.startsWith(payment.statementDueDate.slice(0, 7))
     ? payment.visibleDueDate
     : payment.statementDueDate;
 
@@ -182,14 +304,14 @@ const collectPlannerSuppressedRevolvingKeysForMonth = async (
 ): Promise<Set<string>> => {
   const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
   const [cardDue, planPayments] = await Promise.all([
-    getDuePaymentsForPlannerMonth(ownerFilter, year, month),
-    listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
+    listCardDuesAroundMonth(ownerFilter, year, month),
+    listPendingPlanPayments(ownerFilter, year, month),
   ]);
   const msiByWalletDate = sumMsiByWalletDate(planPayments);
   const suppressed = new Set<string>();
 
-  for (const payment of [...cardDue.first, ...cardDue.second]) {
-    const date = commitmentDate(payment, monthPrefix);
+  for (const payment of cardDue) {
+    const date = commitmentDate(payment);
     if (!date.startsWith(monthPrefix)) continue;
 
     const msiOnDate =
@@ -229,6 +351,11 @@ const collectProjectedRevolvingFromLiquidity = async (
       ? parseCalendarDate(fromYmd)
       : parseCalendarDate(today);
 
+  // A range that already ended has nothing to project.
+  if (compareUtcDateOnly(projectionTo, formatCalendarDate(asOf)) < 0) {
+    return [];
+  }
+
   const projection = await getLiquidityProjection({
     ownerFilter,
     asOf,
@@ -237,6 +364,8 @@ const collectProjectedRevolvingFromLiquidity = async (
     includeExpenseTemplates: false,
   });
 
+  const isResolvedByPlanner = (ymd: string): boolean =>
+    plannerWindowMonthKeys.has(monthKeyFromYmd(ymd));
   const items: UpcomingCommitmentItem[] = [];
 
   for (const milestone of projection.milestones) {
@@ -247,9 +376,7 @@ const collectProjectedRevolvingFromLiquidity = async (
       continue;
     }
 
-    if (plannerWindowMonthKeys.has(monthKeyFromYmd(milestone.due_date))) {
-      continue;
-    }
+    if (isResolvedByPlanner(milestone.due_date)) continue;
 
     for (const obligation of milestone.obligations) {
       if (obligation.source !== 'credit_card_statement') continue;
@@ -287,7 +414,7 @@ const collectProjectedRevolvingFromLiquidity = async (
     ) {
       continue;
     }
-    if (plannerWindowMonthKeys.has(monthKeyFromYmd(date))) continue;
+    if (isResolvedByPlanner(date)) continue;
     const key = cardDueKey(card.wallet_id, date);
     if (existingRevolvingKeys.has(key)) continue;
     items.push({
@@ -305,8 +432,51 @@ const collectProjectedRevolvingFromLiquidity = async (
   return items;
 };
 
+/** One row per lender, payment source and day, so a range never brings a cuota of another day. */
+const loanCommitments = (
+  payments: LoanDuePaymentItem[],
+  overdue = false,
+): UpcomingCommitmentItem[] => {
+  const byDay = new Map<string, LoanDuePaymentItem[]>();
+  for (const payment of payments) {
+    byDay.set(payment.dueDate, [...(byDay.get(payment.dueDate) ?? []), payment]);
+  }
+  return [...byDay.values()].flatMap(groupDuePaymentsByLender).map((group) => ({
+    date: group.dueDate,
+    type: 'loan',
+    name:
+      group.paymentSource === 'PAYROLL_DEDUCTION'
+        ? `Nómina · ${group.lenderName}`
+        : `Pagar a ${group.lenderName}`,
+    amount: group.amount,
+    is_paid: false,
+    ...(overdue ? { overdue: true } : {}),
+    source_id: group.lenderId ?? group.itemIds[0] ?? 0,
+    wallet_or_loan: group.lenderName,
+  }));
+};
+
+/** Late cuotas the user pays themself. Payroll ones stay on their day, as in the Panel. */
+const isOverdueLoan = (payment: LoanDuePaymentItem): boolean =>
+  payment.status === 'SCHEDULED' &&
+  payment.paymentSource === 'WALLET' &&
+  payment.dueDate < todayCalendarDate();
+
+/** The late cuotas the Panel asks for now, each day in its own row. */
+const listOverdueLoanCommitments = async (
+  ownerFilter: OwnerFilter,
+): Promise<UpcomingCommitmentItem[]> => {
+  const current = getCalendarFortnightRefForYmd(todayCalendarDate());
+  const { first, second } = await listLoanPaymentsForPlannerMonth(
+    ownerFilter,
+    current.year,
+    current.month,
+  );
+  return loanCommitments([...first, ...second].filter(isOverdueLoan), true);
+};
+
 /**
- * Unified upcoming commitments for a planner month.
+ * Unified upcoming commitments for a civil month: each one in the month of its day.
  *
  * Per card/date: sum(MSI plan cuotas in month) + leftover revolving (resto al
  * corte). Never drop MSI because a leftover revolving row exists; never stack
@@ -316,13 +486,17 @@ export async function listUpcomingCommitmentsForMonth(
   ownerFilter: OwnerFilter,
   year: number,
   month: number,
+  options: {
+    /** The range list adds late loans on its own, once. */
+    skipOverdueLoans?: boolean;
+  } = {},
 ): Promise<UpcomingCommitmentsResult> {
   const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
 
   const [cardDue, planPayments, loanPayments] = await Promise.all([
-    getDuePaymentsForPlannerMonth(ownerFilter, year, month),
-    listInstallmentPlanPaymentsForPlannerMonth(ownerFilter, year, month),
-    listLoanPaymentsDueInPlannerMonth(ownerFilter, year, month),
+    listCardDuesAroundMonth(ownerFilter, year, month),
+    listPendingPlanPayments(ownerFilter, year, month),
+    listLoanPaymentsDueInMonth(ownerFilter, year, month),
   ]);
 
   const msiByWalletDate = sumMsiByWalletDate(planPayments);
@@ -340,8 +514,8 @@ export async function listUpcomingCommitmentsForMonth(
     });
   }
 
-  for (const payment of [...cardDue.first, ...cardDue.second]) {
-    const date = commitmentDate(payment, monthPrefix);
+  for (const payment of cardDue) {
+    const date = commitmentDate(payment);
     if (!date.startsWith(monthPrefix)) continue;
 
     const obligation =
@@ -378,24 +552,14 @@ export async function listUpcomingCommitmentsForMonth(
     });
   }
 
-  for (const group of groupDuePaymentsByLender(
-    [...loanPayments.first, ...loanPayments.second].filter(
-      (payment) => payment.status === 'SCHEDULED',
+  items.push(
+    ...loanCommitments(
+      loanPayments.filter(
+        (payment) =>
+          payment.status === 'SCHEDULED' && !(options.skipOverdueLoans && isOverdueLoan(payment)),
+      ),
     ),
-  )) {
-    items.push({
-      date: group.dueDate,
-      type: 'loan',
-      name:
-        group.paymentSource === 'PAYROLL_DEDUCTION'
-          ? `Nómina · ${group.lenderName}`
-          : `Pagar a ${group.lenderName}`,
-      amount: group.amount,
-      is_paid: false,
-      source_id: group.lenderId ?? group.itemIds[0] ?? 0,
-      wallet_or_loan: group.lenderName,
-    });
-  }
+  );
 
   items.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -419,7 +583,12 @@ export async function listUpcomingCommitments(
   input: ListUpcomingCommitmentsInput,
 ): Promise<UpcomingCommitmentsResult> {
   const range = resolveQueryRange(input);
-  const months = monthsInRange(range.from, range.to);
+  // The last day of a month is in the first quincena of the next one.
+  const lastPlanner = getCalendarFortnightRefForYmd(range.to);
+  const months = monthsInRange(
+    range.from,
+    `${lastPlanner.year}-${String(lastPlanner.month).padStart(2, '0')}-01`,
+  );
 
   const itemMap = new Map<string, UpcomingCommitmentItem>();
   const msiByWalletDate = new Map<string, number>();
@@ -429,7 +598,7 @@ export async function listUpcomingCommitments(
 
   for (const { year, month } of months) {
     const [planPayments, suppressedForMonth] = await Promise.all([
-      listInstallmentPlanPaymentsForPlannerMonth(input.ownerFilter, year, month),
+      listPendingPlanPayments(input.ownerFilter, year, month),
       collectPlannerSuppressedRevolvingKeysForMonth(
         input.ownerFilter,
         year,
@@ -447,6 +616,7 @@ export async function listUpcomingCommitments(
       input.ownerFilter,
       year,
       month,
+      { skipOverdueLoans: true },
     );
 
     for (const item of monthResult.items) {
@@ -479,6 +649,16 @@ export async function listUpcomingCommitments(
   let items = [...itemMap.values()];
   if (input.period) {
     items = items.filter((item) => matchesPeriodFilter(item.date, input.period!));
+  }
+
+  // Late loans are owed now, whatever their date: like the Panel, today's quincena has them.
+  const today = todayCalendarDate();
+  if (
+    range.from <= today &&
+    today <= range.to &&
+    (!input.period || matchesPeriodFilter(today, input.period))
+  ) {
+    items.push(...(await listOverdueLoanCommitments(input.ownerFilter)));
   }
 
   items.sort((a, b) => a.date.localeCompare(b.date));

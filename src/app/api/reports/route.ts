@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
           const n = parseInt(windowMonthsRaw, 10);
           if (!Number.isFinite(n) || n < 1 || n > 120) {
             return NextResponse.json(
-              { error: 'windowMonths must be between 1 and 120' },
+              { error: 'El periodo debe ser de 1 a 120 meses' },
               { status: 400 },
             );
           }
@@ -132,7 +132,7 @@ export async function GET(request: NextRequest) {
           const n = parseInt(windowMonthsRaw, 10);
           if (!Number.isFinite(n) || n < 1 || n > 120) {
             return NextResponse.json(
-              { error: 'windowMonths must be between 1 and 120' },
+              { error: 'El periodo debe ser de 1 a 120 meses' },
               { status: 400 },
             );
           }
@@ -185,7 +185,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'Invalid report type. Use ?type=summary, ?type=by-category, or ?type=by-payment-method. For by-category / by-payment-method, optional ?windowMonths=1-120 (rolling calendar months) when month/year/period are omitted. For by-category, optional ?planningCashFlow=true (same expense scope as planning KPIs).',
+            'Tipo de reporte inválido',
         },
         { status: 400 },
       );
@@ -193,7 +193,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error generating report:', error);
     return NextResponse.json(
-      { error: 'Failed to generate report' },
+      { error: 'No se pudo generar el reporte' },
       { status: 500 },
     );
   }

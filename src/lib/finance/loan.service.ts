@@ -33,6 +33,7 @@ import { resolvePaymentCategoryId } from '@/lib/finance/payment-category';
 import { resolveOrCreateFortnight } from '@/lib/fortnights';
 import {
   getCalendarFortnightRefForYmd,
+  getDaysInCalendarMonth,
   getFortnightYmdBounds,
   ymdFallsInFortnight,
 } from '@/lib/fortnight-calendar';
@@ -958,6 +959,21 @@ export async function listLoanPaymentsDueInPlannerMonth(
   };
 }
 
+/** Loan payments due on a day of this civil month, its last day included. */
+export function listLoanPaymentsDueInMonth(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<LoanDuePaymentItem[]> {
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  return queryPlannerLoanPayments(ownerFilter, {
+    due_date: {
+      gte: parseDateOnly(`${monthKey}-01`),
+      lte: parseDateOnly(`${monthKey}-${getDaysInCalendarMonth(year, month)}`),
+    },
+  });
+}
+
 async function listLoanPaymentsForPlannerMonthImpl(
   ownerFilter: OwnerFilter,
   year: number,
@@ -1025,25 +1041,13 @@ export function listLoanPaymentsForPlannerMonth(
   );
 }
 
-/** Scheduled loan installments for planner totals (wallet → gasto; nómina → deducción). */
-export async function sumPlannerLoanDueForFortnight(
-  ownerFilter: OwnerFilter,
-  year: number,
-  month: number,
-  period: 'FIRST' | 'SECOND',
-): Promise<{
+type PlannerLoanDueSum = {
   wallet: { total: number; count: number };
   payroll: { total: number; count: number };
-}> {
-  const { first, second } = await listLoanPaymentsForPlannerMonth(
-    ownerFilter,
-    year,
-    month,
-  );
-  const items = (period === 'FIRST' ? first : second).filter(
-    (payment) => payment.status === 'SCHEDULED',
-  );
+};
 
+const sumLoanDueItems = (payments: LoanDuePaymentItem[]): PlannerLoanDueSum => {
+  const items = payments.filter((payment) => payment.status === 'SCHEDULED');
   const wallet = items.filter((payment) => payment.paymentSource === 'WALLET');
   const payroll = items.filter(
     (payment) => payment.paymentSource === 'PAYROLL_DEDUCTION',
@@ -1057,6 +1061,42 @@ export async function sumPlannerLoanDueForFortnight(
     payroll: {
       total: payroll.reduce((sum, payment) => sum + payment.amount, 0),
       count: groupDuePaymentsByLender(payroll).length,
+    },
+  };
+};
+
+/** Scheduled loan installments for planner totals (wallet → gasto; nómina → deducción). */
+export async function sumPlannerLoanDueForFortnight(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+  period: 'FIRST' | 'SECOND',
+): Promise<PlannerLoanDueSum> {
+  const { first, second } = await listLoanPaymentsForPlannerMonth(
+    ownerFilter,
+    year,
+    month,
+  );
+  return sumLoanDueItems(period === 'FIRST' ? first : second);
+}
+
+/** The month's two quincenas added up; a lender due in both counts twice, as in each quincena. */
+export async function sumPlannerLoanDueForMonth(
+  ownerFilter: OwnerFilter,
+  year: number,
+  month: number,
+): Promise<PlannerLoanDueSum> {
+  const planner = await listLoanPaymentsForPlannerMonth(ownerFilter, year, month);
+  const first = sumLoanDueItems(planner.first);
+  const second = sumLoanDueItems(planner.second);
+  return {
+    wallet: {
+      total: first.wallet.total + second.wallet.total,
+      count: first.wallet.count + second.wallet.count,
+    },
+    payroll: {
+      total: first.payroll.total + second.payroll.total,
+      count: first.payroll.count + second.payroll.count,
     },
   };
 }

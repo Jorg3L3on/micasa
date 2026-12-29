@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching recent expenses:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch recent expenses' },
+      { error: 'No se pudieron cargar los gastos recientes' },
       { status: 500 },
     );
   }

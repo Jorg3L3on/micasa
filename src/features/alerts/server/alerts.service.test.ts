@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnerFilter } from '@/lib/server/get-owner-context';
 
 const mockQueries = vi.hoisted(() => ({
@@ -96,7 +96,7 @@ describe('getAlerts', () => {
         amount: 800,
         is_paid: false,
         due_day: null,
-        fortnight: { month: 6, year: 2026 },
+        fortnight: { month: 6, year: 2026, period: 'FIRST' },
       },
     ]);
     mockQueries.fetchIncomeCurrent.mockResolvedValue([
@@ -112,6 +112,52 @@ describe('getAlerts', () => {
     });
 
     expect(data.alerts.some((a) => a.type === 'high_commitment')).toBe(true);
+  });
+
+  describe('an adjusted income replaces only its own quincena', () => {
+    const alertTypes = async (
+      view: 'month' | 'biweekly',
+      incomes: { fortnight_id: number; amount: number; source: string | null }[],
+    ) => {
+      mockQueries.fetchFortnightsCurrent.mockResolvedValue(
+        view === 'month'
+          ? [fortnightCurrent, { ...fortnightCurrent, id: 11, period: 'SECOND' as const }]
+          : [fortnightCurrent],
+      );
+      mockQueries.fetchAlertExpenses.mockResolvedValue([
+        { amount: 8000, is_paid: true, due_day: null, fortnight: { month: 6, year: 2026, period: 'FIRST' } },
+      ]);
+      mockQueries.fetchIncomeCurrent.mockResolvedValue(incomes);
+      const { alerts } = await getAlerts({ ownerFilter, view, month: '6', year: '2026', period: 'FIRST' });
+      return alerts.map((alert) => alert.type);
+    };
+    const adjusted = [
+      { fortnight_id: 10, amount: 6000, source: 'job' },
+      { fortnight_id: 10, amount: 9000, source: '__OVERRIDE__' },
+    ];
+
+    it('the month adds the other quincena: 8,000 of 16,000 is not a high commitment', async () => {
+      expect(await alertTypes('month', [...adjusted, { fortnight_id: 11, amount: 7000, source: null }])).toEqual([]);
+    });
+
+    it('two adjusted quincenas both count', async () => {
+      expect(
+        await alertTypes('month', [...adjusted, { fortnight_id: 11, amount: 7000, source: '__OVERRIDE__' }]),
+      ).toEqual([]);
+    });
+
+    it('a quincena adjusted to zero does not hide the income of the other', async () => {
+      expect(
+        await alertTypes('month', [
+          { fortnight_id: 10, amount: 0, source: '__OVERRIDE__' },
+          { fortnight_id: 11, amount: 20000, source: null },
+        ]),
+      ).toEqual([]);
+    });
+
+    it('one quincena is as before: 8,000 of 9,000 is a high commitment', async () => {
+      expect(await alertTypes('biweekly', adjusted)).toEqual(['high_commitment']);
+    });
   });
 
   it('overdue alert describes wallet and payroll loan obligations separately', async () => {
@@ -216,5 +262,56 @@ describe('getAlerts', () => {
     expect(overdue?.description).not.toContain('2 pago');
     expect(overdue?.description.startsWith('1 obligacion')).toBe(true);
     vi.useRealTimers();
+  });
+
+  describe('overdue expenses use the day of their quincena', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const overdueOn = async (
+      today: string,
+      dueDay: number | null,
+      year: number,
+      month: number,
+      period: 'FIRST' | 'SECOND',
+    ) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T18:00:00Z`) });
+      mockQueries.fetchFortnightsCurrent.mockResolvedValue([fortnightCurrent]);
+      mockQueries.fetchAlertExpenses.mockResolvedValue([
+        { amount: 100, is_paid: false, due_day: dueDay, fortnight: { year, month, period } },
+      ]);
+      const { alerts } = await getAlerts({
+        ownerFilter,
+        view: 'biweekly',
+        year: String(year),
+        month: String(month),
+        period,
+      });
+      return alerts.some((alert) => alert.type === 'overdue');
+    };
+
+    it.each([
+      // [due day, quincena, last day on time, first day late]
+      [30, 2026, 7, 'FIRST', '2026-06-30', '2026-07-01'],
+      [31, 2026, 7, 'FIRST', '2026-06-30', '2026-07-01'],
+      [31, 2027, 1, 'FIRST', '2026-12-31', '2027-01-01'],
+      [29, 2027, 3, 'FIRST', '2027-02-28', '2027-03-01'],
+      [29, 2028, 3, 'FIRST', '2028-02-29', '2028-03-01'],
+      [29, 2026, 7, 'SECOND', '2026-07-29', '2026-07-30'],
+      [30, 2026, 7, 'SECOND', '2026-07-30', '2026-07-31'],
+      [10, 2026, 7, 'FIRST', '2026-07-10', '2026-07-11'],
+      [20, 2026, 7, 'SECOND', '2026-07-20', '2026-07-21'],
+    ] as const)('due day %i in %i-%i %s: on time %s, late %s', async (dueDay, year, month, period, onTime, late) => {
+      expect(await overdueOn(onTime, dueDay, year, month, period)).toBe(false);
+      expect(await overdueOn(late, dueDay, year, month, period)).toBe(true);
+    });
+
+    it.each([
+      ['day 5 in the 2ª', 5, 'SECOND'],
+      ['day 31 in the 2ª of a month with 31', 31, 'SECOND'],
+      ['day 20 in the 1ª', 20, 'FIRST'],
+      ['no day', null, 'FIRST'],
+    ] as const)('%s has no date in its quincena, so it is not late, as in the Panel', async (_when, dueDay, period) => {
+      expect(await overdueOn('2026-07-29', dueDay, 2026, 7, period)).toBe(false);
+    });
   });
 });

@@ -11,6 +11,7 @@ import type {
   CreditCardInstallmentPlanItem,
   CreditCardInstallmentPlansResponse,
   InstallmentProjectionMonthItem,
+  SettledInstallmentItem,
 } from '@/types/catalog';
 import type { WalletFormValues } from '@/schemas/wallet.schema';
 import {
@@ -243,6 +244,45 @@ export async function createCreditCardPurchase(
     method: 'POST',
     body: JSON.stringify(data),
   }, context);
+}
+
+/** Paid off early: the cuotas left are no longer asked for. */
+export async function settleCardInstallments(
+  creditCardId: number,
+  target: { kind: 'purchase' | 'plan'; id: number },
+  context?: FinanceContextType,
+) {
+  const path = target.kind === 'plan' ? 'installment-plans' : 'purchase';
+  return clientFetchFromApi(
+    `/api/credit-cards/${creditCardId}/${path}/${target.id}/settle`,
+    { method: 'POST' },
+    context,
+  );
+}
+
+/** Undo of `settleCardInstallments`: its cuotas are asked for again. */
+export async function undoSettleCardInstallments(
+  creditCardId: number,
+  target: { kind: 'purchase' | 'plan'; id: number },
+  context?: FinanceContextType,
+) {
+  const path = target.kind === 'plan' ? 'installment-plans' : 'purchase';
+  return clientFetchFromApi(
+    `/api/credit-cards/${creditCardId}/${path}/${target.id}/settle`,
+    { method: 'DELETE' },
+    context,
+  );
+}
+
+export async function listSettledCardInstallments(
+  creditCardId: number,
+  context?: FinanceContextType,
+) {
+  return clientFetchFromApi<{ items: SettledInstallmentItem[] }>(
+    `/api/credit-cards/${creditCardId}/settled-installments`,
+    undefined,
+    context,
+  );
 }
 
 export async function listCreditCardScheduledPayments(

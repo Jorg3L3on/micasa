@@ -13,8 +13,13 @@ import { POST as postTransfer } from '@/app/api/transfers/route'
 import { addCalendarDays, formatCalendarDate, todayCalendarDate } from '@/lib/calendar-dates'
 import { getCalendarFortnightRefForYmd } from '@/lib/fortnight-calendar'
 import { resolveOrCreateFortnight } from '@/lib/fortnights'
+import { TRANSFER_EXPENSE_LOCKED_MESSAGE } from '@/lib/finance/expense.service'
 import { updateIncomeForOwner } from '@/lib/finance/income.service'
 import { loadTransactionsFirstPage } from '@/lib/finance/transactions-page.service'
+import { connectInMemoryMcp } from '@/lib/mcp/testing/in-memory-client'
+import { registerExpenseTools } from '@/lib/mcp/tools/expenses'
+import { registerHouseTools } from '@/lib/mcp/tools/houses'
+import { registerTransferTools } from '@/lib/mcp/tools/transfers'
 import prisma from '@/lib/prisma'
 import { runWithAuditActor } from '@/lib/server/audit/audit-context'
 import { transactionsPageQuerySchema } from '@/schemas/transactions-page.schema'
@@ -194,18 +199,231 @@ describe.skipIf(!DB_URL)('changes to a member-to-house transfer (DB)', () => {
       expect(await balances()).toEqual({ personal: 1000 - amount!, houseBank: 500 + amount!, houseCash: 50 })
     })
 
-    it('refuses more money than the personal wallet has, and changes nothing', async () => {
+    // Same as making it: Jorge accepts negative balances (MIC-39).
+    it('may leave the personal wallet below zero', async () => {
       const t = await transfer()
-      const result = await correct(t.id, { version: await version(t.id), amount: 1000.01 })
-      expect(result).toMatchObject({ status: 400, body: { error: 'Saldo insuficiente en la billetera' } })
-      expect(await amounts(t)).toEqual([300, 300, 300])
-      expect(await balances()).toEqual(TRANSFERRED)
+      expect((await correct(t.id, { version: await version(t.id), amount: 1200 })).status).toBe(200)
+      expect(await amounts(t)).toEqual([1200, 1200, 1200])
+      expect(await balances()).toEqual({ personal: -200, houseBank: 1700, houseCash: 50 })
     })
 
     it.each([0, -5, 0.001])('refuses the amount %s', async (amount) => {
       const t = await transfer()
       expect((await correct(t.id, { version: await version(t.id), amount })).status).toBe(400)
       expect(await amounts(t)).toEqual([300, 300, 300])
+    })
+  })
+
+  describe('change the wallets', () => {
+    let savings: number
+    const all = async () => ({
+      ...(await balances()),
+      savings: Number((await prisma.wallet.findUniqueOrThrow({ where: { id: savings } })).amount),
+    })
+    const wallet = (data: Record<string, unknown>) =>
+      as(async () => (await prisma.wallet.create({ data: { type: 'CASH', amount: 0, name: 'Otra', ...data } as never })).id)
+    beforeEach(async () => {
+      savings = await wallet({ user_id: ana, name: 'Nómina', type: 'DEBIT_CARD', amount: 200 })
+    })
+
+    it('moves the source: the old wallet gets its money back and the new one pays, also below zero', async () => {
+      const t = await transfer()
+      expect((await correct(t.id, { version: await version(t.id), user_wallet_id: savings })).status).toBe(200)
+      expect(await all()).toEqual({ personal: 1000, savings: -100, houseBank: 800, houseCash: 50 })
+      expect((await halves(t)).expense).toMatchObject({ wallet_id: savings, is_paid: true, wallet_debited: true })
+      expect((await undo(t.id, await version(t.id))).status).toBe(200)
+      expect(await all()).toEqual({ ...START, savings: 200 })
+    })
+
+    it('moves the receiving wallet', async () => {
+      const t = await transfer()
+      expect((await correct(t.id, { version: await version(t.id), house_wallet_id: houseCash })).status).toBe(200)
+      expect(await all()).toEqual({ personal: 700, savings: 200, houseBank: 500, houseCash: 350 })
+      expect((await halves(t)).income).toMatchObject({ wallet_id: houseCash, wallet_credited: true })
+      await undo(t.id, await version(t.id))
+      expect(await all()).toEqual({ ...START, savings: 200 })
+    })
+
+    it('moves both with another amount at the same time', async () => {
+      const t = await transfer()
+      const body = { version: await version(t.id), amount: 120.55, user_wallet_id: savings, house_wallet_id: houseCash }
+      expect((await correct(t.id, body)).status).toBe(200)
+      expect(await amounts(t)).toEqual([120.55, 120.55, 120.55])
+      expect(await all()).toEqual({ personal: 1000, savings: 79.45, houseBank: 500, houseCash: 170.55 })
+      await undo(t.id, await version(t.id))
+      expect(await all()).toEqual({ ...START, savings: 200 })
+    })
+
+    it('the same wallets again move nothing', async () => {
+      const t = await transfer()
+      const body = { version: await version(t.id), user_wallet_id: personal, house_wallet_id: houseBank }
+      expect((await correct(t.id, body)).status).toBe(200)
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
+
+    it('one with no recorded wallets stays that way unless a wallet is chosen, and then moves once', async () => {
+      const t = await transfer(null, null)
+      await correct(t.id, { version: await version(t.id), amount: 100 })
+      expect(await all()).toEqual({ ...START, savings: 200 })
+      const body = { version: await version(t.id), user_wallet_id: savings, house_wallet_id: houseCash }
+      expect((await correct(t.id, body)).status).toBe(200)
+      expect((await correct(t.id, body)).status).toBe(409)
+      expect(await all()).toEqual({ personal: 1000, savings: 100, houseBank: 500, houseCash: 150 })
+      expect((await receive(t.id, houseBank)).status).toBe(409)
+      await undo(t.id, await version(t.id))
+      expect(await all()).toEqual({ ...START, savings: 200 })
+    })
+
+    it('an old one with the wrong mark takes the money out of the wallet that has it', async () => {
+      const t = await transfer()
+      await forgetMark(t.incomeId)
+      await correct(t.id, { version: await version(t.id), house_wallet_id: houseCash })
+      expect(await balances()).toEqual({ personal: 700, houseBank: 500, houseCash: 350 })
+    })
+
+    it('refuses wallets of someone else, of the other side, goals and cards, and changes nothing', async () => {
+      const t = await transfer()
+      const v = await version(t.id)
+      const goal = { type: 'GOAL', goal_amount: 100, goal_due_date: new Date('2027-12-01') }
+      const card = { type: 'CREDIT_CARD', credit_limit: 9000, cutoff_day: 5, due_day: 25 }
+      for (const body of [
+        { user_wallet_id: await wallet({ user_id: beto }) },
+        { user_wallet_id: houseCash },
+        { user_wallet_id: await wallet({ user_id: ana, ...goal }) },
+        { user_wallet_id: await wallet({ user_id: ana, ...card }) },
+        { house_wallet_id: savings },
+        { house_wallet_id: await wallet({ house_id: houseId, ...goal }) },
+        { house_wallet_id: await wallet({ house_id: houseId, ...card }) },
+        // The good half of a request is not kept when the other half is refused.
+        { user_wallet_id: savings, house_wallet_id: personal },
+        { house_wallet_id: 2_000_000_000 },
+      ]) {
+        expect((await correct(t.id, { version: v, amount: 50, ...body })).status, JSON.stringify(body)).toBe(400)
+      }
+      expect(await amounts(t)).toEqual([300, 300, 300])
+      expect(await all()).toEqual({ ...TRANSFERRED, savings: 200 })
+    })
+
+    it('an undo confirmed before the source changed is refused', async () => {
+      const t = await transfer()
+      const old = await version(t.id)
+      await correct(t.id, { version: old, user_wallet_id: savings })
+      expect((await undo(t.id, old)).status).toBe(409)
+    })
+
+    it('two changes at once: one is saved and no money is lost', async () => {
+      const t = await transfer()
+      const v = await version(t.id)
+      const results = await Promise.all([
+        correct(t.id, { version: v, user_wallet_id: savings }),
+        correct(t.id, { version: v, house_wallet_id: houseCash }),
+      ])
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409])
+      const now = await all()
+      expect([now.personal + now.savings, now.houseBank + now.houseCash]).toEqual([900, 850])
+    })
+  })
+
+  describe('from Claude', () => {
+    type Contexts = ('USER' | 'HOUSE')[]
+    /** A real key of `userId`, through the real tool pipeline. */
+    const claude = async (
+      name: string,
+      args: Record<string, unknown>,
+      { userId = ana, scopes = ['read', 'write'], contexts = ['USER', 'HOUSE'] as Contexts, side = 'user' as Side } = {},
+    ) => {
+      const key = await as(() =>
+        prisma.apiKey.create({
+          data: {
+            user_id: userId, name: 'Claude', key_hash: 'x', key_prefix: randomUUID(), scopes,
+            allowedContexts: {
+              create: contexts.map((owner_type) => ({ owner_type, owner_id: owner_type === 'USER' ? userId : houseId })),
+            },
+          },
+        }),
+      )
+      const micasa_agent = { userId, scopes, authSource: 'api_key', apiKeyId: key.id, rateLimitIdentity: key.id }
+      const client = await connectInMemoryMcp(
+        (server) => {
+          registerTransferTools(server)
+          registerHouseTools(server)
+          registerExpenseTools(server)
+        },
+        { authInfo: { token: 't', clientId: `api-key:${key.id}`, scopes, extra: { micasa_agent } } },
+      )
+      const result = await client.callTool(name, { owner_type: side, owner_id: side === 'user' ? userId : houseId, ...args })
+      await client.close()
+      return { isError: result.isError ?? false, body: JSON.parse(result.content[0]!.text), keyId: key.id }
+    }
+
+    it.each(['user', 'house'] as const)('corrects amount and wallets by name from the %s side, and undoes', async (side) => {
+      const t = await transfer()
+      const ref = side === 'user' ? { expense_id: t.expenseId } : { income_id: t.incomeId }
+      const corrected = await claude('update_house_transfer', { ...ref, amount: 1100, house_wallet_name: 'caja' }, { side })
+      expect(corrected).toMatchObject({
+        isError: false,
+        body: {
+          transfer_id: t.id, amount: 1100, from_balance: -100, to_balance: 1150, house_wallet_name: 'Caja',
+          warning: 'BBVA quedó con saldo negativo: -$100.00.',
+        },
+      })
+      expect(await balances()).toEqual({ personal: -100, houseBank: 500, houseCash: 1150 })
+
+      expect((await claude('undo_house_transfer', { transfer_id: t.id }, { side })).body.code).toBe('CONFIRM_REQUIRED')
+      expect(await amounts(t)).toEqual([1100, 1100, 1100])
+      const undone = await claude('undo_house_transfer', { transfer_id: t.id, confirm: true }, { side })
+      expect(undone).toMatchObject({ isError: false, body: { undone: true, amount: 1100, to_balance: 50 } })
+      expect(await amounts(t)).toEqual([null, null, null])
+      expect(await balances()).toEqual(START)
+      const rows = await prisma.auditLog.findMany({
+        where: { entity_type: 'Transfer', entity_id: String(t.id), action: 'DELETE' },
+      })
+      expect(rows).toMatchObject([{ actor_user_id: ana, source: 'AGENT', api_key_id: undone.keyId }])
+    })
+
+    it('needs the write scope, both contexts and to be who sent it', async () => {
+      const t = await transfer()
+      for (const [name, args] of [
+        ['update_house_transfer', { transfer_id: t.id, amount: 1 }],
+        ['undo_house_transfer', { transfer_id: t.id, confirm: true }],
+      ] as const) {
+        for (const options of [
+          { scopes: ['read'] },
+          { contexts: ['USER'] as Contexts },
+          { contexts: ['HOUSE'] as Contexts, side: 'house' as Side },
+          { userId: beto, side: 'house' as Side },
+        ]) {
+          expect((await claude(name, args, options)).body.code, `${name} ${JSON.stringify(options)}`).toBe('FORBIDDEN')
+        }
+        expect((await claude(name, args, { userId: beto })).body.code).toBe('NOT_FOUND')
+      }
+      expect(await amounts(t)).toEqual([300, 300, 300])
+      expect(await balances()).toEqual(TRANSFERRED)
+    })
+
+    it('asks for one reference and for something to change', async () => {
+      const t = await transfer()
+      for (const args of [{ amount: 5 }, { transfer_id: t.id, expense_id: t.expenseId, amount: 5 }, { transfer_id: t.id }]) {
+        expect((await claude('update_house_transfer', args)).body.code).toBe('VALIDATION')
+      }
+      expect((await claude('undo_house_transfer', { expense_id: 2_000_000_000, confirm: true })).body.code).toBe('NOT_FOUND')
+    })
+
+    it('making one says when the personal wallet ended below zero', async () => {
+      const made = await claude('transfer_to_house', {
+        house_id: houseId, amount: 1250, user_wallet_name: 'BBVA', house_wallet_name: 'Banco',
+        user_fortnight_id: await fortnight('user'), house_fortnight_id: await fortnight('house'),
+      })
+      expect(made.body).toMatchObject({ from_balance: -250, warning: 'BBVA quedó con saldo negativo: -$250.00.' })
+      expect(await balances()).toEqual({ personal: -250, houseBank: 1750, houseCash: 50 })
+    })
+
+    it('says in Spanish why the expense of a transfer is locked', async () => {
+      const t = await transfer()
+      for (const args of [{ amount: 5 }, { is_paid: false }]) {
+        const { body } = await claude('update_expense', { expense_id: t.expenseId, ...args })
+        expect(body).toEqual({ error: TRANSFER_EXPENSE_LOCKED_MESSAGE, code: 'VALIDATION' })
+      }
     })
   })
 
