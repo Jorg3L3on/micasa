@@ -19,7 +19,7 @@ import {
   sumPlannerLoanDueForFortnight,
   sumPlannerLoanDueForMonth,
 } from '@/lib/finance/loan.service';
-import { effectiveFortnightIncome } from '@/lib/finance/monthly-chart-income';
+import { effectiveIncomeAcrossFortnights } from '@/lib/finance/monthly-chart-income';
 import { mergePlanningCardTotalsIntoExpenseSummary } from '@/lib/finance/planning-period-card-totals';
 import { applyWalletLoanDueToExpenseTotals } from '@/lib/finance/planning-period-loan-totals';
 import {
@@ -293,17 +293,7 @@ export const getReportSummary = async (
   totalPaid = withLoanTotals.totalPaid;
   const totalUnpaid = withLoanTotals.totalUnpaid;
 
-  // An adjusted income replaces the ones of its own quincena only.
-  const incomeRowsByFortnight = new Map<number, { amount: number; source: string | null }[]>();
-  for (const { fortnight_id, amount, source } of incomeRows) {
-    const rows = incomeRowsByFortnight.get(fortnight_id) ?? [];
-    rows.push({ amount: Number(amount), source });
-    incomeRowsByFortnight.set(fortnight_id, rows);
-  }
-  const totalIncome = [...incomeRowsByFortnight.values()].reduce(
-    (sum, rows) => sum + effectiveFortnightIncome(rows),
-    0,
-  );
+  const totalIncome = effectiveIncomeAcrossFortnights(incomeRows);
 
   const yearNum = year != null && year !== '' ? Number.parseInt(year, 10) : NaN;
   const monthNum =

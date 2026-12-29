@@ -44,5 +44,5 @@ export const fetchIncomeCurrent = async (
       ...ownerFilter,
       fortnight_id: { in: fortnightIds },
     },
-    select: { amount: true, source: true },
+    select: { fortnight_id: true, amount: true, source: true },
   });
